@@ -8,4 +8,4 @@
 - [ ] 已检查是否影响权限、隐私、凭据或外部请求
 - [ ] 涉及界面时已取得方案许可并附浅色、黑色截图
 
-前端最终审批由仓库所有者在 PR 评论中完成。查看 CampusOS / signed review 的 Details 获取本次命令。
+本地验收阶段，所有者从本仓库发起的 PR 免审批评论。其他 PR 由所有者查看 CampusOS / signed review 的 Details 后按提示确认。

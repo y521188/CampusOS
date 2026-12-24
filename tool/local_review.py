@@ -71,7 +71,7 @@ def review(number):
     git("merge-base","--is-ancestor",base,head)
     spec, roles, ui = assess(base, head)
     if not roles:
-        print("Owner UI approval only")
+        print("No local votes required. See GitHub for owner approval policy.")
         return
     diff = git("diff","--no-ext-diff","--no-textconv","--no-renames",base,head,"--")
     votes = {role:vote(role, diff, ui) for role in roles}

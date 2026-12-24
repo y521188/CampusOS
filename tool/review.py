@@ -42,6 +42,25 @@ def screen(diff):
     require(len(diff.encode()) <= 24000, "split large review, no truncation")
 
 
+def owner_branch(pr, repo):
+    """Trust GitHub's PR and repository identities, never a commit author or a label."""
+    author = pr.get("user") or {}
+    source = pr["head"].get("repo") or {}
+    target = pr["base"].get("repo") or {}
+    owner = target.get("owner") or {}
+    return (author.get("type") == owner.get("type") == "User"
+            and author.get("login") == owner.get("login") == repo.split("/")[0]
+            and bool(owner.get("id")) and author.get("id") == owner["id"]
+            and source.get("full_name") == target.get("full_name") == repo
+            and bool(target.get("id")) and source.get("id") == target["id"])
+
+
+def approval_command(internal, ui):
+    if internal and (not ui or os.environ.get("OWNER_LOCAL_REVIEW") == "true"):
+        return None
+    return "/approve-ui" if ui else "/approve-pr"
+
+
 def automatic(spec, ui):
     return (not ui and spec["type"] != "INFRA"
             and os.environ.get("AUTO_MERGE_VERIFIED") == "true")
@@ -75,27 +94,28 @@ def read_votes(body, repo, number, head, base):
         return None
 
 
-def evidence(root, number, repo, owner, head, base):
-    ui = False
+def evidence(root, number, repo, owner, head, base, command):
+    confirmed = False
     votes = None
     for page in range(1, 21):
         items = request(f"{root}/issues/{number}/comments?per_page=100&page={page}")
         for item in items:
             if item["user"]["login"] != owner:
                 continue
-            ui |= approved(item, owner, head, base)
+            if command:
+                confirmed |= approved(item, owner, head, base, command)
             ballot = read_votes(item["body"], repo, number, head, base)
             if ballot is not None:
                 require(votes is None or votes == ballot, "conflicting ballots: revise PR")
                 votes = ballot
         if len(items) < 100:
-            return ui, votes
+            return confirmed, votes
     raise ValueError("too many comments")
 
 
-def approved(comment, owner, head, base):
+def approved(comment, owner, head, base, command):
     return (comment.get("user", {}).get("login") == owner and
-            comment.get("body", "").strip() == f"/approve-ui {head} {base}")
+            comment.get("body", "").strip() == f"{command} {head} {base}")
 
 
 def report_failure(exc):
@@ -134,10 +154,12 @@ def run():
         spec, roles, ui = assess(base, head)
         layers(head)
         print("Review", number, base, head, spec["type"], roles, flush=True)
-        confirmed, votes = evidence(root, number, repo, owner, head, base)
-        if ui and not confirmed:
-            print(f"Owner must comment: /approve-ui {head} {base}")
-            status("pending", "Waiting for owner /approve-ui HEAD BASE (see Details)")
+        internal = owner_branch(pr, repo)
+        command = approval_command(internal, ui)
+        confirmed, votes = evidence(root, number, repo, owner, head, base, command)
+        if command and not confirmed:
+            print(f"Owner must comment: {command} {head} {base}")
+            status("pending", f"Waiting for owner {command} HEAD BASE (see Details)")
             return
         diff = git("diff", "--no-ext-diff", "--no-textconv", "--no-renames", base, head, "--")
         if roles:
@@ -150,13 +172,14 @@ def run():
             print(role, votes[role])
         current = request(url)
         require(current["head"]["sha"] == head and current["base"]["sha"] == base and
+                current["base"]["ref"] == "main" and owner_branch(current, repo) == internal and
                 not current["draft"] and current["state"] == "open", "PR changed")
     except Exception as exc:
         status("failure", "Review failed or unavailable. See Details")
         report_failure(exc)
         raise SystemExit(1) from None
     status("success", "Review passed for " + head[:10] + " on " + base[:10])
-    if automatic(spec, ui) and pr["user"]["login"] == owner and pr["head"]["repo"]["full_name"] == repo:
+    if internal and automatic(spec, ui):
         subprocess.run(["gh", "pr", "merge", str(number), "--repo", repo, "--auto",
                         "--squash", "--match-head-commit", head], check=True)
 
