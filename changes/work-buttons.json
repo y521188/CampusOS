@@ -1,0 +1,15 @@
+{
+  "feature": "work-buttons",
+  "type": "UI",
+  "goal": "在平台管理、作业中心和首页显示单页作业，隔离演示数据",
+  "files": [
+    "lib/presentation/home.dart",
+    "lib/presentation/pages.dart",
+    "lib/presentation/work_list.dart",
+    "test/work_buttons_test.dart"
+  ],
+  "visible": true,
+  "sensitive": false,
+  "acceptance": "注入阅读服务后可选择三个平台及 U 校园双版本，部分结果保留提示，错误不显示完成，原平台由用户打开。",
+  "rollback": "回退本功能提交，保留已有清单和其他入口。"
+}
