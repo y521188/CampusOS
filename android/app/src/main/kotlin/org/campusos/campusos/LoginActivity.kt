@@ -1,0 +1,118 @@
+package org.campusos.campusos
+
+import android.app.Activity
+import android.graphics.Bitmap
+import android.graphics.Color
+import android.net.Uri
+import android.os.Bundle
+import android.view.Gravity
+import android.view.WindowManager
+import android.webkit.*
+import android.widget.*
+import java.net.URI
+
+class ChaoxingLogin : LoginActivity("chaoxing")
+class UnipusLogin : LoginActivity("unipus")
+class MoocLogin : LoginActivity("mooc")
+
+// Each non-exported activity runs in its own process and WebView data directory.
+abstract class LoginActivity(private val profile: String) : Activity() {
+    companion object { private var configured = false }
+    private var browser: WebView? = null
+    private val domains by lazy { intent.getStringArrayListExtra("domains").orEmpty() }
+
+    private fun allowed(url: String): String? = try {
+        val uri = URI(url)
+        uri.host?.takeIf { it in domains && it == Uri.parse(url).host &&
+            uri.scheme == "https" && uri.rawUserInfo == null && uri.port in listOf(-1, 443) }
+    } catch (_: Exception) { null }
+
+    override fun onCreate(state: Bundle?) {
+        super.onCreate(state)
+        window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        val entry = intent.getStringExtra("url") ?: return finish()
+        if (android.os.Build.VERSION.SDK_INT < 28 || allowed(entry) == null) return finish()
+        try {
+            if (!configured) {
+                WebView.setDataDirectorySuffix(profile)
+                configured = true
+            }
+            display(entry)
+        } catch (_: Exception) { finish() }
+    }
+
+    private fun display(entry: String) {
+        val column = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            fitsSystemWindows = true
+            setBackgroundColor(Color.WHITE)
+        }
+        val header = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
+        val domain = TextView(this).apply { textSize = 14f; setTextColor(Color.DKGRAY) }
+        header.addView(Button(this).apply { text = "返回"; setOnClickListener { finish() } })
+        header.addView(domain)
+        column.addView(header)
+        val web = WebView(this)
+        browser = web
+        column.addView(web, LinearLayout.LayoutParams(-1, 0, 1f))
+        setContentView(column)
+        val title = intent.getStringExtra("title")
+        fun showHost(host: String) { domain.text = "$title\n$host" }
+        showHost(allowed(entry)!!)
+        web.settings.apply {
+            useWideViewPort = true
+            loadWithOverviewMode = true
+            builtInZoomControls = true
+            displayZoomControls = false
+            javaScriptEnabled = true
+            domStorageEnabled = true
+            allowFileAccess = false
+            allowContentAccess = false
+            mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
+            javaScriptCanOpenWindowsAutomatically = false
+        }
+        CookieManager.getInstance().setAcceptThirdPartyCookies(web, false)
+        web.webViewClient = object : WebViewClient() {
+            fun blocked() {
+                setResult(RESULT_CANCELED)
+                Toast.makeText(this@LoginActivity,"暂不支持此登录跳转", Toast.LENGTH_SHORT).show()
+                finish()
+            }
+            override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
+                if (!request.isForMainFrame) return request.url.scheme != "https"
+                if (allowed(request.url.toString()) != null) return false
+                blocked()
+                return true
+            }
+            override fun onPageStarted(view: WebView, url: String, icon: Bitmap?) {
+                val host = allowed(url) ?: return blocked()
+                showHost(host)
+                setResult(RESULT_CANCELED)
+            }
+            override fun onPageFinished(view: WebView, url: String) {
+                if (!isFinishing && allowed(url) != null && view.url == url) setResult(RESULT_OK)
+            }
+            override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
+                if (request.isForMainFrame) {
+                    Toast.makeText(this@LoginActivity, "页面加载失败，请稍后重试", Toast.LENGTH_SHORT).show()
+                    finish()
+                }
+            }
+        }
+        web.loadUrl(entry)
+    }
+
+    override fun onPause() {
+        if (browser != null) CookieManager.getInstance().flush()
+        super.onPause()
+    }
+
+    override fun onDestroy() {
+        browser?.apply {
+            stopLoading()
+            (parent as? LinearLayout)?.removeView(this)
+            destroy()
+        }
+        super.onDestroy()
+    }
+}

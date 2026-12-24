@@ -1,0 +1,56 @@
+# 一个 PR 一个目标
+
+每个 Agent 在独立 worktree 中工作。前端先确认方案，再开发。用户可见变更（含文案、交互、主题或配置）还需要所有者在 PR 验收。不要让 Agent 使用所有者的 GitHub 会话代批。
+
+~~~sh
+git fetch origin
+git worktree add -b be/task-order ../campus-task-order origin/main
+cd ../campus-task-order
+git config core.hooksPath .githooks
+~~~
+
+在 changes/ 下新增唯一文件，例如 changes/task-order.json。旧清单不能修改。files 必须按字典序列出相对 main 的全部变更路径，含测试和删除的文件，不含清单自身。重命名按删除和新增列出。不要将另一个无关目标塞进同一份清单。
+
+~~~json
+{
+  "feature": "task-order",
+  "type": "BE",
+  "goal": "相同截止时间下保持任务排序稳定",
+  "files": ["lib/planning/plan.dart", "test/foundation_test.dart"],
+  "visible": false,
+  "sensitive": false,
+  "acceptance": "相同截止时间按平台和任务 ID 排序",
+  "rollback": "回退本次合并提交"
+}
+~~~
+
+| 类型 | 审核 |
+| --- | --- |
+| UI | 所有者确认前端。含 lib/main.dart、presentation、assets 和原生 res |
+| BE | 独立后端评审 |
+| SEC | 安全与后端一致通过。含外部适配器和 Android 原生逻辑。原生 src 还要求所有者确认 |
+| CONTRACT | 架构、安全、兼容三票到齐，安全同意且至少两票同意 |
+| INFRA | 架构与安全一致通过。含 CI、规则、工程配置、纯文档或纯测试 |
+
+所有类型 visible=true 都叠加人工审批。涉及登录、凭据或授权等敏感改动须使用 SEC 或适用的契约、工程类型，并设 sensitive=true。普通服务和敏感适配器只有同一目标才可合为 SEC。界面、契约和后端分别提 PR。生产代码增删超过 300 行或 8 文件加派范围评审，超过 600 行或 15 文件拆分。测试、文档与 pubspec.lock 单列。含 AI 评审的完整补丁超过 24000 字节须拆分，避免截断。路径检查不能确定业务语义，评审也要判断是否夹带其他功能。
+
+~~~sh
+python -B tool/test_check.py
+python -B tool/check.py origin/main HEAD
+flutter pub get --enforce-lockfile
+dart analyze
+flutter test
+flutter build apk --debug
+~~~
+
+提交钩子按暂存区检查依赖。第二条命令在分支已提交后检查整个 PR。保持分支包含最新 main，更新后推送。CI 在合并结果上跑测试，独立审核在受保护的 main 上读取补丁，不执行候选代码。只允许 Squash 合并。主线更新后其他 PR 必须更新并重跑。
+
+前端验收由仓库所有者手动发送单独一条 PR 评论，格式为 `/approve-ui <完整 head SHA> <完整 base SHA>`。在审核运行日志复制本次命令。提交改变或更新基线后需重新确认。身份依赖 GitHub 账号，不能区分使用同一账号的人与自动化，禁止共享审批凭据。
+
+AI 使用 GitHub Models，通过工作流临时权限读取公开 PR 差异。每个角色独立调用，同一模型不代表不同模型交叉验证。工具无服务密钥，模型不运行命令。配额不足、模型不可用或回复异常均阻止通过，恢复后重跑。评审前拦截常见令牌、认证头、邮箱和手机号，日志只记角色及决策，检测不能覆盖所有敏感信息。仅所有者本仓库的非界面、非 INFRA PR 可自动合并。INFRA 必须由所有者审核后手动合并，以防评审规则批准自身的改动。
+
+## 主线保护和回退
+
+仅允许 Squash。管理员也须走 PR，不允许强推或删除主线。启用严格的 CampusOS / verify 和 CampusOS / review 两项检查，限定 GitHub Actions 为来源。核实远程保护后才可把仓库变量 AUTO_MERGE_VERIFIED 设置为 true，变更保护前先关闭。没有验证时自动合并默认关闭。基线变动必须更新分支。编辑 PR 触发重新审核，人工票需重新确认。
+
+回退时创建独立分支，先执行 git revert --no-commit <合并提交>，再用 git restore --source=HEAD --staged --worktree -- changes/<原功能>.json 保留历史清单。另建 changes/revert-<原功能>.json 声明本次回退目标，提交并正常走审核。

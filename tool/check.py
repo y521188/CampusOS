@@ -1,0 +1,157 @@
+"""Validate a complete PR. Read objects without checking out candidate files."""
+import json
+import posixpath
+import re
+import subprocess
+import sys
+
+LAYERS = {
+    "contracts": set(), "planning": {"contracts"},
+    "services": {"contracts", "planning"},
+    "external": {"contracts"}, "monitoring": {"contracts"},
+    "data": {"contracts"}, "presentation": {"contracts", "services"},
+    "bootstrap": {"contracts", "data", "services", "external", "monitoring"},
+}
+def require(ok, reason):
+    if not ok:
+        raise ValueError(reason)
+
+
+def architecture(path, source):
+    layer = "bootstrap" if path == "lib/bootstrap.dart" else (
+        "presentation" if path == "lib/main.dart" else path.split("/")[1])
+    require(layer in LAYERS, "unknown layer " + path)
+    source = re.sub(r"/\*.*?\*/", " ", source, flags=re.S)
+    for directive, body in re.findall(r"(?m)(?:^|(?<=;))\s*(import|export|part)\b([^;]*);", source):
+        require(directive == "import", "exports and parts disabled: " + path)
+        match = re.fullmatch(r"""\s*['"]([\w.:/-]+)['"](?:\s+(?:as|show|hide)\s+[\w, ]+)?\s*""", body)
+        require(match, "unsupported import: " + path)
+        uri = match[1]
+        if uri in {"dart:async", "dart:collection", "dart:math", "dart:convert"}:
+            continue
+        if layer == "presentation" and (uri.startswith("package:flutter/") or uri == "dart:ui"):
+            continue
+        if path == "lib/external/android_host.dart" and uri == "package:flutter/services.dart":
+            continue
+        require(":" not in uri or uri.startswith("package:campusos/"), "external import: " + uri)
+        target = posixpath.normpath(posixpath.join(posixpath.dirname(path), uri))
+        if uri.startswith("package:campusos/"):
+            target = posixpath.normpath("lib/" + uri.split("/", 1)[1])
+        dest = target.split("/")[1] if target.startswith("lib/") else ""
+        if target == "lib/bootstrap.dart" and path == "lib/main.dart":
+            continue
+        require(dest in LAYERS[layer] | {layer}, f"forbidden: {path} -> {uri}")
+
+
+
+ROLES = {"UI": [], "BE": ["reviewer"], "SEC": ["security", "reviewer"],
+         "CONTRACT": ["architecture", "security", "compatibility"],
+         "INFRA": ["architecture", "security"]}
+
+
+def git(*args):
+    return subprocess.check_output(["git", *args]).decode("utf8")
+
+
+def scope(path):
+    if path.startswith("lib/contracts/"):
+        return "CONTRACT"
+    if (path.startswith(("assets/", "lib/presentation/", "android/app/src/main/res/"))
+            or path == "lib/main.dart"):
+        return "UI"
+    if path.startswith("android/app/src/"):
+        return "SEC"
+    if path.startswith("lib/"):
+        if path.startswith("lib/external/") or re.search(
+                r"auth|cookie|credential|token|session|portal|secret|login|permission|account", path, re.I):
+            return "SEC"
+        return "BE"
+    if path.startswith("test/") and path.endswith(".dart"):
+        return "TEST"
+    if path.startswith("docs/") and path.endswith(".md") or path == "README.md":
+        return "DOC"
+    return "INFRA"
+
+
+def policy(spec, files, lines, count):
+    kind = spec["type"]
+    require(kind in ROLES, "invalid type")
+    require(spec["files"] == sorted(files), "files must list the exact sorted PR paths")
+    for key in ("goal", "acceptance", "rollback"):
+        require(isinstance(spec[key], str) and 5 <= len(spec[key].strip()) <= 500, key)
+    require(type(spec["visible"]) is bool and type(spec["sensitive"]) is bool, "use booleans")
+    groups = {scope(p) for p in files} - {"TEST", "DOC"}
+    if groups == {"SEC", "BE"}:
+        groups.remove("BE")
+    if groups == {"BE"} and spec["sensitive"]:
+        groups = {"SEC"}
+    require(groups == {kind} or (not groups and kind == "INFRA"), "split unrelated scopes")
+    require(not spec["sensitive"] or kind in ("SEC", "CONTRACT", "INFRA"), "security review required")
+    require(lines <= 600 and count <= 15, "split PR: >600 lines or >15 production files")
+    roles = list(ROLES[kind])
+    if lines > 300 or count > 8:
+        roles.append("scope")
+    ui = kind == "UI" or spec["visible"] or any(
+        p.startswith("android/app/src/") for p in files)
+    return roles, ui
+
+
+def assess(base, head):
+    stats = git("diff", "--no-ext-diff", "--no-renames", "--numstat", "-z", base, head, "--")
+    rows = {}
+    for entry in stats.split("\0"):
+        if not entry:
+            continue
+        plus, minus, path = entry.split("\t", 2)
+        require(re.fullmatch(r"[\w./+-]+", path), "unsupported path")
+        require(not path.startswith(".reviews/"), "repository votes are not accepted")
+        rows[path] = (plus, minus)
+    specs = [p for p in rows if p.startswith("changes/")]
+    require(len(specs) == 1 and re.fullmatch(r"changes/[a-z0-9][a-z0-9-]{2,63}\.json", specs[0]),
+            "add exactly one new changes/<feature>.json")
+    manifest = specs[0]
+    require(not git("ls-tree", base, "--", manifest), "old manifests are immutable")
+    require(int(git("cat-file", "-s", head + ":" + manifest)) < 8192, "manifest too large")
+    spec = json.loads(git("show", head + ":" + manifest))
+    require(spec["feature"] == manifest[8:-5], "feature must match manifest")
+    rows.pop(manifest)
+    require(0 < len(rows) <= 50, "empty or oversized PR")
+    production = lines = 0
+    for path, (plus, minus) in rows.items():
+        mode = git("ls-tree", head, "--", path)
+        require(not mode or mode.startswith(("100644 ", "100755 ")), "links/submodules forbidden")
+        if "-" in (plus, minus):
+            require(path.startswith("assets/") and path.endswith((".png", ".jpg", ".webp")),
+                    "unsupported binary")
+        if scope(path) not in ("TEST", "DOC") and path != "pubspec.lock":
+            production += 1
+            lines += 0 if plus == "-" else int(plus) + int(minus)
+    roles, ui = policy(spec, rows, lines, production)
+    return spec, roles, ui
+
+
+def layers(head):
+    for path in git("ls-tree", "-rz", "--name-only", head, "--", "lib").split("\0"):
+        if path.endswith(".dart"):
+            architecture(path, git("show", head + ":" + path))
+
+
+def tally(kind, roles, votes):
+    require(set(roles) == set(votes), "incomplete review")
+    require(all(v in ("APPROVE", "REJECT") for v in votes.values()), "invalid decision")
+    if kind == "CONTRACT":
+        core = ROLES[kind]
+        require(votes["security"] == "APPROVE" and sum(
+            votes[r] == "APPROVE" for r in core) >= 2, "contract vote rejected")
+        roles = [r for r in roles if r not in core]
+    require(all(votes[r] == "APPROVE" for r in roles), "review rejected")
+
+
+if __name__ == "__main__":
+    if len(sys.argv) == 3:
+        base, head = sys.argv[1:]
+        print(assess(base, head))
+    else:
+        head = git("write-tree").strip()
+        print("Staged architecture check. Full PR policy runs against main.")
+    layers(head)
