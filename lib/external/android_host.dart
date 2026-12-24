@@ -16,6 +16,19 @@ final class AndroidHost implements SessionHost {
     }
   }
 
+  static Future<String?> confirmText(
+    String provider,
+    String model,
+    String question,
+    String? account,
+  ) => const MethodChannel('org.campusos/consent')
+      .invokeMethod<String>('confirmText', {
+        'provider': provider,
+        'model': model,
+        'question': question,
+        'account': account,
+      });
+
   @override
   Future<SessionHint> visit(
     Campus platform,

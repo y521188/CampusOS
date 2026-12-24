@@ -8,10 +8,18 @@ import io.flutter.plugin.common.MethodChannel
 
 class MainActivity : FlutterActivity() {
     private var pending: MethodChannel.Result? = null
+    private val consent = ModelConsent(this)
+
+    override fun onPause() {
+        consent.cancel()
+        super.onPause()
+    }
+
     private val loginCode = 4192
 
     override fun configureFlutterEngine(engine: FlutterEngine) {
         super.configureFlutterEngine(engine)
+        consent.bind(engine.dartExecutor.binaryMessenger)
         MethodChannel(engine.dartExecutor.binaryMessenger, "org.campusos/portal")
             .setMethodCallHandler { call, result ->
                 if (call.method == "theme") {

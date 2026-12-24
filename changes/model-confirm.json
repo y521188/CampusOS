@@ -1,0 +1,14 @@
+{
+  "feature": "model-confirm",
+  "type": "SEC",
+  "goal": "模型单次发送前在 Android 安全窗口核对原文，临时输入 API 密钥",
+  "files": [
+    "android/app/src/main/kotlin/org/campusos/campusos/MainActivity.kt",
+    "android/app/src/main/kotlin/org/campusos/campusos/ModelConsent.kt",
+    "lib/external/android_host.dart"
+  ],
+  "visible": true,
+  "sensitive": true,
+  "acceptance": "只处理 confirmText 请求；取消、离开或输入无效时不返回密钥。受信模型授权回调按次调用，不保存密钥。",
+  "rollback": "回退本功能提交，保留已有清单和其他入口。"
+}
