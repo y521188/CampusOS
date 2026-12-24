@@ -25,8 +25,16 @@ internal class WorkSubmission(
     // never from DOM fields, a model proposal or a page-list identifier.
     data class Target(val account: String, val course: String, val work: String, val action: String)
 
+    // No production port is registered until that platform has a verified
+    // write contract. A port must atomically check identity, expiry and
+    // assignment state, and dispatch only the immutable approved answers.
+    interface VerifiedPort {
+        fun current(): Target?
+        fun sendIfCurrent(target: Target, approved: Preview, expiresAtElapsedMs: Long): Result
+    }
+
     private class Pending(val view: WebView, val url: String, val preview: Preview,
-                          val proof: String, val deadline: Long, val target: Target, val verify: () -> Target?)
+                          val proof: String, val deadline: Long, val target: Target, val port: VerifiedPort)
     private var pending: Pending? = null
     private var generation = 0L
     private var dispatched = false
@@ -41,21 +49,22 @@ internal class WorkSubmission(
         view === active() && view.isAttachedToWindow && view.isShown &&
             view.hasWindowFocus() && view.url == url && allowed(url)
 
-    fun prepare(verify: () -> Target?, done: (Preview?) -> Unit) {
+    fun prepare(port: VerifiedPort?, done: (Preview?) -> Unit) {
         check(Looper.myLooper() == Looper.getMainLooper())
         invalidate()
         val view = active()
         val url = view?.url
-        if (dispatched || view == null || url == null || !ready(view, url)) return done(null)
+        if (port == null || dispatched || view == null || url == null || !ready(view, url)) return done(null)
         val revision = generation
-        val target = runCatching { verify() }.getOrNull() ?: return done(null)
+        val target = runCatching { port.current() }.getOrNull() ?: return done(null)
         if (!allowed(target.action)) return done(null)
-        evaluate(view, "null", target.action) { response ->
+        evaluate(view) { response ->
             val ticket = try {
                 require(response?.optString("state") == "preview")
                 val proof = response!!.getString("snapshot")
                 val record = JSONObject(proof)
-                require(record.getString("campus") == profile && revision == generation && ready(view, url))
+                require(record.getString("campus") == profile && revision == generation && ready(view, url) &&
+                    record.getString("action") == target.action)
                 val ids = record.getJSONArray("ids")
                 val rows = record.getJSONArray("answers")
                 val answers = (0 until rows.length()).map {
@@ -67,7 +76,7 @@ internal class WorkSubmission(
                     ids.getString(1), ids.getString(2), java.util.Collections.unmodifiableList(answers))
                 require(target.account == preview.account && target.course == preview.course &&
                     target.work == preview.work)
-                Pending(view, url, preview, proof, SystemClock.elapsedRealtime() + 60000, target, verify)
+                Pending(view, url, preview, proof, SystemClock.elapsedRealtime() + 60000, target, port)
             } catch (_: Exception) { null }
             if (revision == generation) pending = ticket
             done(ticket?.preview)
@@ -79,27 +88,34 @@ internal class WorkSubmission(
         val ticket = pending
         invalidate() // consume even when validation fails
         if (ticket == null || dispatched || ticket.preview !== approved ||
-            runCatching { ticket.verify() }.getOrNull() != ticket.target ||
             SystemClock.elapsedRealtime() >= ticket.deadline || !ready(ticket.view, ticket.url)) {
             return done(Result.BLOCKED)
         }
-        dispatched = true // no retry in this session, even on timeout
-        evaluate(ticket.view, JSONObject.quote(ticket.proof), ticket.target.action) { result ->
-            done(when (result?.optString("state")) {
-                "requested" -> Result.REQUESTED
-                "unsupported" -> Result.BLOCKED
-                else -> Result.UNKNOWN
-            })
+        val revision = generation
+        dispatched = true
+        evaluate(ticket.view) { current ->
+            if (current?.optString("state") != "preview" ||
+                current.optString("snapshot") != ticket.proof ||
+                runCatching { ticket.port.current() }.getOrNull() != ticket.target ||
+                generation != revision || !ready(ticket.view, ticket.url) ||
+                SystemClock.elapsedRealtime() >= ticket.deadline) {
+                done(Result.BLOCKED)
+            } else {
+                val status = try {
+                    ticket.port.sendIfCurrent(ticket.target, approved, ticket.deadline)
+                } catch (_: Exception) { Result.UNKNOWN }
+                done(status)
+            }
         }
     }
 
-    private fun evaluate(view: WebView, argument: String, action: String, done: (JSONObject?) -> Unit) {
+    private fun evaluate(view: WebView, done: (JSONObject?) -> Unit) {
         var finished = false
         val timeout = Runnable { finished = true; done(null) }
         main.postDelayed(timeout, 3000)
         try {
             val js = view.context.assets.open("confirm-work.js").bufferedReader().use { it.readText() }
-            view.evaluateJavascript("$js\n($argument, ${JSONObject.quote(action)})") { raw ->
+            view.evaluateJavascript(js) { raw ->
                 if (!finished) {
                     finished = true
                     main.removeCallbacks(timeout)

@@ -104,6 +104,11 @@ abstract class LoginActivity(private val profile: String) : Activity() {
         web.loadUrl(entry)
     }
 
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (!hasFocus) workSubmission.invalidate()
+    }
+
     override fun onPause() {
         workSubmission.invalidate()
         if (browser != null) CookieManager.getInstance().flush()

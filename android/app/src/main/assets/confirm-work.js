@@ -1,5 +1,5 @@
 // Called exclusively by the native session. No page-to-native capability.
-((expected, approvedAction) => {
+(() => {
   const reject = () => ({state:'unsupported'});
   const sites = {
     'mooc1.chaoxing.com':'chaoxing',
@@ -15,7 +15,7 @@
   if (forms.length !== 1) return reject();
   const form = forms[0];
   const action = new URL(form.action, location.href);
-  if (action.href !== approvedAction || action.hash || action.origin !== location.origin || action.username || action.password || action.search ||
+  if (action.hash || action.origin !== location.origin || action.username || action.password || action.search ||
       !/(?:homework|assignment|\/work\/)/i.test(action.pathname) ||
       /exam|quiz|test|delete|draft|cancel/i.test(action.pathname) ||
       form.method !== 'post' || form.noValidate || (form.target && form.target !== '_self')) return reject();
@@ -47,14 +47,10 @@
     names.add(field.name);
     answers.push([field.name,field.value]);
   }
-  if (!answers.length || !button || typeof form.requestSubmit !== 'function') return reject();
+  if (!answers.length || !button) return reject();
   if (!Number.isFinite(performance.timeOrigin)) return reject();
-  const record = {campus,ids,title,path:action.pathname,documentId:performance.timeOrigin,answers};
+  const record = {campus,ids,title,action:action.href,documentId:performance.timeOrigin,answers};
   const snapshot = JSON.stringify(record);
   if (snapshot.length > 16000) return reject();
-  if (expected === null) return {state:'preview',snapshot};
-  if (expected !== snapshot || !form.checkValidity()) return reject();
-  form.requestSubmit(button);
-  // A cancelled event, network error or platform confirmation is still possible.
-  return {state:'requested'};
-})
+  return {state:'preview',snapshot};
+})()
