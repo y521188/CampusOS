@@ -1,0 +1,113 @@
+package org.campusos.campusos
+
+import io.flutter.plugin.common.BinaryMessenger
+import io.flutter.plugin.common.MethodChannel
+import java.io.ByteArrayOutputStream
+import java.net.URL
+import javax.net.ssl.HttpsURLConnection
+import android.os.Handler
+import android.os.Looper
+import java.util.concurrent.atomic.AtomicBoolean
+
+// Only callable from the trusted Flutter engine. No JavaScript interface.
+internal object ModelTransport {
+    private val busy = AtomicBoolean()
+    private val chat = mapOf(
+        "deepseek" to "api.deepseek.com",
+        "qwen" to "dashscope.aliyuncs.com/compatible-mode/v1",
+        "bailianPlan" to "token-plan.cn-beijing.maas.aliyuncs.com/compatible-mode/v1",
+        "kimi" to "api.moonshot.cn/v1",
+        "zhipu" to "open.bigmodel.cn/api/paas/v4",
+        "zhipuCoding" to "open.bigmodel.cn/api/coding/paas/v4",
+        "siliconFlow" to "api.siliconflow.cn/v1",
+        "ark" to "ark.cn-beijing.volces.com/api/v3",
+        "arkCoding" to "ark.cn-beijing.volces.com/api/coding/v3",
+        "arkAgent" to "ark.cn-beijing.volces.com/api/plan/v3",
+        "minimax" to "api.minimax.cn/v1",
+        "stepFun" to "api.stepfun.com/v1",
+        "hunyuan" to "tokenhub.tencentmaas.com/v1",
+        "qianfan" to "qianfan.baidubce.com/v2",
+        "openRouter" to "openrouter.ai/api/v1",
+        "openCodeGo" to "opencode.ai/zen/go/v1",
+        "xai" to "api.x.ai/v1",
+        "mistral" to "api.mistral.ai/v1",
+        "groq" to "api.groq.com/openai/v1"
+    )
+
+    fun bind(messenger: BinaryMessenger) {
+        val main = Handler(Looper.getMainLooper())
+        MethodChannel(messenger, "org.campusos/model").setMethodCallHandler { call, result ->
+            if (call.method != "ask") return@setMethodCallHandler result.notImplemented()
+            val args = call.arguments as? Map<*, *>
+            if (args == null || !busy.compareAndSet(false, true))
+                return@setMethodCallHandler result.error("busy", null, null)
+            Thread {
+                try {
+                    val answer = post(args)
+                    main.post { result.success(answer) }
+                } catch (_: Exception) {
+                    main.post { result.error("unavailable", null, null) }
+                } finally {
+                    busy.set(false)
+                }
+            }.start()
+        }
+    }
+
+    private fun post(args: Map<*, *>): String {
+        val provider = args["provider"] as String
+        val credential = args["key"] as String
+        require(credential.matches(Regex("[!-~]{8,1024}")))
+        val body = (args["body"] as String).toByteArray()
+        require(body.size in 1..65536)
+        val endpoint = when (provider) {
+            "anthropic" -> "api.anthropic.com/v1/messages"
+            "openai" -> "api.openai.com/v1/responses"
+            "gemini" -> {
+                val model = args["model"] as String
+                require(model.matches(Regex("[A-Za-z0-9][A-Za-z0-9_.-]{0,127}")))
+                "generativelanguage.googleapis.com/v1beta/models/$model:generateContent"
+            }
+            "cloudflare" -> {
+                val account = args["account"] as String
+                require(account.matches(Regex("[a-fA-F0-9]{32}")))
+                "api.cloudflare.com/client/v4/accounts/$account/ai/v1/chat/completions"
+            }
+            else -> chat.getValue(provider) + "/chat/completions"
+        }
+        val conn = URL("https://$endpoint").openConnection() as HttpsURLConnection
+        try {
+            conn.instanceFollowRedirects = false
+            conn.useCaches = false
+            conn.connectTimeout = 10000
+            conn.readTimeout = 45000
+            conn.requestMethod = "POST"
+            conn.doOutput = true
+            conn.setFixedLengthStreamingMode(body.size)
+            conn.setRequestProperty("Content-Type", "application/json")
+            when (provider) {
+                "anthropic" -> {
+                    conn.setRequestProperty("x-api-key", credential)
+                    conn.setRequestProperty("anthropic-version", "2023-06-01")
+                }
+                "gemini" -> conn.setRequestProperty("x-goog-api-key", credential)
+                else -> conn.setRequestProperty("Authorization", "Bearer $credential")
+            }
+            conn.outputStream.use { it.write(body) }
+            require(conn.responseCode == 200)
+            val out = ByteArrayOutputStream()
+            conn.inputStream.use { input ->
+                val buffer = ByteArray(8192)
+                while (true) {
+                    val n = input.read(buffer)
+                    if (n < 0) break
+                    require(out.size() + n <= 1048576)
+                    out.write(buffer, 0, n)
+                }
+            }
+            return out.toString("UTF-8")
+        } finally {
+            conn.disconnect()
+        }
+    }
+}
