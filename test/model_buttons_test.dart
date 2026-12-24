@@ -49,4 +49,54 @@ void main() {
       expect(find.text('示例回答'), findsNothing);
     },
   );
+
+  testWidgets('unregistered providers cannot open a conversation', (t) async {
+    final session = ModelSession([
+      'unregistered',
+    ], (choice, q) => throw StateError('unexpected'));
+    await t.pumpWidget(
+      ModelScope(
+        session: session,
+        child: CampusApp(workspace: mobileWorkspace()),
+      ),
+    );
+    expect(find.text('模型对话'), findsNothing);
+  });
+
+  testWidgets(
+    'validate offscreen fields and handle a short keyboard viewport',
+    (t) async {
+      t.view.devicePixelRatio = 1;
+      t.view.physicalSize = const Size(360, 660);
+      addTearDown(t.view.resetDevicePixelRatio);
+      addTearDown(t.view.resetPhysicalSize);
+      final session = ModelSession([
+        'cloudflare',
+      ], (choice, q) async => (answer: null, error: 'denied'));
+      await t.pumpWidget(
+        ModelScope(
+          session: session,
+          child: CampusApp(workspace: mobileWorkspace()),
+        ),
+      );
+      await tap(t, '模型对话');
+      final fields = find.byType(TextField);
+      await t.enterText(fields.last, 'a' * 32);
+      await t.ensureVisible(find.text('使用此模型'));
+      await tap(t, '使用此模型');
+      expect(session.selected, isNull);
+      await t.enterText(fields.first, 'example');
+      await t.ensureVisible(find.text('使用此模型'));
+      await tap(t, '使用此模型');
+      expect(session.selected?.account, 'a' * 32);
+      t.view.physicalSize = const Size(360, 220);
+      await t.pumpAndSettle();
+      await t.enterText(fields, '第一行\n第二行\n第三行');
+      await t.pumpAndSettle();
+      await t.tap(find.byTooltip('核对发送'));
+      await t.pumpAndSettle();
+      expect(t.takeException(), isNull);
+      expect(find.textContaining('未发送'), findsOneWidget);
+    },
+  );
 }

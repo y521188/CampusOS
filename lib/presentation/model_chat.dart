@@ -7,7 +7,8 @@ typedef ModelReply = ({String? answer, String? error});
 
 /// The trusted host handles approval and credentials outside the chat.
 class ModelSession {
-  ModelSession(this.providers, this.ask);
+  ModelSession(Iterable<String> ids, this.ask)
+    : providers = List.unmodifiable(ids.where(_labels.containsKey).toSet());
   final List<String> providers;
   final Future<ModelReply> Function(ModelChoice, String) ask;
   ModelChoice? selected;
@@ -16,8 +17,10 @@ class ModelSession {
 class ModelScope extends InheritedWidget {
   const ModelScope({required this.session, required super.child, super.key});
   final ModelSession session;
-  static ModelSession? of(BuildContext c) =>
-      c.dependOnInheritedWidgetOfExactType<ModelScope>()?.session;
+  static ModelSession? of(BuildContext c) {
+    final value = c.dependOnInheritedWidgetOfExactType<ModelScope>()?.session;
+    return value == null || value.providers.isEmpty ? null : value;
+  }
 
   @override
   bool updateShouldNotify(ModelScope old) => session != old.session;
@@ -75,75 +78,84 @@ class _ModelSettingsState extends State<ModelSettings> {
     appBar: AppBar(title: const Text('模型服务')),
     body: Form(
       key: form,
-      child: ListView(
-        padding: const EdgeInsets.all(pageInset),
-        children: [
-          DropdownButtonFormField<String>(
-            initialValue: provider,
-            isExpanded: true,
-            decoration: const InputDecoration(labelText: '服务商'),
-            items: [
-              for (final id in widget.session.providers)
-                DropdownMenuItem(value: id, child: Text(_labels[id] ?? id)),
+      child: SafeArea(
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.all(pageInset),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              DropdownButtonFormField<String>(
+                initialValue: provider,
+                isExpanded: true,
+                decoration: const InputDecoration(labelText: '服务商'),
+                items: [
+                  for (final id in widget.session.providers)
+                    DropdownMenuItem(value: id, child: Text(_labels[id] ?? id)),
+                ],
+                onChanged: (id) {
+                  if (id == null || id == provider) return;
+                  setState(() {
+                    provider = id;
+                    model.clear();
+                    account.clear();
+                  });
+                },
+              ),
+              const SizedBox(height: 16),
+              TextFormField(
+                controller: model,
+                autocorrect: false,
+                enableSuggestions: false,
+                decoration: const InputDecoration(
+                  labelText: '模型名',
+                  helperText: '填写服务商提供的模型 ID，勿填密钥',
+                ),
+                validator: (value) {
+                  final id = value?.trim() ?? '';
+                  final shape = provider == 'gemini'
+                      ? RegExp(r'^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,127}$')
+                      : RegExp(r'^[a-zA-Z0-9@][a-zA-Z0-9._:/@-]{0,159}$');
+                  return !shape.hasMatch(id) || id.startsWith('sk-')
+                      ? '请检查模型名'
+                      : null;
+                },
+              ),
+              if (provider == 'cloudflare')
+                TextFormField(
+                  controller: account,
+                  autocorrect: false,
+                  enableSuggestions: false,
+                  decoration: const InputDecoration(
+                    labelText: 'Cloudflare 账号编号',
+                  ),
+                  validator: (v) =>
+                      RegExp(r'^[a-fA-F0-9]{32}$').hasMatch(v?.trim() ?? '')
+                      ? null
+                      : '请输入 32 位十六进制账号编号',
+                ),
+              const SizedBox(height: 24),
+              Text(
+                '配置仅在本次运行有效。每次发送前核对原文并输入密钥，可能产生服务费用。',
+                style: TextStyle(color: muted(c), height: 1.6),
+              ),
+              const SizedBox(height: 16),
+              FilledButton(
+                onPressed: () {
+                  if (!form.currentState!.validate()) return;
+                  widget.session.selected = (
+                    provider: provider,
+                    model: model.text.trim(),
+                    account: provider == 'cloudflare'
+                        ? account.text.trim()
+                        : null,
+                  );
+                  Navigator.pop(c);
+                },
+                child: const Text('使用此模型'),
+              ),
             ],
-            onChanged: (id) {
-              if (id == null || id == provider) return;
-              setState(() {
-                provider = id;
-                model.clear();
-                account.clear();
-              });
-            },
           ),
-          const SizedBox(height: 16),
-          TextFormField(
-            controller: model,
-            autocorrect: false,
-            enableSuggestions: false,
-            decoration: const InputDecoration(
-              labelText: '模型名',
-              helperText: '填写服务商提供的模型 ID，勿填密钥',
-            ),
-            validator: (value) {
-              final id = value?.trim() ?? '';
-              final shape = provider == 'gemini'
-                  ? RegExp(r'^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,127}$')
-                  : RegExp(r'^[a-zA-Z0-9@][a-zA-Z0-9._:/@-]{0,159}$');
-              return !shape.hasMatch(id) || id.startsWith('sk-')
-                  ? '请检查模型名'
-                  : null;
-            },
-          ),
-          if (provider == 'cloudflare')
-            TextFormField(
-              controller: account,
-              autocorrect: false,
-              enableSuggestions: false,
-              decoration: const InputDecoration(labelText: 'Cloudflare 账号编号'),
-              validator: (v) =>
-                  RegExp(r'^[a-fA-F0-9]{32}$').hasMatch(v?.trim() ?? '')
-                  ? null
-                  : '请输入 32 位十六进制账号编号',
-            ),
-          const SizedBox(height: 24),
-          Text(
-            '配置仅在本次运行有效。每次发送前核对原文并输入密钥，可能产生服务费用。',
-            style: TextStyle(color: muted(c), height: 1.6),
-          ),
-          const SizedBox(height: 16),
-          FilledButton(
-            onPressed: () {
-              if (!form.currentState!.validate()) return;
-              widget.session.selected = (
-                provider: provider,
-                model: model.text.trim(),
-                account: provider == 'cloudflare' ? account.text.trim() : null,
-              );
-              Navigator.pop(c);
-            },
-            child: const Text('使用此模型'),
-          ),
-        ],
+        ),
       ),
     ),
   );
@@ -156,7 +168,9 @@ Future<void> modelChat(BuildContext c, ModelSession session) async {
       MaterialPageRoute(builder: (_) => ModelSettings(session)),
     );
   }
-  if (!c.mounted || session.selected == null) return;
+  if (!c.mounted || ModelScope.of(c) != session || session.selected == null) {
+    return;
+  }
   await Navigator.push<void>(
     c,
     MaterialPageRoute(builder: (_) => _Chat(session)),
@@ -171,6 +185,7 @@ class _Chat extends StatefulWidget {
 }
 
 class _ChatState extends State<_Chat> {
+  late final choice = widget.session.selected!;
   final input = TextEditingController();
   final history = <({String question, String answer})>[];
   bool busy = false;
@@ -185,13 +200,20 @@ class _ChatState extends State<_Chat> {
   Future<void> send() async {
     final question = input.text;
     if (busy || question.trim().isEmpty) return;
+    if (ModelScope.of(context) != widget.session ||
+        widget.session.selected != choice ||
+        !widget.session.providers.contains(choice.provider)) {
+      setState(() => error = '模型设置已更改，请重新进入对话。');
+      return;
+    }
+    FocusScope.of(context).unfocus();
     setState(() {
       busy = true;
       error = null;
     });
     ModelReply reply;
     try {
-      reply = await widget.session.ask(widget.session.selected!, question);
+      reply = await widget.session.ask(choice, question);
     } catch (_) {
       reply = (answer: null, error: 'unavailable');
     }
@@ -213,77 +235,97 @@ class _ChatState extends State<_Chat> {
 
   @override
   Widget build(BuildContext c) {
-    final config = widget.session.selected!;
+    final config = choice;
     return Scaffold(
       appBar: AppBar(title: const Text('模型对话')),
       body: SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.all(pageInset),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Text(
-                '${_labels[config.provider] ?? config.provider} · ${config.model}',
-                style: rowTitle,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-              ),
-              const SizedBox(height: 6),
-              Text(
-                '仅发送本次输入，不含作业和历史。退出此页清空对话。',
-                style: TextStyle(color: muted(c)),
-              ),
-              Expanded(
-                child: ListView.builder(
-                  reverse: true,
-                  itemCount: history.length,
-                  itemBuilder: (_, i) => Column(
+        child: LayoutBuilder(
+          builder: (context, box) {
+            final minHeight = 90 + MediaQuery.textScalerOf(context).scale(180);
+            return SingleChildScrollView(
+              reverse: true,
+              child: SizedBox(
+                height: box.maxHeight < minHeight ? minHeight : box.maxHeight,
+                child: Padding(
+                  padding: const EdgeInsets.all(pageInset),
+                  child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      const SizedBox(height: 16),
                       Text(
-                        history[i].question,
-                        textAlign: TextAlign.end,
-                        style: TextStyle(color: accent(c)),
+                        '${_labels[config.provider] ?? config.provider} · ${config.model}',
+                        style: rowTitle,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
                       ),
-                      Padding(
-                        padding: const EdgeInsets.symmetric(vertical: 14),
-                        child: SelectableText(
-                          history[i].answer,
-                          style: const TextStyle(height: 1.55),
+                      const SizedBox(height: 6),
+                      Text(
+                        '仅发送本次输入，不含作业和历史。退出此页清空对话。',
+                        style: TextStyle(color: muted(c)),
+                      ),
+                      Expanded(
+                        child: ListView.builder(
+                          reverse: true,
+                          itemCount: history.length,
+                          itemBuilder: (_, i) => Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              const SizedBox(height: 16),
+                              Text(
+                                history[i].question,
+                                textAlign: TextAlign.end,
+                                style: TextStyle(color: accent(c)),
+                              ),
+                              Padding(
+                                padding: const EdgeInsets.symmetric(
+                                  vertical: 14,
+                                ),
+                                child: SelectableText(
+                                  history[i].answer,
+                                  style: const TextStyle(height: 1.55),
+                                ),
+                              ),
+                            ],
+                          ),
                         ),
+                      ),
+                      if (error != null)
+                        Text(
+                          error!,
+                          style: TextStyle(
+                            color: Theme.of(c).colorScheme.error,
+                          ),
+                        ),
+                      if (busy) const LinearProgressIndicator(),
+                      const SizedBox(height: 8),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: TextField(
+                              controller: input,
+                              readOnly: busy,
+                              autocorrect: false,
+                              enableSuggestions: false,
+                              enableIMEPersonalizedLearning: false,
+                              minLines: 1,
+                              maxLines: 3,
+                              decoration: const InputDecoration(
+                                hintText: '输入要发给模型的问题',
+                              ),
+                            ),
+                          ),
+                          IconButton.filled(
+                            tooltip: '核对发送',
+                            onPressed: busy ? null : send,
+                            icon: const Icon(Icons.arrow_upward),
+                          ),
+                        ],
                       ),
                     ],
                   ),
                 ),
               ),
-              if (error != null)
-                Text(
-                  error!,
-                  style: TextStyle(color: Theme.of(c).colorScheme.error),
-                ),
-              if (busy) const LinearProgressIndicator(),
-              const SizedBox(height: 8),
-              Row(
-                children: [
-                  Expanded(
-                    child: TextField(
-                      controller: input,
-                      readOnly: busy,
-                      minLines: 1,
-                      maxLines: 3,
-                      decoration: const InputDecoration(hintText: '输入要发给模型的问题'),
-                    ),
-                  ),
-                  IconButton.filled(
-                    tooltip: '核对发送',
-                    onPressed: busy ? null : send,
-                    icon: const Icon(Icons.arrow_upward),
-                  ),
-                ],
-              ),
-            ],
-          ),
+            );
+          },
         ),
       ),
     );
