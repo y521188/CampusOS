@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import 'bootstrap.dart';
+import 'presentation/design.dart';
 import 'presentation/home.dart';
 
 Future<void> main() async {
@@ -15,5 +16,11 @@ Future<void> main() async {
   theme.addListener(() {
     appearance(theme.value.name);
   });
-  runApp(CampusApp(workspace: mobileWorkspace(), mode: theme));
+  final style = ValueNotifier(
+    await appearance('style') == 'glass'
+        ? CampusStyle.glass
+        : CampusStyle.simple,
+  );
+  style.addListener(() => appearance(style.value.name));
+  runApp(CampusApp(workspace: mobileWorkspace(), mode: theme, style: style));
 }
