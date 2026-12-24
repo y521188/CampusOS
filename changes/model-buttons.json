@@ -1,0 +1,15 @@
+{
+  "feature": "model-buttons",
+  "type": "UI",
+  "goal": "为受信任模型服务提供可注入的设置页和独立对话入口，保留演示输入区",
+  "files": [
+    "lib/presentation/home.dart",
+    "lib/presentation/model_chat.dart",
+    "lib/presentation/pages.dart",
+    "test/model_buttons_test.dart"
+  ],
+  "visible": true,
+  "sensitive": false,
+  "acceptance": "独立组件，不注册网络。未注入时保持原功能，注入后逐次确认服务商、模型和原文。取消或退出不调用发送，关闭后清空。",
+  "rollback": "回退本功能提交，保留已有清单和其他入口。"
+}
