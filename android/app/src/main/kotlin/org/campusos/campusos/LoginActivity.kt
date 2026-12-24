@@ -28,6 +28,11 @@ abstract class LoginActivity(private val profile: String) : Activity() {
             uri.scheme == "https" && uri.rawUserInfo == null && uri.port in listOf(-1, 443) }
     } catch (_: Exception) { null }
 
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (!hasFocus) workSubmission.invalidate()
+    }
+
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
         window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
@@ -102,11 +107,6 @@ abstract class LoginActivity(private val profile: String) : Activity() {
             }
         }
         web.loadUrl(entry)
-    }
-
-    override fun onWindowFocusChanged(hasFocus: Boolean) {
-        super.onWindowFocusChanged(hasFocus)
-        if (!hasFocus) workSubmission.invalidate()
     }
 
     override fun onPause() {

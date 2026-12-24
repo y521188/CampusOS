@@ -4,6 +4,112 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  final compiler = Platform.environment['CAMPUS_COMPILER'];
+  final runtime = Platform.environment['CAMPUS_RUNTIME'];
+  test(
+    'exercise native confirmation with a stub browser, port and clock',
+    () async {
+      final temp = await Directory.systemTemp.createTemp('work_gate');
+      addTearDown(() => temp.delete(recursive: true));
+      await File('${temp.path}/Clock.kt').writeAsString(r"""
+package android.os
+object Looper { fun getMainLooper()=this; fun myLooper()=this }
+object SystemClock { var ms = 100L; fun elapsedRealtime() = ms }
+class Handler(looper: Looper) {
+ companion object { var timeout:Runnable?=null }
+ fun postDelayed(job:Runnable,delay:Long) { timeout=job }
+ fun removeCallbacks(job:Runnable) { timeout=null }
+}
+""");
+      await File('${temp.path}/Web.kt').writeAsString(r"""
+package android.webkit
+class WebView {
+ val url:String?="https://www.icourse163.org/work"
+ val isAttachedToWindow=true
+ val isShown=true
+ var focused=true
+ fun hasWindowFocus()=focused
+ val context=this
+ val assets=this
+ fun open(name:String)="static read".byteInputStream()
+ lateinit var callback: (String?)->Unit
+ fun evaluateJavascript(source:String,complete:(String?)->Unit){check(source=="static read");callback=complete}
+}
+""");
+      await File('${temp.path}/Run.kt').writeAsString(r"""
+package org.campusos.campusos
+import android.webkit.WebView
+import android.os.*
+import org.json.JSONObject
+fun main() {
+ val target=WorkSubmission.Target("me","course","work","https://www.icourse163.org/work/send")
+ val proof=JSONObject().put("campus","mooc").put("action",target.action).put("title","title")
+    .put("ids",listOf("me","course","work")).put("answers",listOf(listOf("answer1","yes")))
+ val raw=JSONObject().put("state","preview").put("snapshot",proof.toString()).toString()
+ for(test in listOf("ok","wronguser","changed","expired","focus","cancel","timeout","unknown","unregistered")){
+  val web=WebView()
+  val gate=WorkSubmission("mooc",{web}){true}
+  var sent=0
+  var active=target
+  val port=object:WorkSubmission.VerifiedPort{
+   override fun current()=active
+   override fun sendIfCurrent(target:WorkSubmission.Target, approved: WorkSubmission.Preview, expiresAtElapsedMs:Long):WorkSubmission.Result{
+    sent++
+    check(approved.answers.single()==Pair("answer1","yes"))
+    if(test=="unknown") error("lost")
+    return WorkSubmission.Result.REQUESTED
+   }
+  }
+  var preview:WorkSubmission.Preview?=null
+  if(test=="unregistered"){gate.prepare(null){check(it==null)};check(sent==0);continue}
+  gate.prepare(port){preview=it}
+  web.callback(raw)
+  check(preview!=null)
+  var result:WorkSubmission.Result?=null
+  gate.confirm(preview!!){result=it}
+  when(test){
+   "wronguser"->active=target.copy(account="someone")
+   "expired"->SystemClock.ms+=61000
+   "focus"->web.focused=false
+   "cancel"->gate.invalidate()
+   "timeout"->Handler.timeout!!.run()
+  }
+  web.callback(if(test=="changed")raw.replace("yes","no") else raw)
+  check(result==when(test){"ok"->WorkSubmission.Result.REQUESTED;"unknown"->WorkSubmission.Result.UNKNOWN;else->WorkSubmission.Result.BLOCKED})
+  gate.confirm(preview!!){check(it==WorkSubmission.Result.BLOCKED)}
+  check(sent==if(test=="ok"||test=="unknown")1 else 0)
+ }
+ println("9 native confirmation cases passed")
+}
+""");
+      final out = '${temp.path}/out';
+      final compile = await Process.run('java', [
+        '-cp',
+        compiler!,
+        'org.jetbrains.kotlin.cli.jvm.K2JVMCompiler',
+        '-no-stdlib',
+        '-no-reflect',
+        '-classpath',
+        runtime!,
+        '-d',
+        out,
+        for (final name in ['Clock', 'Web', 'Run']) '${temp.path}/$name.kt',
+        'android/app/src/main/kotlin/org/campusos/campusos/WorkSubmission.kt',
+      ]);
+      expect(compile.exitCode, 0, reason: compile.stderr.toString());
+      final run = await Process.run('java', [
+        '-cp',
+        out + (Platform.isWindows ? ';' : ':') + runtime,
+        'org.campusos.campusos.RunKt',
+      ]);
+      expect(run.exitCode, 0, reason: run.stderr.toString());
+    },
+    skip: compiler == null || runtime == null
+        ? 'Set CAMPUS_COMPILER and CAMPUS_RUNTIME for Kotlin fixtures'
+        : false,
+    timeout: const Timeout(Duration(minutes: 2)),
+  );
+
   test(
     'read-only snapshots bind the document, user, assignment and exact text',
     () async {
