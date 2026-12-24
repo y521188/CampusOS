@@ -1,0 +1,10 @@
+{
+  "feature":"review-smoke",
+  "type":"INFRA",
+  "files":["docs/review-smoke.md"],
+  "goal":"Verify the public review pipeline on a documentation-only pull request.",
+  "visible":false,
+  "sensitive":false,
+  "acceptance":"Both required checks are reported against the pull request and the policy job obtains two independent votes.",
+  "rollback":"Close this validation pull request without merging."
+}
