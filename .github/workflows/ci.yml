@@ -33,8 +33,7 @@ jobs:
           case "$level" in docs|test|full) ;; *) exit 1 ;; esac
           if [[ "$GITHUB_EVENT_NAME" == push && "$level" == test ]]; then level=full; fi
           echo "level=$level" >> "$GITHUB_OUTPUT"
-      - if: steps.plan.outputs.level == 'full'
-        run: python3 -B tool/check.py
+      - run: python3 -B tool/check.py
       - if: steps.plan.outputs.level != 'docs'
         run: python3 -B tool/test_check.py
       - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3

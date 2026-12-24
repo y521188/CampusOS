@@ -48,13 +48,13 @@ ROLES = {"UI": [], "BE": ["reviewer"], "SEC": ["security", "reviewer"],
          "CONTRACT": ["architecture", "security", "compatibility"],
          "INFRA": ["architecture", "security"]}
 
-# Check paths and changed Dart lines, including deletions.
 PROTECTED = re.compile(
     r"auth|cookie|credential|token|session|portal|secret|login|permission|account|"
     r"password|api[_-]?key|webview|methodchannel|androidhost|model|browser|"
     r"consent|grant|submit|submission|work[_-]?(reader|writer|panel|list)|"
     r"transport|draftsync|syncdraft|writeanswer|fillanswer|回填|交卷|验证码|"
-    r"javascript|https?://|dart:io|Process\.|登录|密码|密钥|授权|凭据|提交作业", re.I)
+    r"javascript|dart:io|Process\.|登录|密码|密钥|授权|凭据|提交作业|"
+    r"审批|审核|签名|凭证|权限|安全|策略|指令|approv|\breview|security|policy|instruction", re.I)
 
 
 def git(*args):
@@ -116,7 +116,7 @@ def policy(spec, files, lines, count, sensitive_diff=False):
 
 
 def checks(spec, roles):
-    if spec["sensitive"] or "scope" in roles or "lib/main.dart" in spec["files"] or spec["type"] == "CONTRACT":
+    if spec["sensitive"] or "scope" in roles or "lib/main.dart" in spec["files"] or spec["type"] in {"SEC", "CONTRACT"}:
         return "full"
     files = spec["files"]
     if all(scope(p) == "DOC" for p in files):
@@ -157,10 +157,12 @@ def assess(base, head):
         if scope(path) not in ("TEST", "DOC") and path != "pubspec.lock":
             production += 1
             lines += 0 if plus == "-" else int(plus) + int(minus)
-    dart = [p for p in rows if p.endswith(".dart") and scope(p) in {"BE", "UI", "TEST"}]
+    paths = [p for p in rows if scope(p) == "DOC" or p.endswith(".dart")]
     delta = git("diff", "--no-ext-diff", "--no-textconv", "--no-renames", "-U0",
-                base, head, "--", *dart) if dart else ""
-    risky = any(PROTECTED.search(s) for s in delta.splitlines() if s.startswith(("+", "-")))
+                base, head, "--", *paths) if paths else ""
+    dart = any(p.endswith(".dart") for p in paths)
+    risky = any(PROTECTED.search(s) or dart and "://" in s
+                for s in delta.splitlines() if s.startswith(("+", "-")))
     roles, ui = policy(spec, rows, lines, production, risky)
     return spec, roles, ui
 

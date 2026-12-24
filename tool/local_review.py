@@ -85,8 +85,9 @@ def review(number):
         return
     prior = existing_votes(number, head, base)
     if prior is not None:
+        # Rejections bind this revision. A fix needs a new head, never a revote.
         tally(spec["type"], roles, prior)
-        print("Verified existing votes for this head and base.")
+        print("Verified prior approval.")
         return
     diff = git("diff","--no-ext-diff","--no-textconv","--no-renames",base,head,"--")
     votes = {role:vote(role, diff, ui) for role in roles}

@@ -34,7 +34,7 @@ git config core.hooksPath .githooks
 
 用户可见变更必须标记 visible=true。涉及登录、凭据或授权等敏感改动须使用 SEC 或适用的契约、工程类型，并设 sensitive=true。普通服务和敏感适配器只有同一目标才可合为 SEC。界面、契约和后端分别提 PR。生产代码增删超过 300 行或 8 文件加派范围评审，超过 600 行或 15 文件拆分。测试、文档与 pubspec.lock 单列。含 AI 评审的完整补丁超过 24000 字节须拆分，避免截断。路径检查不能确定业务语义，评审也要判断是否夹带其他功能。
 
-先暂存清单和全部文件，执行 `python -B tool/check.py --plan origin/main`。按实际差异选择本地检查，失败时先修正。账号服务、工作区、装配入口、外部适配器和原生逻辑走 SEC。敏感界面用 SEC 并保留可见验收。敏感文件名或 Dart 增删行命中检查时必须标记 sensitive=true。测试或文档单独涉及敏感内容时用 INFRA 并标记敏感。
+暂存清单和全部文件后执行 `python -B tool/check.py --plan origin/main`。账号服务、装配、外部适配器和原生逻辑走 SEC。敏感界面用 SEC 并保留验收。文件名或 Dart、文档增删行命中敏感规则时须标记 sensitive=true。
 
 | 输出 | 提交前的验证 |
 | --- | --- |
@@ -42,7 +42,7 @@ git config core.hooksPath .githooks
 | test | 运行 `python -B tool/test_check.py`、`flutter pub get --enforce-lockfile`、`dart analyze` 和 `flutter test --no-pub`。保留界面本地验收 |
 | full | test 后运行 `flutter build apk --debug --no-pub`。入口、敏感、工程、契约、大改动和非文档主线推送走此档。免评不自动合并 |
 
-提交后用 `python -B tool/check.py origin/main HEAD` 核对全量差异。CI 在合并结果上验证，独立评审只从受保护的 main 运行。免评审时本地评审命令直接返回，不调用模型。重复执行仅复用同仓库、同 PR、同 head 和 base 的有效签名。主线变化后更新分支并重跑。远程运行期间可在独立工作区继续其他任务，合并前须核对两项检查。
+提交后运行 `python -B tool/check.py origin/main HEAD`。CI 验证合并结果。免评时本地评审不调用模型。同仓库、PR、head 和 base 才能复用已签票。拒绝后须修订并提交。主线更新后重跑。可在独立工作区并行开发。
 
 当仓库变量 OWNER_LOCAL_REVIEW 为 true 时，GitHub 返回的 PR 作者和仓库所有者必须是同一个个人账号，且来源、目标仓库的名称和 ID 都与本仓库一致，才免去线上确认。此规则信任所有者的本仓库分支，无法区分同一账号的操作者或分支后续推送者。不要共享账号或允许外部人员向此类分支推送。关闭或删除开关后，所有者的界面、原生 src 和其他可见变更恢复线上确认。开关变动后需更新待审 PR 触发新检查，已发布的状态不会自动撤销。
 
