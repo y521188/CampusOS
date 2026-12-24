@@ -6,7 +6,7 @@ import unittest
 from unittest.mock import patch
 
 from check import architecture, policy, tally, ROLES
-from review import approved, automatic, read_votes, report_failure, signed_text
+from review import approved, automatic, read_votes, report_failure, signed_text, owner_branch, approval_command
 from local_review import vote, decision, main
 from check import assess
 
@@ -48,9 +48,9 @@ class GateTests(unittest.TestCase):
         files = ["lib/presentation/home.dart"]
         self.assertEqual(policy(self.spec("UI", files), files, 20, 1), ([], True))
         comment = {"user": {"login": "owner"}, "body": "/approve-ui h b"}
-        self.assertTrue(approved(comment, "owner", "h", "b"))
+        self.assertTrue(approved(comment, "owner", "h", "b", "/approve-ui"))
         for args in [("attacker", "h", "b"), ("owner", "x", "b"), ("owner", "h", "x")]:
-            self.assertFalse(approved(comment, *args))
+            self.assertFalse(approved(comment, *args, '/approve-ui'))
 
     def test_security(self):
         files = ["lib/services/tasks.dart"]
@@ -114,7 +114,38 @@ class GateTests(unittest.TestCase):
         comments=[{"user":{"login":"other"},"body":"/approve-ui h b"}]*100
         last={"user":{"login":"owner"},"body":"/approve-ui h b"}
         with patch("review.request",side_effect=[comments,[last]]):
-            self.assertEqual(evidence("root",2,"repo","owner","h","b"),(True,None))
+            self.assertEqual(evidence("root",2,"repo","owner","h","b","/approve-ui"),(True,None))
+
+    def test_owner_identity(self):
+        from copy import deepcopy
+        owner = dict(login="owner", id=4, type="User")
+        source = dict(full_name="owner/app", id=8)
+        pr = dict(user=owner.copy(), head=dict(repo=source), base=dict(repo=dict(source, owner=owner)))
+        self.assertTrue(owner_branch(pr, "owner/app"))
+        for author in [dict(id=9), dict(login="guest"), dict(type="Bot"), dict(id=None)]:
+            other = deepcopy(pr)
+            other["user"].update(author)
+            self.assertFalse(owner_branch(other, "owner/app"))
+        for fork in [None, {}, dict(source, id=9), dict(source, full_name="other/app")]:
+            other = deepcopy(pr)
+            other["head"]["repo"] = fork
+            self.assertFalse(owner_branch(other, "owner/app"))
+        self.assertFalse(owner_branch(pr, "owner/other"))
+
+    def test_local_switch(self):
+        with patch("review.os") as runtime:
+            runtime.environ = {}
+            self.assertEqual(approval_command(True, True), "/approve-ui")
+            self.assertIsNone(approval_command(True, False))
+            runtime.environ["OWNER_LOCAL_REVIEW"] = "true"
+            self.assertIsNone(approval_command(True, True))
+            self.assertIsNone(approval_command(True, False))
+            self.assertEqual(approval_command(False, True), "/approve-ui")
+            self.assertEqual(approval_command(False, False), "/approve-pr")
+            comment = dict(user=dict(login="owner"), body="/approve-pr h b")
+            self.assertTrue(approved(comment, "owner", "h", "b", "/approve-pr"))
+            self.assertFalse(approved(comment, "owner", "h", "b", "/approve-ui"))
+            self.assertFalse(approved(comment, "owner", "h", "old", "/approve-pr"))
 
     def test_auto(self):
         with patch("review.os") as runtime:
