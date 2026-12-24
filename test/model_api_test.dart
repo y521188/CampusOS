@@ -29,16 +29,16 @@ void main() {
         switch (provider) {
           case Provider.openai:
             expect(body['store'], false);
-            return '{"output":[{"type":"message","content":[{"type":"output_text","text":"ok"}]}]}';
+            return '{"status":"completed","output":[{"type":"message","status":"completed","role":"assistant","content":[{"type":"output_text","text":"ok"}]}]}';
           case Provider.anthropic:
             expect(body['max_tokens'], 2048);
-            return '{"content":[{"type":"thinking","text":"hidden"},{"type":"text","text":"ok"}]}';
+            return '{"role":"assistant","stop_reason":"end_turn","content":[{"type":"thinking","text":"hidden"},{"type":"text","text":"ok"}]}';
           case Provider.gemini:
             expect(body['contents'][0]['parts'][0]['text'], '题目');
-            return '{"candidates":[{"content":{"parts":[{"text":"ok"}]}}]}';
+            return '{"candidates":[{"finishReason":"STOP","content":{"role":"model","parts":[{"text":"ok"}]}}]}';
           default:
             expect(body['messages'][0]['content'], '题目');
-            return '{"choices":[{"message":{"content":"ok"}}]}';
+            return '{"choices":[{"finish_reason":"stop","message":{"role":"assistant","content":"ok"}}]}';
         }
       });
       expect(await api.ask('题目'), 'ok');
@@ -78,6 +78,8 @@ void main() {
     await expectLater(api.ask('question'), throwsA(ApiFailure.unavailable));
     expect(calls, 1);
     for (final bad in [
+      '{"choices":[{"message":{"role":"assistant","content":"ok"}}]}',
+      '{"choices":[{"finish_reason":"completed","message":{"role":"assistant","content":"ok"}}]}',
       '{"choices":[{"finish_reason":"length","message":{"content":"cut"}}]}',
       '{"error":{},"choices":[{"message":{"content":"ok"}}]}',
     ]) {

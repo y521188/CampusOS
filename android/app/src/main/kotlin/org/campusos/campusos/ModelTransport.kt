@@ -46,7 +46,6 @@ internal object ModelTransport {
             val done = AtomicBoolean()
             fun complete(text: String?) {
                 if (!done.compareAndSet(false, true)) return
-                busy.set(false)
                 if (text == null) result.error("unavailable", null, null) else result.success(text)
             }
             val timeout = Runnable {
@@ -56,6 +55,7 @@ internal object ModelTransport {
             main.postDelayed(timeout, 60000)
             Thread {
                 val answer = try { post(args, active, done) } catch (_: Exception) { null }
+                    finally { busy.set(false) } // never overlap an aborting connection
                 main.post {
                     main.removeCallbacks(timeout)
                     complete(answer)

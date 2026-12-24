@@ -100,26 +100,27 @@ final class ModelApi {
       if (data is! Map || data['error'] != null) {
         throw ApiFailure.unavailable;
       }
-      final reason = switch (provider) {
-        Provider.gemini => data['candidates'][0]['finishReason'],
-        Provider.anthropic => data['stop_reason'],
-        Provider.openai => data['status'],
-        _ => data['choices'][0]['finish_reason'],
+      final complete = switch (provider) {
+        Provider.gemini =>
+          data['candidates'][0]['finishReason'] == 'STOP' &&
+              data['candidates'][0]['content']['role'] == 'model',
+        Provider.anthropic =>
+          data['role'] == 'assistant' &&
+              const ['end_turn', 'stop_sequence'].contains(data['stop_reason']),
+        Provider.openai => data['status'] == 'completed',
+        _ =>
+          data['choices'][0]['finish_reason'] == 'stop' &&
+              data['choices'][0]['message']['role'] == 'assistant',
       };
-      if (!const [
-        null,
-        'completed',
-        'end_turn',
-        'stop_sequence',
-        'STOP',
-        'stop',
-      ].contains(reason)) {
+      if (!complete) {
         throw ApiFailure.unavailable;
       }
       final String answer = switch (provider) {
         Provider.openai => [
           for (final msg in data['output'])
-            if (msg['type'] == 'message')
+            if (msg['type'] == 'message' &&
+                msg['role'] == 'assistant' &&
+                msg['status'] == 'completed')
               for (final block in msg['content'])
                 if (block['type'] == 'output_text') block['text'] as String,
         ].join(),
