@@ -21,14 +21,16 @@ internal class ModelGrant(private val now: () -> Long) {
 
     // Native transport calls this on the UI thread before spawning its worker.
     // Fail closed on any mismatch, including extra messages or changed options.
-    fun consume(args: Map<*, *>): String? {
-        val ticket = active ?: return null
+    fun dispatch(args: Map<*, *>, send: (Map<*, *>, String) -> Unit): Boolean {
+        val ticket = active ?: return false
         revoke()
         val r = ticket.request
         if (now() - ticket.created !in 0L..4999L || args["key"] != ticket.id ||
             args["provider"] != r.provider || args["model"] != r.model ||
-            args["account"] != r.account || args["body"] != r.body) return null
-        return ticket.key
+            args["account"] != r.account || args["body"] != r.body) return false
+        send(mapOf("provider" to r.provider, "model" to r.model,
+            "account" to r.account, "body" to r.body), ticket.key)
+        return true
     }
 
     class Request private constructor(

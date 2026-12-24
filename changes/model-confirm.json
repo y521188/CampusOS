@@ -1,7 +1,7 @@
 {
   "feature": "model-confirm",
   "type": "SEC",
-  "goal": "模型单次发送前在 Android 安全窗口核对原文，临时输入 API 密钥",
+  "goal": "为注册的原生传输实现模型单次授权与核对窗口，未接入传输时禁止输入密钥",
   "files": [
     "android/app/src/main/kotlin/org/campusos/campusos/MainActivity.kt",
     "android/app/src/main/kotlin/org/campusos/campusos/ModelConsent.kt",
@@ -11,6 +11,6 @@
   ],
   "visible": true,
   "sensitive": true,
-  "acceptance": "仅允许注册预设；Android 校验授权与完整请求一致、限时单次使用，取消或离开即失效。Flutter 只能取得一次性凭条，不能取得密钥。",
+  "acceptance": "未注入发送器时拒绝。核对原文后只向注册发送器分发已批准的固定内容，凭条限时单次，取消或离开失效。",
   "rollback": "回退本功能提交，保留已有清单和其他入口。"
 }

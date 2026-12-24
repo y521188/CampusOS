@@ -7,6 +7,7 @@ import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
 import android.text.InputType
+import android.view.MotionEvent
 import android.view.View
 import android.view.WindowManager
 import android.view.inputmethod.EditorInfo
@@ -30,18 +31,32 @@ internal class ModelConsent(private val host: Activity) {
         cancelPrompt?.invoke()
     }
 
-    fun consume(args: Map<*, *>): String? {
-        if (host.isFinishing || host.isDestroyed) { cancel(); return null }
-        main.removeCallbacks(expire)
-        return grant.consume(args)
+    // An unregistered build cannot request a credential or start a transport.
+    // Only this native sender sees a credential. It must not return it in the reply.
+    fun interface Sender {
+        fun post(args: Map<*, *>, credential: String, reply: MethodChannel.Result)
     }
 
     private fun ready() = !host.isFinishing && !host.isDestroyed && host.hasWindowFocus()
 
-    fun bind(messenger: BinaryMessenger) {
+    fun bind(messenger: BinaryMessenger, sender: Sender? = null) {
+        MethodChannel(messenger, "org.campusos/approved_model").setMethodCallHandler { call, reply ->
+            if (call.method != "ask") return@setMethodCallHandler reply.notImplemented()
+            val args = call.arguments as? Map<*, *>
+            main.removeCallbacks(expire)
+            if (args == null || sender == null || host.isFinishing || host.isDestroyed) {
+                grant.revoke()
+                return@setMethodCallHandler reply.error("denied", null, null)
+            }
+            val approved = grant.dispatch(args) { verified, credential ->
+                sender.post(verified, credential, reply)
+            }
+            if (!approved) reply.error("denied", null, null)
+        }
+
         MethodChannel(messenger, "org.campusos/consent").setMethodCallHandler { call, reply ->
             if (call.method != "confirmText") return@setMethodCallHandler reply.notImplemented()
-            if (cancelPrompt != null || !ready()) return@setMethodCallHandler reply.success(null)
+            if (sender == null || cancelPrompt != null || !ready()) return@setMethodCallHandler reply.success(null)
             cancel()
             val request = (call.arguments as? Map<*, *>)?.let { ModelGrant.Request.parse(it) }
                 ?: return@setMethodCallHandler reply.success(null)
@@ -90,11 +105,18 @@ internal class ModelConsent(private val host: Activity) {
             dialog.setOnDismissListener { finish(null) }
             try {
                 dialog.show()
+                dialog.window?.decorView?.filterTouchesWhenObscured = true
             } catch (_: RuntimeException) {
                 return@setMethodCallHandler finish(null)
             }
             dialog.getButton(AlertDialog.BUTTON_POSITIVE).apply {
                 filterTouchesWhenObscured = true
+                setOnTouchListener { _, event ->
+                    val partial = Build.VERSION.SDK_INT >= 29 &&
+                        event.flags and MotionEvent.FLAG_WINDOW_IS_PARTIALLY_OBSCURED != 0
+                    if (partial) finish(null)
+                    partial
+                }
                 setOnClickListener {
                     if (finished || !dialog.isShowing || !hasWindowFocus() ||
                         host.isDestroyed || host.isFinishing) return@setOnClickListener

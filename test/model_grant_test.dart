@@ -26,20 +26,31 @@ fun main() {
     check(id != example)
     return mapOf("model" to "demo","provider" to "deepseek","key" to id,"body" to body)
  }
+ fun consume(args: Map<String,String>): String? {
+   var sent: String? = null
+   val ok = gate.dispatch(args + ("hidden" to "drop")) { request, value ->
+     check(request.keys == setOf("provider","model","account","body"))
+     check(request["body"] == body && request["model"] == "demo")
+     check(request["provider"] == "deepseek" && request["account"] == null)
+     sent=value
+   }
+   check(ok == (sent != null))
+   return sent
+ }
  val first = ticket()
- check(gate.consume(first) == example)
- check(gate.consume(first) == null)
+ check(consume(first) == example)
+ check(consume(first) == null)
  for (field in listOf("account","provider","model","key","body")) {
     val original = ticket()
-    check(gate.consume(original + (field to "changed")) == null)
-    check(gate.consume(original) == null)
+    check(consume(original + (field to "changed")) == null)
+    check(consume(original) == null)
  }
  val late = ticket()
  time += 5000
- check(gate.consume(late) == null)
+ check(consume(late) == null)
  val stopped = ticket()
  gate.revoke()
- check(gate.consume(stopped) == null)
+ check(consume(stopped) == null)
  for (change in listOf("provider" to "unknown","provider" to "cloudflare","model" to "bad\nid",
                         "question" to "\u202eabc","account" to "unexpected")) {
     check(ModelGrant.Request.parse(args + change) == null)
