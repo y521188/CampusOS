@@ -20,6 +20,18 @@ abstract class LoginActivity(private val profile: String) : Activity() {
     companion object { private var configured = false }
     private var browser: WebView? = null
     internal val workSubmission = WorkSubmission(profile, { if (isDestroyed || isFinishing) null else browser }) { allowed(it) != null }
+    private val panel by lazy {
+        WorkPanel(this, { done ->
+            // No verified platform adapter is registered yet.
+            workSubmission.prepare(null) { preview ->
+                done(preview?.let { p ->
+                    WorkPanel.Review(p.campus, p.account, p.course, p.work, p.title, p.answers) { reply ->
+                        workSubmission.confirm(p) { reply(it.name) }
+                    }
+                })
+            }
+        }, workSubmission::invalidate)
+    }
     private val domains by lazy { intent.getStringArrayListExtra("domains").orEmpty() }
 
     private fun allowed(url: String): String? = try {
@@ -30,7 +42,7 @@ abstract class LoginActivity(private val profile: String) : Activity() {
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
-        if (!hasFocus) workSubmission.invalidate()
+        if (!hasFocus) panel.cancel()
     }
 
     override fun onCreate(state: Bundle?) {
@@ -56,7 +68,8 @@ abstract class LoginActivity(private val profile: String) : Activity() {
         val header = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
         val domain = TextView(this).apply { textSize = 14f; setTextColor(Color.DKGRAY) }
         header.addView(Button(this).apply { text = "返回"; setOnClickListener { finish() } })
-        header.addView(domain)
+        header.addView(domain, LinearLayout.LayoutParams(0, -2, 1f))
+        header.addView(panel.button)
         column.addView(header)
         val web = WebView(this)
         browser = web
@@ -92,7 +105,7 @@ abstract class LoginActivity(private val profile: String) : Activity() {
             }
             override fun onPageStarted(view: WebView, url: String, icon: Bitmap?) {
                 val host = allowed(url) ?: return blocked()
-                workSubmission.invalidate()
+                panel.cancel()
                 showHost(host)
                 setResult(RESULT_CANCELED)
             }
@@ -110,13 +123,13 @@ abstract class LoginActivity(private val profile: String) : Activity() {
     }
 
     override fun onPause() {
-        workSubmission.invalidate()
+        panel.cancel()
         if (browser != null) CookieManager.getInstance().flush()
         super.onPause()
     }
 
     override fun onDestroy() {
-        workSubmission.invalidate()
+        panel.cancel()
         browser?.apply {
             stopLoading()
             (parent as? LinearLayout)?.removeView(this)
