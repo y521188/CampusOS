@@ -1,0 +1,19 @@
+{
+  "feature": "owner-local-review",
+  "type": "INFRA",
+  "goal": "按 GitHub 身份和来源仓库区分本地验收与外部贡献审批",
+  "files": [
+    ".github/pull_request_template.md",
+    ".github/workflows/review.yml",
+    "AGENTS.md",
+    "CONTRIBUTING.md",
+    "README.md",
+    "tool/local_review.py",
+    "tool/review.py",
+    "tool/test_check.py"
+  ],
+  "visible": false,
+  "sensitive": true,
+  "acceptance": "本人本仓库开启本地验收后免审批评论，外部 PR 需要本人确认，构建与独立签名评审保持生效",
+  "rollback": "关闭 OWNER_LOCAL_REVIEW 并更新待审分支，需要完全恢复时回退本次规则合并提交"
+}

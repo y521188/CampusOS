@@ -14,7 +14,8 @@ jobs:
     if: >-
       github.event_name == 'pull_request_target' ||
       (github.event.issue.pull_request && github.event.comment.user.login == github.repository_owner &&
-       (startsWith(github.event.comment.body, '/approve-ui ') || startsWith(github.event.comment.body, '/agent-v1 ')))
+       (startsWith(github.event.comment.body, '/approve-ui ') || startsWith(github.event.comment.body, '/approve-pr ') ||
+        startsWith(github.event.comment.body, '/agent-v1 ')))
     runs-on: ubuntu-latest
     timeout-minutes: 12
     permissions:
@@ -30,5 +31,6 @@ jobs:
       - run: python3 -B tool/review.py
         env:
           CAMPUS_REVIEW_KEY: ${{ vars.CAMPUS_REVIEW_KEY }}
+          OWNER_LOCAL_REVIEW: ${{ vars.OWNER_LOCAL_REVIEW }}
           AUTO_MERGE_VERIFIED: ${{ vars.AUTO_MERGE_VERIFIED }}
           GH_TOKEN: ${{ github.token }}
