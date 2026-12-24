@@ -59,7 +59,7 @@ abstract class LoginActivity(private val profile: String) : Activity() {
         }
         val header = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
         val domain = TextView(this).apply { textSize = 14f; setTextColor(Color.DKGRAY) }
-        header.addView(Button(this).apply { text = "返回"; setOnClickListener { finish() } })
+        header.addView(Button(this).apply { text = "返回"; setOnClickListener { returnPage() } })
         header.addView(domain)
         column.addView(header)
         val web = WebView(this)
@@ -122,38 +122,39 @@ abstract class LoginActivity(private val profile: String) : Activity() {
 
     // Only explicit readPage calls inspect the page, on return from the
     // existing browser. No cookie extraction, native JS bridge or background scan.
-    override fun finish() {
+    private fun returnPage() {
         val web = browser
         val origin = web?.url
         if (collecting) return
         if (!intent.getBooleanExtra("readPage", false) || web == null ||
-            origin == null || loaded == null || allowed(origin) != loaded || !hasWindowFocus()) {
-            super.finish()
+            origin == null || loaded == null || allowed(origin) != loaded || !web.isShown || !hasWindowFocus()) {
+            finish()
             return
         }
         collecting = true
         val generation = epoch
         setResult(RESULT_CANCELED)
-        val timeout = Runnable { if (!isDestroyed) super.finish() }
+        val timeout = Runnable { if (!isDestroyed) finish() }
         web.postDelayed(timeout, 1500)
         try {
             val script = assets.open("work-page.js").bufferedReader().use { it.readText() }
             web.evaluateJavascript(script) { raw ->
                 web.removeCallbacks(timeout)
                 if (isDestroyed || isFinishing) return@evaluateJavascript
-                if (generation == epoch && loaded != null && web.url == origin && hasWindowFocus() &&
+                if (generation == epoch && loaded != null && web.url == origin && web.isShown && hasWindowFocus() &&
                     raw != null && raw.length <= 49152 && raw.startsWith("{")) {
                     setResult(RESULT_OK, Intent().putExtra("page", raw))
                 }
-                super.finish()
+                finish()
             }
         } catch (_: Exception) {
             web.removeCallbacks(timeout)
-            super.finish()
+            finish()
         }
     }
 
     override fun onPause() {
+        epoch++
         workSubmission.invalidate()
         if (browser != null) CookieManager.getInstance().flush()
         super.onPause()

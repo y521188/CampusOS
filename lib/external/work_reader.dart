@@ -30,7 +30,8 @@ final class WorkReader {
         PlatformPortal.domains(campus),
       );
       if (result == null || result.length > 49152) return failed;
-      final raw = jsonDecode(result);
+      final raw = jsonDecode(result) as Map;
+      if (raw.length != 2) return failed;
       final state = PageState.values.byName(raw['state']);
       final items = raw['items'] as List;
       if (items.length > 60 ||
@@ -41,6 +42,9 @@ final class WorkReader {
       final rows = <StudyTask>[];
       final batch = ++_sequence;
       for (final item in items) {
+        if (item is! Map || item.length != 3 || !item.containsKey('due')) {
+          return failed;
+        }
         final title = _label(item['title']);
         final course = _label(item['course']);
         if (title.isEmpty) return failed;

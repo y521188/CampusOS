@@ -22,15 +22,15 @@ void main() {
 const assert = require('node:assert/strict');
 const js = require('node:fs').readFileSync('android/app/src/main/assets/work-page.js','utf8');
 const read = (hostname,selector,title,status,frame=false,editing=false)=>{
-  const node = innerText=>({innerText,getClientRects:()=>[1]});
-  const row = {...node('《课程》 '+title+' '+status+' 截止时间：2026-12-25 10:00'),
+  const node = innerText=>({innerText,getClientRects:()=>[1],getAttribute:()=>null});
+  const row = {...node(''),get innerText(){throw Error('whole row read')},
     querySelector(q){
       if (q.includes(selector)) return null;
       if (editing && q.includes('textarea')) return node('answer');
       if (q.includes('.status')) return node(status);
-      if (q.includes('.work-title')||q.includes('.title')) return node(title);
+      if (q.includes('.work-title')||q.includes('.test-title')) return node(title);
       if (q.includes('.course-name')) return node('课程');
-      if (q.includes('p,')) return node('not a title');
+      if (q.includes('.deadline')) return node('截止时间：2026-12-25 10:00');
       return null;
     }};
   const document={querySelectorAll:q=>q==='iframe'&&frame?[node('')]:q.includes(selector)?[row]:[]};
@@ -101,7 +101,7 @@ assert.equal(read('not.example','goTask','作业','未提交').state,'unknown');
       (_) async => jsonEncode({
         'state': 'page',
         'items': [
-          {'title': '作业', 'course': '学号 20260123'},
+          {'title': '作业', 'course': '学号 20260123', 'due': null},
         ],
       }),
     );
