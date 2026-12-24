@@ -1,0 +1,14 @@
+{
+  "feature": "work-harness-plan",
+  "type": "INFRA",
+  "goal": "记录作业读题与草稿回填的四种组合、读写 Agent 的权限边界和核验流程",
+  "files": [
+    "docs/work-harness.md",
+    "docs/架构调研与首版选型.md",
+    "docs/第一版功能草案.md"
+  ],
+  "visible": false,
+  "sensitive": true,
+  "acceptance": "从功能草案和架构文档均能打开规划，按场景核对读写分工、用户确认、逐题回读、异常停止和禁止自动提交的要求",
+  "rollback": "回退规划文档及两个入口链接，保留历史变更清单"
+}
