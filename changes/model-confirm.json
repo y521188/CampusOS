@@ -5,10 +5,12 @@
   "files": [
     "android/app/src/main/kotlin/org/campusos/campusos/MainActivity.kt",
     "android/app/src/main/kotlin/org/campusos/campusos/ModelConsent.kt",
-    "lib/external/android_host.dart"
+    "android/app/src/main/kotlin/org/campusos/campusos/ModelGrant.kt",
+    "lib/external/android_host.dart",
+    "test/model_grant_test.dart"
   ],
   "visible": true,
   "sensitive": true,
-  "acceptance": "只处理 confirmText 请求；取消、离开或输入无效时不返回密钥。受信模型授权回调按次调用，不保存密钥。",
+  "acceptance": "仅允许注册预设；Android 校验授权与完整请求一致、限时单次使用，取消或离开即失效。Flutter 只能取得一次性凭条，不能取得密钥。",
   "rollback": "回退本功能提交，保留已有清单和其他入口。"
 }

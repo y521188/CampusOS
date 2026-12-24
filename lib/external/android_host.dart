@@ -16,6 +16,7 @@ final class AndroidHost implements SessionHost {
     }
   }
 
+  /// A single-use receipt for the native transport. Never an API key.
   static Future<String?> confirmText(
     String provider,
     String model,

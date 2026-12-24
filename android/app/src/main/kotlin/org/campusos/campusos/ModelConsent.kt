@@ -3,6 +3,9 @@ package org.campusos.campusos
 import android.app.Activity
 import android.app.AlertDialog
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
+import android.os.SystemClock
 import android.text.InputType
 import android.view.View
 import android.view.WindowManager
@@ -16,25 +19,33 @@ import io.flutter.plugin.common.MethodChannel
 
 /** Local, one-use authorization for the trusted ModelApi callback only. */
 internal class ModelConsent(private val host: Activity) {
-    private var prompt: AlertDialog? = null
+    private val main = Handler(Looper.getMainLooper())
+    private val grant = ModelGrant(SystemClock::elapsedRealtime)
+    private val expire = Runnable { grant.revoke() }
+    private var cancelPrompt: (() -> Unit)? = null
 
-    fun cancel() { prompt?.dismiss() }
+    fun cancel() {
+        main.removeCallbacks(expire)
+        grant.revoke()
+        cancelPrompt?.invoke()
+    }
+
+    fun consume(args: Map<*, *>): String? {
+        if (host.isFinishing || host.isDestroyed) { cancel(); return null }
+        main.removeCallbacks(expire)
+        return grant.consume(args)
+    }
+
+    private fun ready() = !host.isFinishing && !host.isDestroyed && host.hasWindowFocus()
 
     fun bind(messenger: BinaryMessenger) {
         MethodChannel(messenger, "org.campusos/consent").setMethodCallHandler { call, reply ->
             if (call.method != "confirmText") return@setMethodCallHandler reply.notImplemented()
-            val args = call.arguments as? Map<*, *>
-            val provider = args?.get("provider") as? String
-            val model = args?.get("model") as? String
-            val question = args?.get("question") as? String
-            val account = args?.get("account") as? String
-            if (prompt != null || host.isFinishing || host.isDestroyed || !host.hasWindowFocus() ||
-                provider.isNullOrBlank() || model.isNullOrBlank() || question.isNullOrBlank() ||
-                question.length > 8000 || model.length > 160 || provider.length > 32 ||
-                (account != null && !account.matches(Regex("[0-9a-fA-F]{32}")))) {
-                return@setMethodCallHandler reply.success(null)
-            }
-
+            if (cancelPrompt != null || !ready()) return@setMethodCallHandler reply.success(null)
+            cancel()
+            val request = (call.arguments as? Map<*, *>)?.let { ModelGrant.Request.parse(it) }
+                ?: return@setMethodCallHandler reply.success(null)
+            val account = request.account
             val input = EditText(host).apply {
                 hint = "本次 API 密钥"
                 isSingleLine = true
@@ -42,19 +53,23 @@ internal class ModelConsent(private val host: Activity) {
                     InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
                 imeOptions = EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING or EditorInfo.IME_ACTION_DONE
                 isSaveEnabled = false
+                isLongClickable = false
+                if (Build.VERSION.SDK_INT >= 29) importantForContentCapture = View.IMPORTANT_FOR_CONTENT_CAPTURE_NO
                 if (Build.VERSION.SDK_INT >= 26) importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO
                 filterTouchesWhenObscured = true
             }
             val body = LinearLayout(host).apply {
                 orientation = LinearLayout.VERTICAL
+                if (Build.VERSION.SDK_INT >= 29) importantForContentCapture = View.IMPORTANT_FOR_CONTENT_CAPTURE_NO_EXCLUDE_DESCENDANTS
+                if (Build.VERSION.SDK_INT >= 26) importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS
                 val inset = (20 * resources.displayMetrics.density).toInt()
                 setPadding(inset, inset, inset, inset)
                 fun line(value: String) { addView(TextView(host).apply { text = value; textSize = 16f }) }
-                line("服务商  $provider")
-                line("模型  $model")
+                line("服务商  ${request.provider}")
+                line("模型  ${request.model}")
                 if (account != null) line("账号编号  $account")
                 line("\n本次发送原文")
-                line(question)
+                line(request.question)
                 line("\n密钥仅用于本次请求。确认后可能产生费用。")
                 addView(input)
             }
@@ -62,25 +77,34 @@ internal class ModelConsent(private val host: Activity) {
                 .setView(ScrollView(host).apply { addView(body) })
                 .setNegativeButton("取消", null).setPositiveButton("确认发送", null).create()
             dialog.window?.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
-            var approved = false
-            dialog.setOnDismissListener {
-                val value = if (approved && !host.isDestroyed && !host.isFinishing) input.text.toString() else null
+            var finished = false
+            fun finish(receipt: String?) {
+                if (finished) return
+                finished = true
                 input.text.clear()
-                prompt = null
-                reply.success(value)
+                cancelPrompt = null
+                dialog.dismiss()
+                reply.success(receipt)
             }
-            prompt = dialog
-            dialog.show()
+            cancelPrompt = { finish(null) }
+            dialog.setOnDismissListener { finish(null) }
+            try {
+                dialog.show()
+            } catch (_: RuntimeException) {
+                return@setMethodCallHandler finish(null)
+            }
             dialog.getButton(AlertDialog.BUTTON_POSITIVE).apply {
                 filterTouchesWhenObscured = true
                 setOnClickListener {
-                    if (!dialog.isShowing || !hasWindowFocus()) return@setOnClickListener
-                    if (!input.text.matches(Regex("[!-~]{8,1024}"))) {
+                    if (finished || !dialog.isShowing || !hasWindowFocus() ||
+                        host.isDestroyed || host.isFinishing) return@setOnClickListener
+                    val receipt = grant.approve(request, input.text.toString())
+                    if (receipt == null) {
                         input.error = "请检查本次密钥"
                         return@setOnClickListener
                     }
-                    approved = true
-                    dialog.dismiss()
+                    main.postDelayed(expire, 5000)
+                    finish(receipt)
                 }
             }
         }
