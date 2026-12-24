@@ -31,6 +31,7 @@ jobs:
             level=$(python3 -IB "$RUNNER_TEMP/plan.py" --plan "$BASE" HEAD)
           fi
           case "$level" in docs|test|full) ;; *) exit 1 ;; esac
+          if [[ "$GITHUB_EVENT_NAME" == push && "$level" == test ]]; then level=full; fi
           echo "level=$level" >> "$GITHUB_OUTPUT"
       - if: steps.plan.outputs.level == 'full'
         run: python3 -B tool/check.py

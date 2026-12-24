@@ -9,7 +9,7 @@ import sys
 import tempfile
 
 from check import assess, git, require, tally
-from review import GUIDES, screen, signed_text, report_failure, read_votes
+from review import GUIDES, screen, signed_text, report_failure, evidence
 
 REPO = "y521188/CampusOS"
 KEY = Path.home() / ".campusos-review" / "votes_ed25519"
@@ -63,19 +63,10 @@ def existing_votes(number, head, base):
     public = KEY.with_suffix(".pub")
     if not public.is_file():
         return None
-    key = public.read_text(encoding="utf8")
-    pages = json.loads(subprocess.check_output([
-        "gh", "api", "--paginate", "--slurp", f"repos/{REPO}/issues/{number}/comments?per_page=100"]))
-    votes = None
-    for page in pages:
-        for item in page:
-            if (item.get("user") or {}).get("login") != REPO.split("/")[0]:
-                continue
-            ballot = read_votes(item["body"], REPO, number, head, base, key)
-            if ballot is not None:
-                require(votes is None or votes == ballot, "conflicting ballots: revise PR")
-                votes = ballot
-    return votes
+    def get(path):
+        return json.loads(subprocess.check_output(["gh", "api", path]))
+    return evidence("repos/" + REPO, number, REPO, REPO.split("/")[0], head, base,
+                    None, get, public.read_text(encoding="utf8"))[1]
 
 
 def review(number):

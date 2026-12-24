@@ -95,17 +95,17 @@ def read_votes(body, repo, number, head, base, public_key=None):
         return None
 
 
-def evidence(root, number, repo, owner, head, base, command):
+def evidence(root, number, repo, owner, head, base, command, fetch=None, key=None):
     confirmed = False
     votes = None
     for page in range(1, 21):
-        items = request(f"{root}/issues/{number}/comments?per_page=100&page={page}")
+        items = (fetch or request)(f"{root}/issues/{number}/comments?per_page=100&page={page}")
         for item in items:
             if (item.get("user") or {}).get("login") != owner:
                 continue
             if command:
                 confirmed |= approved(item, owner, head, base, command)
-            ballot = read_votes(item["body"], repo, number, head, base)
+            ballot = read_votes(item["body"], repo, number, head, base, key)
             if ballot is not None:
                 require(votes is None or votes == ballot, "conflicting ballots: revise PR")
                 votes = ballot

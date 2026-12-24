@@ -54,6 +54,7 @@ class GateTests(unittest.TestCase):
             ("UI", ["lib/presentation/home.dart", "test/new.dart"], ["reviewer"], "test"),
             ("UI", ["lib/presentation/design.dart"], [], "test"),
             ("UI", ["assets/icon.png"], [], "full"),
+            ("UI", ["lib/main.dart"], [], "full"),
             ("INFRA", ["docs/sub/AGENTS.override.md"], ROLES["INFRA"], "full"),
             ("CONTRACT", ["lib/contracts/a.dart"], ROLES["CONTRACT"], "full"),
         ]:
@@ -71,6 +72,8 @@ class GateTests(unittest.TestCase):
                          ROLES["INFRA"])
 
     def test_prevent_downgrade(self):
+        for p in ["docs/model-api.md", "docs/work-reader.md", "docs/work-submit.md"]:
+            self.assertRaises(ValueError, policy, self.spec("INFRA", [p]), [p], 0, 0)
         for path in ["lib/external/a.dart", "lib/services/login.dart", "lib/presentation/model_chat.dart"]:
             files = ["docs/plan.md", path]
             ui = "presentation" in path
@@ -136,7 +139,7 @@ class GateTests(unittest.TestCase):
             from local_review import existing_votes
             owner = {"user":{"login":"repo"}, "body":body}
             with patch("local_review.KEY", Path(key)), patch("local_review.REPO", "repo"), \
-                 patch("local_review.subprocess.check_output", return_value=json.dumps([[], [owner]])):
+                 patch("local_review.subprocess.check_output", return_value=json.dumps([owner])):
                 self.assertEqual(existing_votes(1, "h", "b"), ballot)
                 self.assertIsNone(existing_votes(1, "h", "changed"))
                 self.assertIsNone(existing_votes(1, "changed", "b"))

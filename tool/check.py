@@ -77,9 +77,8 @@ def scope(path):
         return "BE"
     if path.startswith("test/") and path.endswith(".dart") and not path.endswith("/flutter_test_config.dart"):
         return "TEST"
-    if path == "README.md" or (path.startswith("docs/") and path.endswith(".md")
-            and not re.search(r"/(?:\.|agents?\.|claude\.|gemini\.|skill\.|[^/]*instructions\.)",
-                              path, re.I)):
+    if path == "README.md" or (re.fullmatch(r"docs/[\w-]+\.md", path) and
+            not re.search(r"agent|claude|gemini|skill|instruction", path, re.I)):
         return "DOC"
     return "INFRA"
 
@@ -94,8 +93,8 @@ def policy(spec, files, lines, count, sensitive_diff=False):
     scopes = {scope(p) for p in files}
     groups = scopes - {"TEST", "DOC"}
     ui = "UI" in groups or spec["visible"] or any(p.startswith("android/app/src/") for p in files)
-    protected = any(scope(p) in {"UI", "TEST"} and (
-        PROTECTED.search(p) or p.startswith("android/app/src/main/res/xml/") or
+    protected = any(scope(p) in {"UI", "TEST", "DOC"} and (
+        PROTECTED.search(p) or re.match(r"android/app/src/main/res/(xml|raw)[/-]", p) or
         p.startswith("assets/") and p.lower().endswith((".js", ".html", ".wasm"))) for p in files)
     if "SEC" in groups or protected or sensitive_diff:
         require(spec["sensitive"], "sensitive change must set sensitive=true")
@@ -117,7 +116,7 @@ def policy(spec, files, lines, count, sensitive_diff=False):
 
 
 def checks(spec, roles):
-    if spec["sensitive"] or "scope" in roles or spec["type"] in {"SEC", "CONTRACT"}:
+    if spec["sensitive"] or "scope" in roles or "lib/main.dart" in spec["files"] or spec["type"] == "CONTRACT":
         return "full"
     files = spec["files"]
     if all(scope(p) == "DOC" for p in files):
@@ -161,8 +160,7 @@ def assess(base, head):
     dart = [p for p in rows if p.endswith(".dart") and scope(p) in {"BE", "UI", "TEST"}]
     delta = git("diff", "--no-ext-diff", "--no-textconv", "--no-renames", "-U0",
                 base, head, "--", *dart) if dart else ""
-    risky = any(PROTECTED.search(s) for s in delta.splitlines()
-                if s.startswith(("+", "-")) and not s.startswith(("+++ ", "--- ")))
+    risky = any(PROTECTED.search(s) for s in delta.splitlines() if s.startswith(("+", "-")))
     roles, ui = policy(spec, rows, lines, production, risky)
     return spec, roles, ui
 

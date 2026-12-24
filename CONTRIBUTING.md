@@ -30,7 +30,7 @@ git config core.hooksPath .githooks
 | BE | 独立后端评审，常规 Dart 改动无需 APK |
 | SEC | 安全与后端一致通过。含外部适配器和 Android 原生逻辑。原生 src 按可见变更处理 |
 | CONTRACT | 架构、安全、兼容三票到齐，安全同意且至少两票同意 |
-| INFRA | CI、工程规则、配置、纯测试由架构与安全一致通过。只有普通 README.md 和 docs 下的非指令 Markdown 可免评 |
+| INFRA | 工程、纯测试须架构与安全通过。普通 README.md 和 docs 直属非敏感、非指令 Markdown 可免评 |
 
 用户可见变更必须标记 visible=true。涉及登录、凭据或授权等敏感改动须使用 SEC 或适用的契约、工程类型，并设 sensitive=true。普通服务和敏感适配器只有同一目标才可合为 SEC。界面、契约和后端分别提 PR。生产代码增删超过 300 行或 8 文件加派范围评审，超过 600 行或 15 文件拆分。测试、文档与 pubspec.lock 单列。含 AI 评审的完整补丁超过 24000 字节须拆分，避免截断。路径检查不能确定业务语义，评审也要判断是否夹带其他功能。
 
@@ -40,7 +40,7 @@ git config core.hooksPath .githooks
 | --- | --- |
 | docs | 已检查清单、分层与空白格式，另核对文档链接。无需 Flutter 和模型 |
 | test | 运行 `python -B tool/test_check.py`、`flutter pub get --enforce-lockfile`、`dart analyze` 和 `flutter test --no-pub`。保留界面本地验收 |
-| full | 完成 test 后运行 `flutter build apk --debug --no-pub`。敏感改动、工程规则、契约和大范围改动均走此档。免 AI 评审的 PR 不自动合并 |
+| full | test 后运行 `flutter build apk --debug --no-pub`。入口、敏感、工程、契约、大改动和非文档主线推送走此档。免评不自动合并 |
 
 提交后用 `python -B tool/check.py origin/main HEAD` 核对全量差异。CI 在合并结果上验证，独立评审只从受保护的 main 运行。免评审时本地评审命令直接返回，不调用模型。重复执行仅复用同仓库、同 PR、同 head 和 base 的有效签名。主线变化后更新分支并重跑。远程运行期间可在独立工作区继续其他任务，合并前须核对两项检查。
 
