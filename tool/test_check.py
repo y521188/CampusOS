@@ -49,12 +49,13 @@ class GateTests(unittest.TestCase):
     def test_plans(self):
         for kind, files, roles, level in [
             ("INFRA", ["README.md", "docs/plan.md"], [], "docs"),
-            ("INFRA", ["test/widget_test.dart"], [], "test"),
-            ("BE", ["lib/planning/plan.dart"], [], "test"),
+            ("INFRA", ["test/widget_test.dart"], ROLES["INFRA"], "test"),
+            ("BE", ["lib/planning/plan.dart"], ["reviewer"], "test"),
             ("BE", ["lib/services/tasks.dart"], ["reviewer"], "test"),
+            ("UI", ["lib/presentation/home.dart", "test/new.dart"], ["reviewer"], "test"),
             ("UI", ["lib/presentation/design.dart"], [], "test"),
             ("UI", ["assets/icon.png"], [], "full"),
-            ("INFRA", ["test/new_test.dart"], ROLES["INFRA"], "full"),
+            ("INFRA", ["docs/sub/AGENTS.override.md"], ROLES["INFRA"], "full"),
             ("CONTRACT", ["lib/contracts/a.dart"], ROLES["CONTRACT"], "full"),
         ]:
             with self.subTest(files=files):

@@ -79,7 +79,8 @@ def scope(path):
     if path.startswith("test/") and path.endswith(".dart") and not path.endswith("/flutter_test_config.dart"):
         return "TEST"
     if path == "README.md" or (path.startswith("docs/") and path.endswith(".md")
-            and posixpath.basename(path).lower() not in {"agents.md", "claude.md", "skill.md"}):
+            and not re.search(r"/(?:\.|agents?\.|claude\.|gemini\.|skill\.|[^/]*instructions\.)",
+                              path, re.I)):
         return "DOC"
     return "INFRA"
 
@@ -107,19 +108,18 @@ def policy(spec, files, lines, count, sensitive_diff=False):
     require(not spec["sensitive"] or kind in ("SEC", "CONTRACT", "INFRA"), "security review required")
     require(lines <= 600 and count <= 15, "split PR: >600 lines or >15 production files")
     roles = list(ROLES[kind])
-    # Only known low-risk files. New executable files retain independent review.
-    if not spec["sensitive"] and all(
-            scope(p) == "DOC" or p in {"lib/planning/plan.dart", "lib/data/demo_tasks.dart",
-                                       "test/widget_test.dart"} for p in files):
+    if scopes == {"DOC"} and not spec["sensitive"]:
         roles = []
+    if kind == "UI" and "TEST" in scopes:
+        roles = list(ROLES["BE"])
     if lines > 300 or count > 8:
-        roles = list(ROLES[kind]) + ["scope"]
+        roles.append("scope")
     return roles, ui
 
 
 def checks(spec, roles):
     """Select CI work after validation of the actual changed paths."""
-    if spec["sensitive"] or roles and roles != ["reviewer"]:
+    if spec["sensitive"] or "scope" in roles or spec["type"] in {"SEC", "CONTRACT"}:
         return "full"
     files = spec["files"]
     if all(scope(p) == "DOC" for p in files):

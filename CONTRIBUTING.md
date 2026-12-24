@@ -26,11 +26,11 @@ git config core.hooksPath .githooks
 
 | 类型 | 审核 |
 | --- | --- |
-| UI | 所有者验收前端。普通 Dart 界面做分析与测试，资源变更保留 APK 构建 |
-| BE | 仅 plan.dart 和 demo_tasks.dart 的低风险修改免 AI 评审。其他普通后端保留单人评审，纯 Dart 小改无需 APK |
+| UI | 所有者验收前端。附带测试时加独立评审，资源变更保留 APK 构建 |
+| BE | 独立后端评审，常规 Dart 改动无需 APK |
 | SEC | 安全与后端一致通过。含外部适配器和 Android 原生逻辑。原生 src 按可见变更处理 |
 | CONTRACT | 架构、安全、兼容三票到齐，安全同意且至少两票同意 |
-| INFRA | CI、工程规则、配置由架构与安全一致通过。普通 README.md、docs 下的 Markdown 和 widget_test.dart 可免 AI 评审 |
+| INFRA | CI、工程规则、配置、纯测试由架构与安全一致通过。只有普通 README.md 和 docs 下的非指令 Markdown 可免评 |
 
 用户可见变更必须标记 visible=true。涉及登录、凭据或授权等敏感改动须使用 SEC 或适用的契约、工程类型，并设 sensitive=true。普通服务和敏感适配器只有同一目标才可合为 SEC。界面、契约和后端分别提 PR。生产代码增删超过 300 行或 8 文件加派范围评审，超过 600 行或 15 文件拆分。测试、文档与 pubspec.lock 单列。含 AI 评审的完整补丁超过 24000 字节须拆分，避免截断。路径检查不能确定业务语义，评审也要判断是否夹带其他功能。
 
