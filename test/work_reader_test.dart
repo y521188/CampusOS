@@ -27,7 +27,8 @@ const read = (hostname,selector,title,status,frame=false)=>{
     querySelector(q){
       if (q.includes(selector)) return null;
       if (q.includes('.status')) return node(status);
-      if (q.startsWith('p,')||q.includes('.title')) return node(title);
+      if (q==='.work-title'||q.includes('.title')) return node(title);
+      if (q.includes('p,')) return node('not a title');
       return null;
     }};
   const document={querySelectorAll:q=>q==='iframe'&&frame?[node('')]:q.includes(selector)?[row]:[]};
@@ -39,6 +40,9 @@ for(const [host,selector] of [['mooc1.chaoxing.com','goTask'],['u.unipus.cn','.h
   const r=read(host,selector,'作业','未提交');
   assert.equal(r.state,'page');
   assert.equal(r.items[0].course,'课程');
+  assert.equal(r.items[0].title,'作业');
+  assert.equal(read(host,selector,'已完成时态辨析','未提交').state,'page');
+  assert.equal(read(host,selector,'已提交人数：15','未提交').state,'page');
   assert.equal(r.items[0].due.join(','),'2026,12,25,10,0,0');
   assert.equal(read(host,selector,'作业','已提交').state,'unknown');
   assert.equal(read(host,selector,'作业','已截止 未提交').state,'unknown');
