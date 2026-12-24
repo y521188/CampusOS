@@ -5,12 +5,16 @@ import 'design.dart';
 typedef ModelChoice = ({String provider, String model, String? account});
 typedef ModelReply = ({String? answer, String? error});
 
-/// The trusted host handles approval and credentials outside the chat.
+/// Only the trusted host can issue a one-use operation after showing
+/// provider, model and the exact question. Cancellation returns null.
+/// Without an installed adapter the app omits both entries.
+typedef ApprovedSend = Future<ModelReply> Function();
+
 class ModelSession {
-  ModelSession(Iterable<String> ids, this.ask)
+  ModelSession(Iterable<String> ids, this.requestApproval)
     : providers = List.unmodifiable(ids.where(_labels.containsKey).toSet());
   final List<String> providers;
-  final Future<ModelReply> Function(ModelChoice, String) ask;
+  final Future<ApprovedSend?> Function(ModelChoice, String) requestApproval;
   ModelChoice? selected;
 }
 
@@ -213,7 +217,20 @@ class _ChatState extends State<_Chat> {
     });
     ModelReply reply;
     try {
-      reply = await widget.session.ask(choice, question);
+      final sendApproved = await widget.session.requestApproval(
+        choice,
+        question,
+      );
+      if (!mounted) return;
+      if (sendApproved == null ||
+          ModelScope.of(context) != widget.session ||
+          widget.session.selected != choice ||
+          input.text != question ||
+          ModalRoute.of(context)?.isCurrent != true) {
+        reply = (answer: null, error: 'denied');
+      } else {
+        reply = await sendApproved();
+      }
     } catch (_) {
       reply = (answer: null, error: 'unavailable');
     }

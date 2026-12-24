@@ -1,7 +1,7 @@
 {
   "feature": "model-buttons",
   "type": "UI",
-  "goal": "设置模型服务并从首页进入独立单轮文本对话",
+  "goal": "为受信任模型服务提供可注入的设置页和独立对话入口，保留演示输入区",
   "files": [
     "lib/presentation/home.dart",
     "lib/presentation/model_chat.dart",
@@ -10,6 +10,6 @@
   ],
   "visible": true,
   "sensitive": false,
-  "acceptance": "注入授权服务后选择预设、填写模型名、仅发送当前输入；拒绝保留原文，关闭后清空。",
+  "acceptance": "独立组件，不注册网络。未注入时保持原功能，注入后逐次确认服务商、模型和原文。取消或退出不调用发送，关闭后清空。",
   "rollback": "回退本功能提交，保留已有清单和其他入口。"
 }

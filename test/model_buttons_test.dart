@@ -11,14 +11,18 @@ void main() {
     'configure from settings, cancel, retry explicitly, send only this question',
     (t) async {
       final inputs = <String>[];
+      final sent = <String>[];
       final session = ModelSession(['deepseek', 'cloudflare'], (
         choice,
         q,
       ) async {
         expect(choice.model, 'demo-chat');
         inputs.add(q);
-        if (inputs.length == 1) return (answer: null, error: 'denied');
-        return (answer: '示例回答', error: null);
+        if (inputs.length == 1) return null;
+        return () async {
+          sent.add(q);
+          return (answer: '示例回答', error: null);
+        };
       });
       await t.pumpWidget(
         ModelScope(
@@ -26,6 +30,7 @@ void main() {
           child: CampusApp(workspace: mobileWorkspace()),
         ),
       );
+      expect(find.byType(TextField), findsOneWidget);
       await menu(t, '设置');
       await tap(t, '模型服务');
       await t.enterText(find.byType(TextField), 'demo-chat');
@@ -42,6 +47,7 @@ void main() {
           expect(find.text(question), findsOneWidget);
         }
       }
+      expect(sent, ['示例问题', '第二次']);
       expect(inputs, ['示例问题', '示例问题', '第二次']);
       await t.pageBack();
       await t.pumpAndSettle();
@@ -61,6 +67,9 @@ void main() {
       ),
     );
     expect(find.text('模型对话'), findsNothing);
+    expect(find.byType(TextField), findsOneWidget);
+    await menu(t, '设置');
+    expect(find.text('模型服务'), findsNothing);
   });
 
   testWidgets(
@@ -70,9 +79,7 @@ void main() {
       t.view.physicalSize = const Size(360, 660);
       addTearDown(t.view.resetDevicePixelRatio);
       addTearDown(t.view.resetPhysicalSize);
-      final session = ModelSession([
-        'cloudflare',
-      ], (choice, q) async => (answer: null, error: 'denied'));
+      final session = ModelSession(['cloudflare'], (choice, q) async => null);
       await t.pumpWidget(
         ModelScope(
           session: session,

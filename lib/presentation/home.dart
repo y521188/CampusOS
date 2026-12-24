@@ -295,10 +295,22 @@ class _HomeState extends State<Home> {
               child: const Text('先看看', style: rowTitle),
             ),
             const SizedBox(height: 8),
-            TextButton.icon(
-              onPressed: () => page(Platforms(data)),
-              icon: const Icon(Icons.add_rounded, size: 18),
-              label: const Text('连接平台'),
+            Wrap(
+              alignment: WrapAlignment.center,
+              spacing: 12,
+              children: [
+                TextButton.icon(
+                  onPressed: () => page(Platforms(data)),
+                  icon: const Icon(Icons.add_rounded, size: 18),
+                  label: const Text('连接平台'),
+                ),
+                if (ModelScope.of(c) case final session?)
+                  TextButton.icon(
+                    onPressed: () => modelChat(c, session),
+                    icon: const Icon(Icons.chat_bubble_outline, size: 18),
+                    label: const Text('模型对话'),
+                  ),
+              ],
             ),
             if (data.hints.isNotEmpty)
               Text(
@@ -520,25 +532,7 @@ class _HomeState extends State<Home> {
                       ),
                     ),
             ),
-            if (!data.preview && ModelScope.of(c) != null)
-              Padding(
-                padding: const EdgeInsets.fromLTRB(
-                  pageInset,
-                  6,
-                  pageInset,
-                  pageInset,
-                ),
-                child: FilledButton.tonalIcon(
-                  style: FilledButton.styleFrom(
-                    minimumSize: const Size(224, 48),
-                  ),
-                  icon: const Icon(Icons.chat_bubble_outline),
-                  label: const Text('模型对话'),
-                  onPressed: () => modelChat(c, ModelScope.of(c)!),
-                ),
-              )
-            else
-              composer(c),
+            composer(c),
           ],
         ),
       ),
