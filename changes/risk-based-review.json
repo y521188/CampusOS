@@ -1,0 +1,18 @@
+{
+  "feature": "risk-based-review",
+  "type": "INFRA",
+  "goal": "按实际差异分配测试和评审，减少低风险改动的构建及重复模型调用",
+  "files": [
+    ".github/workflows/ci.yml",
+    "AGENTS.md",
+    "CONTRIBUTING.md",
+    "tool/check.py",
+    "tool/local_review.py",
+    "tool/review.py",
+    "tool/test_check.py"
+  ],
+  "visible": false,
+  "sensitive": true,
+  "acceptance": "验证普通文档、Dart 和完整检查分级，敏感路径不能降级，保留人工验收、签名绑定和契约票数",
+  "rollback": "回退本次规则与 CI 修改，保留历史清单"
+}

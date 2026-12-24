@@ -9,7 +9,7 @@ import sys
 import tempfile
 
 from check import assess, git, require, tally
-from review import GUIDES, screen, signed_text, report_failure
+from review import GUIDES, screen, signed_text, report_failure, read_votes
 
 REPO = "y521188/CampusOS"
 KEY = Path.home() / ".campusos-review" / "votes_ed25519"
@@ -59,6 +59,26 @@ def vote(role, diff, ui):
         return decision(role, reply)
 
 
+def existing_votes(number, head, base):
+    """Only reuse the review machine's signature for this exact revision."""
+    public = KEY.with_suffix(".pub")
+    if not public.is_file():
+        return None
+    key = public.read_text(encoding="utf8")
+    pages = json.loads(subprocess.check_output([
+        "gh", "api", "--paginate", "--slurp", f"repos/{REPO}/issues/{number}/comments?per_page=100"]))
+    votes = None
+    for page in pages:
+        for item in page:
+            if item["user"]["login"] != REPO.split("/")[0]:
+                continue
+            ballot = read_votes(item["body"], REPO, number, head, base, key)
+            if ballot is not None:
+                require(votes is None or votes == ballot, "conflicting ballots: revise PR")
+                votes = ballot
+    return votes
+
+
 def review(number):
     require(not git("status","--porcelain").strip(), "clean trusted checkout required")
     git("fetch","--no-tags","--no-recurse-submodules","https://github.com/" + REPO + ".git",
@@ -72,6 +92,11 @@ def review(number):
     spec, roles, ui = assess(base, head)
     if not roles:
         print("No local votes required. See GitHub for owner approval policy.")
+        return
+    prior = existing_votes(number, head, base)
+    if prior is not None:
+        tally(spec["type"], roles, prior)
+        print("Verified existing votes for this head and base.")
         return
     diff = git("diff","--no-ext-diff","--no-textconv","--no-renames",base,head,"--")
     votes = {role:vote(role, diff, ui) for role in roles}

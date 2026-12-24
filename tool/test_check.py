@@ -8,7 +8,7 @@ from unittest.mock import patch
 from check import architecture, policy, tally, ROLES
 from review import approved, automatic, read_votes, report_failure, signed_text, owner_branch, approval_command
 from local_review import vote, decision, main
-from check import assess
+from check import assess, checks
 
 
 class GateTests(unittest.TestCase):
@@ -21,7 +21,7 @@ class GateTests(unittest.TestCase):
     def test_scope(self):
         files = ["lib/services/tasks.dart", "test/task_test.dart"]
         spec = self.spec("BE", files)
-        self.assertEqual(policy(spec, files, 300, 8), (["reviewer"], False))
+        self.assertEqual(policy(spec, files, 300, 8), ([], False))
         self.assertRaises(ValueError, policy, spec, files[:-1], 3, 1)
 
     def test_mixed(self):
@@ -42,7 +42,46 @@ class GateTests(unittest.TestCase):
 
     def test_native(self):
         files = ["android/app/src/main/kotlin/LoginActivity.kt"]
-        self.assertEqual(policy(self.spec("SEC", files), files, 1, 1), (ROLES["SEC"], True))
+        self.assertRaises(ValueError, policy, self.spec("SEC", files), files, 1, 1)
+        spec = self.spec("SEC", files, sensitive=True)
+        self.assertEqual(policy(spec, files, 1, 1), (ROLES["SEC"], True))
+
+    def test_plans(self):
+        for kind, files, roles, level in [
+            ("INFRA", ["README.md", "docs/plan.md"], [], "docs"),
+            ("INFRA", ["docs/plan.md", "test/app_test.dart"], [], "test"),
+            ("BE", ["lib/planning/plan.dart", "test/tasks_test.dart"], [], "test"),
+            ("UI", ["lib/presentation/design.dart"], [], "test"),
+            ("UI", ["assets/icon.png"], [], "full"),
+            ("BE", ["lib/data/store.dart"], ["reviewer"], "full"),
+            ("CONTRACT", ["lib/contracts/a.dart"], ROLES["CONTRACT"], "full"),
+        ]:
+            with self.subTest(files=files):
+                spec = self.spec(kind, files)
+                actual, ui = policy(spec, files, 5, 1)
+                self.assertEqual((actual, ui, checks(spec, actual)), (roles, kind == "UI", level))
+        for path in ["AGENTS.md", "docs/AGENTS.md", "tool/check.py", ".github/workflows/ci.yml",
+                     "test/flutter_test_config.dart", "pubspec.lock"]:
+            files = ["docs/plan.md", path]
+            spec = self.spec("INFRA", files)
+            self.assertEqual(policy(spec, files, 1, 1)[0], ROLES["INFRA"])
+        files = ["docs/plan.md"]
+        self.assertEqual(policy(self.spec("INFRA", files, sensitive=True), files, 0, 0)[0],
+                         ROLES["INFRA"])
+
+    def test_prevent_downgrade(self):
+        for path in ["lib/external/a.dart", "lib/bootstrap.dart", "lib/services/workspace.dart",
+                     "lib/services/login.dart", "lib/presentation/model_chat.dart",
+                     "lib/presentation/work_list.dart"]:
+            files = ["docs/plan.md", path]
+            ui = "presentation" in path
+            self.assertRaises(ValueError, policy, self.spec("UI" if ui else "BE", files), files, 1, 1)
+            spec = self.spec("SEC", files, sensitive=True)
+            self.assertEqual(policy(spec, files, 1, 1), (ROLES["SEC"], ui))
+        files = ["lib/planning/plan.dart"]
+        spec = self.spec("BE", files)
+        self.assertEqual(policy(spec, files, 301, 1)[0], ["reviewer", "scope"])
+        self.assertRaises(ValueError, policy, spec, files, 1, 1, True)
 
     def test_ui(self):
         files = ["lib/presentation/home.dart"]
@@ -94,6 +133,14 @@ class GateTests(unittest.TestCase):
                 self.assertIsNone(read_votes(body.replace("APPROVE","REJECT"), *args))
                 self.assertIsNone(read_votes(body,"repo",1,"other","b"))
                 self.assertIsNone(read_votes(body,"repo",2,"h","b"))
+                self.assertIsNone(read_votes(body,"repo",1,"h","old"))
+            from local_review import existing_votes
+            owner = {"user":{"login":"repo"}, "body":body}
+            with patch("local_review.KEY", Path(key)), patch("local_review.REPO", "repo"), \
+                 patch("local_review.subprocess.check_output", return_value=json.dumps([[], [owner]])):
+                self.assertEqual(existing_votes(1, "h", "b"), ballot)
+                self.assertIsNone(existing_votes(1, "h", "changed"))
+                self.assertIsNone(existing_votes(1, "changed", "b"))
 
     def test_private_failure(self):
         from io import StringIO

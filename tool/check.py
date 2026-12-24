@@ -48,6 +48,15 @@ ROLES = {"UI": [], "BE": ["reviewer"], "SEC": ["security", "reviewer"],
          "CONTRACT": ["architecture", "security", "compatibility"],
          "INFRA": ["architecture", "security"]}
 
+# Path checks apply even to deletions. Scan changed Dart lines as an additional
+# guard for sensitive operations inside otherwise ordinary files.
+PROTECTED = re.compile(
+    r"auth|cookie|credential|token|session|portal|secret|login|permission|account|"
+    r"password|api[_-]?key|webview|methodchannel|androidhost|model|browser|"
+    r"consent|grant|submit|submission|work[_-]?(reader|writer|panel|list)|"
+    r"transport|draftsync|syncdraft|writeanswer|fillanswer|回填|交卷|验证码|"
+    r"javascript|https?://|dart:io|Process\.|登录|密码|密钥|授权|凭据|提交作业", re.I)
+
 
 def git(*args):
     return subprocess.check_output(["git", *args]).decode("utf8")
@@ -62,38 +71,67 @@ def scope(path):
     if path.startswith("android/app/src/"):
         return "SEC"
     if path.startswith("lib/"):
-        if path.startswith("lib/external/") or re.search(
-                r"auth|cookie|credential|token|session|portal|secret|login|permission|account", path, re.I):
+        if (path.startswith("lib/external/") or PROTECTED.search(path) or
+                path in {"lib/bootstrap.dart", "lib/services/campus_service.dart",
+                         "lib/services/workspace.dart"}):
             return "SEC"
         return "BE"
-    if path.startswith("test/") and path.endswith(".dart"):
+    if path.startswith("test/") and path.endswith(".dart") and not path.endswith("/flutter_test_config.dart"):
         return "TEST"
-    if path.startswith("docs/") and path.endswith(".md") or path == "README.md":
+    if path == "README.md" or (path.startswith("docs/") and path.endswith(".md")
+            and posixpath.basename(path).lower() not in {"agents.md", "claude.md", "skill.md"}):
         return "DOC"
     return "INFRA"
 
 
-def policy(spec, files, lines, count):
+def policy(spec, files, lines, count, sensitive_diff=False):
     kind = spec["type"]
     require(kind in ROLES, "invalid type")
     require(spec["files"] == sorted(files), "files must list the exact sorted PR paths")
     for key in ("goal", "acceptance", "rollback"):
         require(isinstance(spec[key], str) and 5 <= len(spec[key].strip()) <= 500, key)
     require(type(spec["visible"]) is bool and type(spec["sensitive"]) is bool, "use booleans")
-    groups = {scope(p) for p in files} - {"TEST", "DOC"}
+    scopes = {scope(p) for p in files}
+    groups = scopes - {"TEST", "DOC"}
+    ui = "UI" in groups or spec["visible"] or any(p.startswith("android/app/src/") for p in files)
+    protected = any(scope(p) in {"UI", "TEST"} and (
+        PROTECTED.search(p) or p.startswith("android/app/src/main/res/xml/") or
+        p.startswith("assets/") and p.lower().endswith((".js", ".html", ".wasm"))) for p in files)
+    if "SEC" in groups or protected or sensitive_diff:
+        require(spec["sensitive"], "sensitive change must set sensitive=true")
     if groups == {"SEC", "BE"}:
         groups.remove("BE")
-    if groups == {"BE"} and spec["sensitive"]:
+    if groups in ({"BE"}, {"UI"}) and spec["sensitive"]:
         groups = {"SEC"}
     require(groups == {kind} or (not groups and kind == "INFRA"), "split unrelated scopes")
     require(not spec["sensitive"] or kind in ("SEC", "CONTRACT", "INFRA"), "security review required")
     require(lines <= 600 and count <= 15, "split PR: >600 lines or >15 production files")
     roles = list(ROLES[kind])
+    # A manifest can opt into stricter review, never opt arbitrary paths out.
+    if not spec["sensitive"] and not groups and all(
+            scope(p) == "DOC" or p.endswith("_test.dart") for p in files):
+        roles = []
+    if kind == "BE" and all(
+            scope(p) in {"DOC", "TEST"} or
+            p.startswith(("lib/planning/", "lib/data/demo_", "lib/services/")) and p.endswith(".dart")
+            for p in files):
+        roles = []
     if lines > 300 or count > 8:
-        roles.append("scope")
-    ui = kind == "UI" or spec["visible"] or any(
-        p.startswith("android/app/src/") for p in files)
+        roles = list(ROLES[kind]) + ["scope"]
     return roles, ui
+
+
+def checks(spec, roles):
+    """Select CI work after validation of the actual changed paths."""
+    if spec["sensitive"] or roles:
+        return "full"
+    files = spec["files"]
+    if all(scope(p) == "DOC" for p in files):
+        return "docs"
+    if all(scope(p) in {"DOC", "TEST"} or
+           p.startswith("lib/") and p.endswith(".dart") for p in files):
+        return "test"
+    return "full"
 
 
 def assess(base, head):
@@ -126,7 +164,12 @@ def assess(base, head):
         if scope(path) not in ("TEST", "DOC") and path != "pubspec.lock":
             production += 1
             lines += 0 if plus == "-" else int(plus) + int(minus)
-    roles, ui = policy(spec, rows, lines, production)
+    dart = [p for p in rows if p.endswith(".dart") and scope(p) in {"BE", "UI", "TEST"}]
+    delta = git("diff", "--no-ext-diff", "--no-textconv", "--no-renames", "-U0",
+                base, head, "--", *dart) if dart else ""
+    risky = any(line.startswith(("+", "-")) and PROTECTED.search(line)
+                for line in delta.splitlines())
+    roles, ui = policy(spec, rows, lines, production, risky)
     return spec, roles, ui
 
 
@@ -148,7 +191,15 @@ def tally(kind, roles, votes):
 
 
 if __name__ == "__main__":
-    if len(sys.argv) == 3:
+    if sys.argv[1:2] == ["--plan"]:
+        base = sys.argv[2]
+        head = sys.argv[3] if len(sys.argv) == 4 else git("write-tree").strip()
+        spec, roles, _ = assess(base, head)
+        level = checks(spec, roles)
+        if level == "docs":
+            git("diff", "--check", base, head, "--")
+        print(level)
+    elif len(sys.argv) == 3:
         base, head = sys.argv[1:]
         print(assess(base, head))
     else:

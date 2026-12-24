@@ -26,24 +26,23 @@ git config core.hooksPath .githooks
 
 | 类型 | 审核 |
 | --- | --- |
-| UI | 所有者验收前端。含 lib/main.dart、presentation、assets 和原生 res |
-| BE | 独立后端评审 |
+| UI | 所有者验收前端。普通 Dart 界面做分析与测试，资源变更保留 APK 构建 |
+| BE | 常规 planning、services、data/demo_*.dart 免 AI 评审。其余后端保留独立评审 |
 | SEC | 安全与后端一致通过。含外部适配器和 Android 原生逻辑。原生 src 按可见变更处理 |
 | CONTRACT | 架构、安全、兼容三票到齐，安全同意且至少两票同意 |
-| INFRA | 架构与安全一致通过。含 CI、规则、工程配置、纯文档或纯测试 |
+| INFRA | CI、工程规则、配置由架构与安全一致通过。普通 README.md、docs 下的 Markdown 和常规 *_test.dart 可免 AI 评审 |
 
 用户可见变更必须标记 visible=true。涉及登录、凭据或授权等敏感改动须使用 SEC 或适用的契约、工程类型，并设 sensitive=true。普通服务和敏感适配器只有同一目标才可合为 SEC。界面、契约和后端分别提 PR。生产代码增删超过 300 行或 8 文件加派范围评审，超过 600 行或 15 文件拆分。测试、文档与 pubspec.lock 单列。含 AI 评审的完整补丁超过 24000 字节须拆分，避免截断。路径检查不能确定业务语义，评审也要判断是否夹带其他功能。
 
-~~~sh
-python -B tool/test_check.py
-python -B tool/check.py origin/main HEAD
-flutter pub get --enforce-lockfile
-dart analyze
-flutter test
-flutter build apk --debug
-~~~
+先暂存清单和全部文件，执行 `python -B tool/check.py --plan origin/main`。按实际差异选择本地检查，失败时先修正。账号服务、工作区、装配入口、外部适配器和原生逻辑走 SEC。敏感界面用 SEC 并保留可见验收。敏感文件名或 Dart 增删行命中检查时必须标记 sensitive=true。测试或文档单独涉及敏感内容时用 INFRA 并标记敏感。
 
-提交钩子按暂存区检查依赖。第二条命令在分支已提交后检查整个 PR。保持分支包含最新 main，更新后推送。CI 在合并结果上跑测试，独立审核在受保护的 main 上读取补丁，不执行候选代码。只允许 Squash 合并。主线更新后其他 PR 必须更新并重跑。
+| 输出 | 提交前的验证 |
+| --- | --- |
+| docs | 已检查清单、分层与空白格式，另核对文档链接。无需 Flutter 和模型 |
+| test | 运行 `python -B tool/test_check.py`、`flutter pub get --enforce-lockfile`、`dart analyze` 和 `flutter test --no-pub`。保留界面本地验收 |
+| full | 完成 test 后运行 `flutter build apk --debug --no-pub`。所有敏感改动和有 AI 评审的改动均走此档 |
+
+提交后用 `python -B tool/check.py origin/main HEAD` 核对全量差异。CI 在合并结果上验证，独立评审只从受保护的 main 运行。免评审时本地评审命令直接返回，不调用模型。重复执行仅复用同仓库、同 PR、同 head 和 base 的有效签名。主线变化后更新分支并重跑。远程运行期间可在独立工作区继续其他任务，合并前须核对两项检查。
 
 当仓库变量 OWNER_LOCAL_REVIEW 为 true 时，GitHub 返回的 PR 作者和仓库所有者必须是同一个个人账号，且来源、目标仓库的名称和 ID 都与本仓库一致，才免去线上确认。此规则信任所有者的本仓库分支，无法区分同一账号的操作者或分支后续推送者。不要共享账号或允许外部人员向此类分支推送。关闭或删除开关后，所有者的界面、原生 src 和其他可见变更恢复线上确认。开关变动后需更新待审 PR 触发新检查，已发布的状态不会自动撤销。
 

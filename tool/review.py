@@ -70,7 +70,7 @@ def signed_text(repo, number, head, base, votes):
     return json.dumps([repo, number, head, base, votes], sort_keys=True, separators=(",", ":"))
 
 
-def read_votes(body, repo, number, head, base):
+def read_votes(body, repo, number, head, base, public_key=None):
     """Only accept a signature for this exact repo, PR and pair of commits."""
     if not body.startswith("/agent-v1 ") or len(body) > 4000:
         return None
@@ -82,7 +82,8 @@ def read_votes(body, repo, number, head, base):
         signature = base64.b64decode(encoded, validate=True)
         with tempfile.TemporaryDirectory() as folder:
             allowed = Path(folder, "signers")
-            allowed.write_text("campus " + " ".join(os.environ["CAMPUS_REVIEW_KEY"].split()[:2]) + "\n", encoding="ascii")
+            key = public_key or os.environ["CAMPUS_REVIEW_KEY"]
+            allowed.write_text("campus " + " ".join(key.split()[:2]) + "\n", encoding="ascii")
             path = Path(folder, "vote.sig")
             path.write_bytes(signature)
             result = subprocess.run(["ssh-keygen", "-Y", "verify", "-f", str(allowed),
@@ -164,6 +165,8 @@ def run():
         diff = git("diff", "--no-ext-diff", "--no-textconv", "--no-renames", base, head, "--")
         if roles:
             screen(diff)
+        else:
+            require(not SECRET.search(diff), "potential sensitive data")
         if roles and votes is None:
             status("pending", "Waiting for local signed agent votes")
             return
