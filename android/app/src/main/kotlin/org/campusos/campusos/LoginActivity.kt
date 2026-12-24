@@ -19,8 +19,19 @@ class MoocLogin : LoginActivity("mooc")
 abstract class LoginActivity(private val profile: String) : Activity() {
     companion object { private var configured = false }
     private var browser: WebView? = null
-    // Absent a verified platform adapter, fail closed and leave the site open.
-    private val panel by lazy { WorkPanel(this, { done -> done(null) }, {}) }
+    internal val workSubmission = WorkSubmission(profile, { if (isDestroyed || isFinishing) null else browser }) { allowed(it) != null }
+    private val panel by lazy {
+        WorkPanel(this, { done ->
+            // No verified platform adapter is registered yet.
+            workSubmission.prepare(null) { preview ->
+                done(preview?.let { p ->
+                    WorkPanel.Review(p.campus, p.account, p.course, p.work, p.title, p.answers) { reply ->
+                        workSubmission.confirm(p) { reply(it.name) }
+                    }
+                })
+            }
+        }, workSubmission::invalidate)
+    }
     private val domains by lazy { intent.getStringArrayListExtra("domains").orEmpty() }
 
     private fun allowed(url: String): String? = try {
@@ -28,6 +39,11 @@ abstract class LoginActivity(private val profile: String) : Activity() {
         uri.host?.takeIf { it in domains && it == Uri.parse(url).host &&
             uri.scheme == "https" && uri.rawUserInfo == null && uri.port in listOf(-1, 443) }
     } catch (_: Exception) { null }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (!hasFocus) panel.cancel()
+    }
 
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
@@ -112,12 +128,8 @@ abstract class LoginActivity(private val profile: String) : Activity() {
         super.onPause()
     }
 
-    override fun onWindowFocusChanged(hasFocus: Boolean) {
-        super.onWindowFocusChanged(hasFocus)
-        if (!hasFocus) panel.cancel()
-    }
-
     override fun onDestroy() {
+        panel.cancel()
         browser?.apply {
             stopLoading()
             (parent as? LinearLayout)?.removeView(this)
