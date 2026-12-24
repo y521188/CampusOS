@@ -1,0 +1,15 @@
+{
+  "feature": "model-buttons",
+  "type": "UI",
+  "goal": "设置模型服务并从首页进入独立单轮文本对话",
+  "files": [
+    "lib/presentation/home.dart",
+    "lib/presentation/model_chat.dart",
+    "lib/presentation/pages.dart",
+    "test/model_buttons_test.dart"
+  ],
+  "visible": true,
+  "sensitive": false,
+  "acceptance": "注入授权服务后选择预设、填写模型名、仅发送当前输入；拒绝保留原文，关闭后清空。",
+  "rollback": "回退本功能提交，保留已有清单和其他入口。"
+}

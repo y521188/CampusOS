@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../contracts/campus.dart' show Campus, SessionHint, StudyTask;
 import '../services/workspace.dart';
 import 'design.dart';
+import 'model_chat.dart';
 
 class Platforms extends StatefulWidget {
   const Platforms(this.data, {super.key});
@@ -260,6 +261,17 @@ class Preferences extends StatelessWidget {
           ),
         ),
         const SizedBox(height: 24),
+        if (ModelScope.of(c) case final session?)
+          ListTile(
+            contentPadding: EdgeInsets.zero,
+            title: const Text('模型服务'),
+            leading: const Icon(Icons.tune),
+            trailing: const Icon(Icons.chevron_right),
+            onTap: () => Navigator.push<void>(
+              c,
+              MaterialPageRoute(builder: (_) => ModelSettings(session)),
+            ),
+          ),
         Text('对话和演示记录仅保留在本次运行中。', style: TextStyle(color: muted(c))),
       ],
     ),

@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../contracts/campus.dart' show StudyTask;
 import '../services/workspace.dart';
 import 'design.dart';
+import 'model_chat.dart';
 import 'pages.dart';
 
 class CampusApp extends StatefulWidget {
@@ -519,7 +520,14 @@ class _HomeState extends State<Home> {
                       ),
                     ),
             ),
-            composer(c),
+            if (!data.preview && ModelScope.of(c) != null)
+              FilledButton.tonalIcon(
+                icon: const Icon(Icons.chat_bubble_outline),
+                label: const Text('模型对话'),
+                onPressed: () => modelChat(c, ModelScope.of(c)!),
+              )
+            else
+              composer(c),
           ],
         ),
       ),
