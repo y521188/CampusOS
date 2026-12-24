@@ -19,6 +19,8 @@ class MoocLogin : LoginActivity("mooc")
 abstract class LoginActivity(private val profile: String) : Activity() {
     companion object { private var configured = false }
     private var browser: WebView? = null
+    // Absent a verified platform adapter, fail closed and leave the site open.
+    private val panel by lazy { WorkPanel(this, { done -> done(null) }, {}) }
     private val domains by lazy { intent.getStringArrayListExtra("domains").orEmpty() }
 
     private fun allowed(url: String): String? = try {
@@ -50,7 +52,8 @@ abstract class LoginActivity(private val profile: String) : Activity() {
         val header = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
         val domain = TextView(this).apply { textSize = 14f; setTextColor(Color.DKGRAY) }
         header.addView(Button(this).apply { text = "返回"; setOnClickListener { finish() } })
-        header.addView(domain)
+        header.addView(domain, LinearLayout.LayoutParams(0, -2, 1f))
+        header.addView(panel.button)
         column.addView(header)
         val web = WebView(this)
         browser = web
@@ -86,6 +89,7 @@ abstract class LoginActivity(private val profile: String) : Activity() {
             }
             override fun onPageStarted(view: WebView, url: String, icon: Bitmap?) {
                 val host = allowed(url) ?: return blocked()
+                panel.cancel()
                 showHost(host)
                 setResult(RESULT_CANCELED)
             }
@@ -103,8 +107,14 @@ abstract class LoginActivity(private val profile: String) : Activity() {
     }
 
     override fun onPause() {
+        panel.cancel()
         if (browser != null) CookieManager.getInstance().flush()
         super.onPause()
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (!hasFocus) panel.cancel()
     }
 
     override fun onDestroy() {
