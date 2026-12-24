@@ -1,0 +1,18 @@
+{
+  "feature": "work-reader",
+  "type": "SEC",
+  "goal": "Return a bounded homework snapshot on explicit return from a platform WebView.",
+  "files": [
+    "android/app/src/main/assets/work-page.js",
+    "android/app/src/main/kotlin/org/campusos/campusos/LoginActivity.kt",
+    "android/app/src/main/kotlin/org/campusos/campusos/MainActivity.kt",
+    "docs/work-reader.md",
+    "lib/external/android_host.dart",
+    "lib/external/work_reader.dart",
+    "test/work_reader_test.dart"
+  ],
+  "visible": false,
+  "sensitive": true,
+  "acceptance": "Exercise synthetic DOM fixtures for three platforms including both U editions and reject uncertain page data.",
+  "rollback": "Revert this integration only, preserving the historical manifest."
+}

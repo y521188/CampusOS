@@ -1,6 +1,7 @@
 package org.campusos.campusos
 
 import android.app.Activity
+import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.Color
 import android.net.Uri
@@ -18,6 +19,9 @@ class MoocLogin : LoginActivity("mooc")
 // Each non-exported activity runs in its own process and WebView data directory.
 abstract class LoginActivity(private val profile: String) : Activity() {
     companion object { private var configured = false }
+    private var loaded: String? = null
+    private var collecting = false
+    private var epoch = 0
     private var browser: WebView? = null
     private val domains by lazy { intent.getStringArrayListExtra("domains").orEmpty() }
 
@@ -74,6 +78,7 @@ abstract class LoginActivity(private val profile: String) : Activity() {
         CookieManager.getInstance().setAcceptThirdPartyCookies(web, false)
         web.webViewClient = object : WebViewClient() {
             fun blocked() {
+                loaded = null
                 setResult(RESULT_CANCELED)
                 Toast.makeText(this@LoginActivity,"暂不支持此登录跳转", Toast.LENGTH_SHORT).show()
                 finish()
@@ -85,21 +90,60 @@ abstract class LoginActivity(private val profile: String) : Activity() {
                 return true
             }
             override fun onPageStarted(view: WebView, url: String, icon: Bitmap?) {
+                epoch++
+                loaded = null
                 val host = allowed(url) ?: return blocked()
                 showHost(host)
                 setResult(RESULT_CANCELED)
             }
             override fun onPageFinished(view: WebView, url: String) {
-                if (!isFinishing && allowed(url) != null && view.url == url) setResult(RESULT_OK)
+                if (!isFinishing && allowed(url) != null && view.url == url) {
+                    loaded = url
+                    setResult(RESULT_OK)
+                }
             }
             override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
                 if (request.isForMainFrame) {
+                    loaded = null
                     Toast.makeText(this@LoginActivity, "页面加载失败，请稍后重试", Toast.LENGTH_SHORT).show()
                     finish()
                 }
             }
         }
         web.loadUrl(entry)
+    }
+
+    // Only explicit readPage calls inspect the page, on return from the
+    // existing browser. No cookie extraction, native JS bridge or background scan.
+    override fun finish() {
+        val web = browser
+        val origin = loaded
+        if (collecting) return
+        if (!intent.getBooleanExtra("readPage", false) || web == null ||
+            origin == null || web.url != origin || allowed(origin) == null) {
+            super.finish()
+            return
+        }
+        collecting = true
+        val generation = epoch
+        setResult(RESULT_CANCELED)
+        val timeout = Runnable { if (!isDestroyed) super.finish() }
+        web.postDelayed(timeout, 1500)
+        try {
+            val script = assets.open("work-page.js").bufferedReader().use { it.readText() }
+            web.evaluateJavascript(script) { raw ->
+                web.removeCallbacks(timeout)
+                if (isDestroyed || isFinishing) return@evaluateJavascript
+                if (generation == epoch && loaded == origin && web.url == origin &&
+                    raw != null && raw.length <= 49152 && raw.startsWith("{")) {
+                    setResult(RESULT_OK, Intent().putExtra("page", raw))
+                }
+                super.finish()
+            }
+        } catch (_: Exception) {
+            web.removeCallbacks(timeout)
+            super.finish()
+        }
     }
 
     override fun onPause() {
