@@ -1,0 +1,10 @@
+{
+  "feature": "theme-switch",
+  "type": "UI",
+  "goal": "设置中切换简约与轻玻璃，默认简约",
+  "files": ["lib/main.dart", "lib/presentation/design.dart", "lib/presentation/home.dart", "lib/presentation/pages.dart", "test/widget_test.dart"],
+  "visible": true,
+  "sensitive": false,
+  "acceptance": "两种风格均可配合跟随系统、浅色或黑色。切换保留输入和附件。配合 theme-storage 后冷启动恢复选择。",
+  "rollback": "回退此提交，继续使用原有的明暗设置"
+}

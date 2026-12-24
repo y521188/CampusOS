@@ -241,11 +241,20 @@ class Preferences extends StatelessWidget {
     body: ListView(
       padding: const EdgeInsets.all(pageInset),
       children: [
-        const Text(
-          '外观',
-          style: TextStyle(fontWeight: FontWeight.bold, fontSize: 18),
+        const Text('主题风格', style: rowTitle),
+        const SizedBox(height: 12),
+        SegmentedButton<CampusStyle>(
+          segments: const [
+            ButtonSegment(value: CampusStyle.simple, label: Text('简约')),
+            ButtonSegment(value: CampusStyle.glass, label: Text('轻玻璃')),
+          ],
+          selected: {StyleScope.of(c).value},
+          onSelectionChanged: (selection) =>
+              StyleScope.of(c).value = selection.single,
         ),
-        const SizedBox(height: 16),
+        const SizedBox(height: 24),
+        const Text('明暗模式', style: rowTitle),
+        const SizedBox(height: 12),
         ValueListenableBuilder(
           valueListenable: mode,
           builder: (context, value, child) => SegmentedButton<ThemeMode>(

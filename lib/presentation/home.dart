@@ -6,8 +6,9 @@ import 'design.dart';
 import 'pages.dart';
 
 class CampusApp extends StatefulWidget {
-  const CampusApp({required this.workspace, this.mode, super.key});
+  const CampusApp({required this.workspace, this.mode, this.style, super.key});
   final ValueNotifier<ThemeMode>? mode;
+  final ValueNotifier<CampusStyle>? style;
   final Workspace workspace;
   @override
   State<CampusApp> createState() => _CampusAppState();
@@ -15,15 +16,26 @@ class CampusApp extends StatefulWidget {
 
 class _CampusAppState extends State<CampusApp> {
   late final mode = widget.mode ?? ValueNotifier(ThemeMode.system);
-  ThemeData theme(Brightness brightness) {
+  late final style = widget.style ?? ValueNotifier(CampusStyle.simple);
+
+  ThemeData theme(Brightness brightness, bool tinted) {
+    final seed = tinted ? const Color(0xff5846d6) : const Color(0xff0965cf);
+    final nightAccent = tinted
+        ? const Color(0xffbfb0ff)
+        : const Color(0xff76b8ff);
     final night = brightness == Brightness.dark;
-    final background = night ? Colors.black : const Color(0xfffaf9f7);
-    final scheme =
-        ColorScheme.fromSeed(
-          seedColor: const Color(0xff6251dd),
-          brightness: brightness,
-        ).copyWith(
-          primary: night ? const Color(0xffbfb0ff) : const Color(0xff5846d6),
+    final background = night
+        ? Colors.black
+        : tinted
+        ? const Color(0xfffaf9f7)
+        : const Color(0xfff7f7f8);
+    final scheme = ColorScheme.fromSeed(seedColor: seed, brightness: brightness)
+        .copyWith(
+          primary: night ? nightAccent : seed,
+          onPrimary: night ? Colors.black : Colors.white,
+          secondaryContainer: (night ? nightAccent : seed).withValues(
+            alpha: .15,
+          ),
           surface: background,
         );
     return ThemeData(
@@ -56,20 +68,24 @@ class _CampusAppState extends State<CampusApp> {
 
   @override
   void dispose() {
-    mode.dispose();
+    if (widget.mode == null) mode.dispose();
+    if (widget.style == null) style.dispose();
     super.dispose();
   }
 
   @override
-  Widget build(BuildContext c) => ValueListenableBuilder(
-    valueListenable: mode,
-    builder: (c, value, child) => MaterialApp(
-      debugShowCheckedModeBanner: false,
-      title: 'CampusOS',
-      theme: theme(Brightness.light),
-      darkTheme: theme(Brightness.dark),
-      themeMode: value,
-      home: Home(widget.workspace, mode),
+  Widget build(BuildContext c) => StyleScope(
+    notifier: style,
+    child: ValueListenableBuilder(
+      valueListenable: mode,
+      builder: (c, value, child) => MaterialApp(
+        debugShowCheckedModeBanner: false,
+        title: 'CampusOS',
+        theme: theme(Brightness.light, glass(c)),
+        darkTheme: theme(Brightness.dark, glass(c)),
+        themeMode: value,
+        home: Home(widget.workspace, mode),
+      ),
     ),
   );
 }
@@ -176,7 +192,7 @@ class _HomeState extends State<Home> {
     return Drawer(
       backgroundColor: Colors.transparent,
       elevation: 0,
-      child: Glass(
+      child: SurfacePanel(
         SafeArea(
           child: Padding(
             padding: const EdgeInsets.symmetric(horizontal: pageInset),
@@ -254,12 +270,14 @@ class _HomeState extends State<Home> {
               alignment: Alignment.center,
               decoration: BoxDecoration(
                 shape: BoxShape.circle,
-                gradient: RadialGradient(
-                  colors: [
-                    accent(c).withValues(alpha: .16),
-                    accent(c).withValues(alpha: 0),
-                  ],
-                ),
+                gradient: !glass(c)
+                    ? null
+                    : RadialGradient(
+                        colors: [
+                          accent(c).withValues(alpha: .16),
+                          accent(c).withValues(alpha: 0),
+                        ],
+                      ),
               ),
               child: const Mark(72),
             ),
@@ -313,25 +331,8 @@ class _HomeState extends State<Home> {
   Widget feed(BuildContext c) => ListView(
     controller: scroll,
     keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
-    padding: const EdgeInsets.fromLTRB(16, 22, 16, 18),
+    padding: const EdgeInsets.fromLTRB(16, 12, 16, 18),
     children: [
-      Row(
-        children: [
-          Text(
-            '演示数据',
-            style: TextStyle(
-              color: accent(c),
-              fontWeight: FontWeight.w600,
-              fontSize: 13,
-            ),
-          ),
-          const Spacer(),
-          TextButton(
-            onPressed: () => changeChat(data.leaveDemo),
-            child: const Text('退出演示'),
-          ),
-        ],
-      ),
       Material(
         color: paper(c),
         shape: RoundedRectangleBorder(
@@ -342,55 +343,114 @@ class _HomeState extends State<Home> {
         child: Column(
           children: [
             ListTile(
-              title: const Text(
-                '今天先做什么',
-                style: TextStyle(fontWeight: FontWeight.bold, fontSize: 19),
+              title: Wrap(
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  const Text('今天先做什么', style: rowTitle),
+                  Icon(
+                    expanded ? Icons.expand_less : Icons.expand_more,
+                    size: 20,
+                  ),
+                ],
               ),
-              trailing: Icon(expanded ? Icons.expand_less : Icons.expand_more),
-              onTap: () => setState(() => expanded = !expanded),
-            ),
-            if (expanded) ...[
-              for (final task in data.tasks.take(3))
-                TaskRow(task, () => attach(task)),
-              Divider(height: 1, color: line(c)),
-              TextButton(
+              trailing: TextButton(
                 onPressed: () => page(TasksPage(data)),
                 child: const Text('查看全部'),
               ),
+              onTap: () => setState(() => expanded = !expanded),
+            ),
+            if (expanded) ...[
+              for (final task in data.tasks.take(3)) ...[
+                Divider(
+                  height: 1,
+                  indent: pageInset,
+                  endIndent: pageInset,
+                  color: line(c),
+                ),
+                TaskRow(task, () => attach(task)),
+              ],
             ],
           ],
         ),
       ),
-      const SizedBox(height: 24),
+      const SizedBox(height: 20),
       for (final message in data.current.messages)
-        Align(
-          alignment: message.user
-              ? Alignment.centerRight
-              : Alignment.centerLeft,
-          child: Container(
-            constraints: BoxConstraints(
-              maxWidth: MediaQuery.sizeOf(c).width * .8,
-            ),
-            margin: const EdgeInsets.only(bottom: 14),
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-            decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(panelRadius),
-              color: message.user ? accent(c).withValues(alpha: .14) : paper(c),
-            ),
-            child: SelectableText(
-              message.body,
-              style: const TextStyle(fontSize: 16, height: 1.6),
-            ),
-          ),
-        ),
+        bubble(c, message.user, message.body),
     ],
   );
 
-  Widget composer(BuildContext c) => Padding(
+  Widget bubble(BuildContext c, bool user, String body) {
+    final tinted = glass(c);
+    final (fill, text) = switch ((user, tinted)) {
+      (true, true) => (const Color(0xffded4ff), Colors.black),
+      (true, false) => (const Color(0xff0965cf), Colors.white),
+      (false, true) => (Colors.transparent, ink(c)),
+      (false, false) => (ink(c).withValues(alpha: .065), ink(c)),
+    };
+    final reply = !user && tinted;
+    return Align(
+      alignment: user ? Alignment.centerRight : Alignment.centerLeft,
+      child: Container(
+        constraints: BoxConstraints(
+          maxWidth: MediaQuery.sizeOf(c).width * (reply ? .92 : .8),
+        ),
+        margin: const EdgeInsets.only(bottom: 14),
+        padding: reply
+            ? EdgeInsets.zero
+            : const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(panelRadius),
+          color: fill,
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            if (reply) ...[const Mark(22), const SizedBox(width: 10)],
+            Flexible(
+              child: SelectableText(
+                body,
+                style: TextStyle(fontSize: 16, height: 1.55, color: text),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget composer(BuildContext c) {
+    final task = data.current.attachment;
+    final chip = task == null
+        ? null
+        : InputChip(
+            shape: const StadiumBorder(),
+            side: BorderSide.none,
+            backgroundColor: accent(c).withValues(alpha: .10),
+            label: Text(task.title, overflow: TextOverflow.ellipsis),
+            onDeleted: () => setState(() => data.current.attachment = null),
+          );
+    final radius = glass(c) && task != null ? panelRadius : 30.0;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        if (!glass(c) && chip != null)
+          Padding(
+            padding: const EdgeInsets.only(left: pageInset),
+            child: chip,
+          ),
+        inputBar(c, glass(c) ? chip : null, radius),
+      ],
+    );
+  }
+
+  Widget inputBar(BuildContext c, Widget? chip, double radius) => Padding(
+    key: const ValueKey('composer'),
     padding: const EdgeInsets.fromLTRB(pageInset, 6, pageInset, pageInset),
     child: DecoratedBox(
       decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(panelRadius),
+        borderRadius: BorderRadius.circular(radius),
         boxShadow: [
           BoxShadow(
             blurRadius: 26,
@@ -399,19 +459,14 @@ class _HomeState extends State<Home> {
           ),
         ],
       ),
-      child: Glass(
+      child: SurfacePanel(
         Padding(
           padding: const EdgeInsets.fromLTRB(18, 6, 7, 6),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             mainAxisSize: MainAxisSize.min,
             children: [
-              if (data.current.attachment case final t?)
-                InputChip(
-                  label: Text(t.title),
-                  onDeleted: () =>
-                      setState(() => data.current.attachment = null),
-                ),
+              if (chip != null) ...[chip, Divider(height: 1, color: line(c))],
               Row(
                 children: [
                   Expanded(
@@ -449,7 +504,7 @@ class _HomeState extends State<Home> {
             ],
           ),
         ),
-        radius: panelRadius,
+        radius: radius,
       ),
     ),
   );
@@ -457,21 +512,12 @@ class _HomeState extends State<Home> {
   @override
   Widget build(BuildContext c) => Scaffold(
     drawer: side(c),
-    body: DecoratedBox(
-      decoration: BoxDecoration(
-        gradient: RadialGradient(
-          center: const Alignment(-.6, -.8),
-          radius: 1.35,
-          colors: [
-            accent(c).withValues(alpha: dark(c) ? 0.08 : .105),
-            Colors.transparent,
-          ],
-        ),
-      ),
+    body: CustomPaint(
+      painter: glass(c) ? const GlassBackdrop() : null,
       child: SafeArea(
         child: Column(
           children: [
-            Glass(
+            SurfacePanel(
               SizedBox(
                 height: 56,
                 child: Stack(
@@ -498,14 +544,16 @@ class _HomeState extends State<Home> {
                     if (data.preview)
                       Align(
                         alignment: Alignment.centerRight,
-                        child: Padding(
-                          padding: const EdgeInsets.only(right: 18),
-                          child: Text('演示', style: TextStyle(color: accent(c))),
+                        child: TextButton(
+                          onPressed: () => changeChat(data.leaveDemo),
+                          child: const Text('退出演示'),
                         ),
                       ),
                   ],
                 ),
               ),
+              header: true,
+              radius: 28,
             ),
             Expanded(
               child: data.preview
