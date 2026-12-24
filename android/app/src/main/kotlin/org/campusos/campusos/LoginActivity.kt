@@ -98,7 +98,7 @@ abstract class LoginActivity(private val profile: String) : Activity() {
             }
             override fun onPageFinished(view: WebView, url: String) {
                 if (!isFinishing && allowed(url) != null && view.url == url) {
-                    loaded = url
+                    loaded = allowed(url)
                     setResult(RESULT_OK)
                 }
             }
@@ -120,7 +120,7 @@ abstract class LoginActivity(private val profile: String) : Activity() {
         val origin = web?.url
         if (collecting) return
         if (!intent.getBooleanExtra("readPage", false) || web == null ||
-            origin == null || loaded == null || allowed(origin) == null) {
+            origin == null || loaded == null || allowed(origin) != loaded || !hasWindowFocus()) {
             super.finish()
             return
         }
@@ -134,7 +134,7 @@ abstract class LoginActivity(private val profile: String) : Activity() {
             web.evaluateJavascript(script) { raw ->
                 web.removeCallbacks(timeout)
                 if (isDestroyed || isFinishing) return@evaluateJavascript
-                if (generation == epoch && loaded != null && web.url == origin &&
+                if (generation == epoch && loaded != null && web.url == origin && hasWindowFocus() &&
                     raw != null && raw.length <= 49152 && raw.startsWith("{")) {
                     setResult(RESULT_OK, Intent().putExtra("page", raw))
                 }

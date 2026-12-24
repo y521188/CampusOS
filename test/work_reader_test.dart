@@ -21,13 +21,15 @@ void main() {
         r"""
 const assert = require('node:assert/strict');
 const js = require('node:fs').readFileSync('android/app/src/main/assets/work-page.js','utf8');
-const read = (hostname,selector,title,status,frame=false)=>{
+const read = (hostname,selector,title,status,frame=false,editing=false)=>{
   const node = innerText=>({innerText,getClientRects:()=>[1]});
   const row = {...node('《课程》 '+title+' '+status+' 截止时间：2026-12-25 10:00'),
     querySelector(q){
       if (q.includes(selector)) return null;
+      if (editing && q.includes('textarea')) return node('answer');
       if (q.includes('.status')) return node(status);
-      if (q==='.work-title'||q.includes('.title')) return node(title);
+      if (q.includes('.work-title')||q.includes('.title')) return node(title);
+      if (q.includes('.course-name')) return node('课程');
       if (q.includes('p,')) return node('not a title');
       return null;
     }};
@@ -47,7 +49,10 @@ for(const [host,selector] of [['mooc1.chaoxing.com','goTask'],['u.unipus.cn','.h
   assert.equal(read(host,selector,'作业','已提交').state,'unknown');
   assert.equal(read(host,selector,'作业','已截止 未提交').state,'unknown');
   assert.equal(read(host,selector,'作业','未提交',true).state,'partial');
+  assert.equal(read(host,selector,'作业','未提交',false,true).state,'unknown');
   assert.equal(read(host,selector,'https://private.invalid','未提交').state,'unknown');
+  for (const unsafe of ['姓名：某某','学号 20260123','答案：文字','\u202e标题'])
+    assert.equal(read(host,selector,unsafe,'未提交').state,'unknown');
 }
 assert.equal(read('uai.unipus.cn','.task-item','姓名','进行中').state,'unknown');
 assert.equal(read('www.icourse163.org','.m-TestList','作业','前往测验 有效提交次数 0/3').state,'page');
@@ -91,6 +96,16 @@ assert.equal(read('not.example','goTask','作业','未提交').state,'unknown');
       expect(page.tasks.last.due, isNull);
       expect(page.tasks.first.id, isNot(page.tasks.last.id));
     }
+    messenger.setMockMethodCallHandler(
+      channel,
+      (_) async => jsonEncode({
+        'state': 'page',
+        'items': [
+          {'title': '作业', 'course': '学号 20260123'},
+        ],
+      }),
+    );
+    expect((await reader.read(Campus.mooc)).state, PageState.unavailable);
     for (final state in ['login', 'unknown', 'page', 'malformed']) {
       messenger.setMockMethodCallHandler(
         channel,

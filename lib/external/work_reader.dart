@@ -63,7 +63,8 @@ final class WorkReader {
   String _label(String value) {
     if (value.length > 120 ||
         RegExp(
-          r'https?:|@|cookie|token|bearer|密码|1[3-9]\d{9}|[\x00-\x1f]',
+          r'https?:|@|cookie|token|bearer|密码|学号|姓名|账号|身份证|答案[:：]|密钥|sk-|[0-9]{8}|\p{Cf}|[\x00-\x1f]',
+          unicode: true,
           caseSensitive: false,
         ).hasMatch(value)) {
       throw const FormatException();
