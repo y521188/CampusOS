@@ -8,22 +8,38 @@ import io.flutter.plugin.common.MethodChannel
 
 class MainActivity : FlutterActivity() {
     private var pending: MethodChannel.Result? = null
+    private val consent = ModelConsent(this)
+
+    override fun onPause() {
+        consent.cancel()
+        super.onPause()
+    }
+
     private val loginCode = 4192
+    private var reading = false
 
     override fun configureFlutterEngine(engine: FlutterEngine) {
         super.configureFlutterEngine(engine)
         ModelTransport.bind(engine.dartExecutor.binaryMessenger)
+        consent.bind(engine.dartExecutor.binaryMessenger)
         MethodChannel(engine.dartExecutor.binaryMessenger, "org.campusos/portal")
             .setMethodCallHandler { call, result ->
                 if (call.method == "theme") {
                     val prefs = getSharedPreferences("appearance", MODE_PRIVATE)
                     val choice = call.argument<String>("choice")
+                    // Style is independent of the existing system/light/dark preference.
+                    if (choice == "style" || choice == "simple" || choice == "glass") {
+                        if (choice != "style") {
+                            prefs.edit().putString("style", choice).apply()
+                        }
+                        return@setMethodCallHandler result.success(prefs.getString("style", "simple"))
+                    }
                     if (choice in listOf("light", "dark", "system")) {
                         prefs.edit().putString("theme", choice).apply()
                     }
                     return@setMethodCallHandler result.success(prefs.getString("theme", "system"))
                 }
-                if (call.method != "open") return@setMethodCallHandler result.notImplemented()
+                if (call.method !in setOf("open", "readPage")) return@setMethodCallHandler result.notImplemented()
                 val target = when (call.argument<String>("campus")) {
                     "chaoxing" -> ChaoxingLogin::class.java
                     "unipus" -> UnipusLogin::class.java
@@ -32,7 +48,9 @@ class MainActivity : FlutterActivity() {
                 }
                 if (target == null || pending != null || Build.VERSION.SDK_INT < 28)
                     return@setMethodCallHandler result.success("unavailable")
+                reading = call.method == "readPage"
                 val intent = Intent(this, target)
+                    .putExtra("readPage", reading)
                     .putExtra("url", call.argument<String>("url"))
                     .putExtra("title", call.argument<String>("title"))
                     .putStringArrayListExtra("domains", call.argument<ArrayList<String>>("domains"))
@@ -51,7 +69,9 @@ class MainActivity : FlutterActivity() {
         if (requestCode == loginCode) {
             val reply = pending
             pending = null
-            reply?.success(if (resultCode == RESULT_OK) "closed" else "unavailable")
+            if (reading) {
+                reply?.success(if (resultCode == RESULT_OK) data?.getStringExtra("page") else null)
+            } else reply?.success(if (resultCode == RESULT_OK) "closed" else "unavailable")
         }
     }
 }

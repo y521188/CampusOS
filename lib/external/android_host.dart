@@ -19,6 +19,25 @@ final class AndroidHost implements SessionHost {
     }
   }
 
+  /// This channel has no fallback to an unverified sender.
+  static Future<String> approvedModelPost(Map<String, String?> args) async =>
+      (await const MethodChannel('org.campusos/approved_model')
+          .invokeMethod<String>('ask', args))!;
+
+  /// A single-use receipt for the native transport. Never an API key.
+  static Future<String?> confirmText(
+    String provider,
+    String model,
+    String question,
+    String? account,
+  ) => const MethodChannel('org.campusos/consent')
+      .invokeMethod<String>('confirmText', {
+        'provider': provider,
+        'model': model,
+        'question': question,
+        'account': account,
+      });
+
   @override
   Future<SessionHint> visit(
     Campus platform,
@@ -35,6 +54,17 @@ final class AndroidHost implements SessionHost {
     // A page loading or closing is never proof of authentication.
     return result == 'closed' ? SessionHint.unknown : SessionHint.unavailable;
   }
+
+  static Future<String?> readPage(
+    Campus campus,
+    String entry,
+    List<String> domains,
+  ) => _channel.invokeMethod<String>('readPage', {
+    'campus': campus.name,
+    'title': campus.label,
+    'url': entry,
+    'domains': domains,
+  });
 
   @override
   Future<bool> eraseOnly(Campus platform) async => false;
