@@ -22,57 +22,91 @@ class WorkInbox extends ChangeNotifier {
   bool ai = false;
   bool busy = false;
   List<StudyTask> tasks = const [];
-  String? notice;
+  String? _notice;
+  bool _visitFailed = false;
+  bool _disposed = false;
+  int _revision = 0;
+
+  String? get notice =>
+      _visitFailed ? [?_notice, '未能打开原平台，请重试'].join('\n') : _notice;
+
+  bool _current(int revision) => !_disposed && revision == _revision;
+
+  @override
+  void dispose() {
+    _disposed = true;
+    _reset();
+    super.dispose();
+  }
+
+  void _reset() {
+    _revision++;
+    source = null;
+    ai = false;
+    busy = false;
+    tasks = const [];
+    _notice = null;
+    _visitFailed = false;
+  }
 
   void clear() {
-    source = null;
-    tasks = const [];
-    notice = null;
+    if (_disposed) return;
+    _reset();
     notifyListeners();
   }
 
   Future<void> read(Campus campus, bool uai) async {
-    if (busy) return;
+    if (_disposed || busy || (uai && campus != Campus.unipus)) return;
+    _reset();
+    final revision = _revision;
     busy = true;
-    clear();
     source = campus;
     ai = uai;
+    notifyListeners();
+    if (!_current(revision)) return;
     try {
       final page = await _read(campus, uai);
+      if (!_current(revision)) return;
       final valid =
           page.tasks.isNotEmpty && page.tasks.every((t) => t.campus == campus);
       if (valid && (page.state == 'page' || page.state == 'partial')) {
-        tasks = page.tasks;
-        notice = page.state == 'page' ? '仅显示当前页' : '只读到部分作业，请在原平台核对';
+        tasks = List.unmodifiable(page.tasks);
+        _notice = page.state == 'page' ? '仅显示当前页' : '只读到部分作业，请在原平台核对';
       } else {
-        notice = switch (page.state) {
+        _notice = switch (page.state) {
           'login' => '请登录后再打开作业列表',
           'unavailable' => '暂时无法读取，请重试',
           _ => '未识别到作业列表，请在原平台核对',
         };
       }
     } catch (_) {
-      notice = '暂时无法读取，请重试';
+      if (_current(revision)) _notice = '暂时无法读取，请重试';
     } finally {
-      busy = false;
-      notifyListeners();
+      if (_current(revision)) {
+        busy = false;
+        notifyListeners();
+      }
     }
   }
 
   Future<void> visit() async {
     final campus = source;
-    if (busy || campus == null) return;
+    if (_disposed || busy || campus == null) return;
+    final revision = ++_revision;
     busy = true;
     notifyListeners();
+    if (!_current(revision)) return;
+    var opened = false;
     try {
-      if (await _visit(campus, ai)) {
-        clear();
-      } else {
-        notice = '未能打开原平台，请重试';
-      }
+      opened = await _visit(campus, ai);
     } catch (_) {
-      notice = '未能打开原平台，请重试';
-    } finally {
+      opened = false;
+    }
+    if (!_current(revision)) return;
+    if (opened) {
+      clear();
+    } else {
+      _visitFailed = true;
       busy = false;
       notifyListeners();
     }
@@ -92,6 +126,7 @@ class ReadButton extends StatelessWidget {
       onPressed: inbox.busy
           ? null
           : () async {
+              final revision = inbox._revision;
               final choice = await showModalBottomSheet<(Campus, bool)>(
                 context: c,
                 showDragHandle: true,
@@ -123,7 +158,11 @@ class ReadButton extends StatelessWidget {
                   ),
                 ),
               );
-              if (choice != null && c.mounted) {
+              if (choice != null &&
+                  c.mounted &&
+                  inbox._current(revision) &&
+                  identical(WorkScope.of(c), inbox) &&
+                  ModalRoute.of(c)?.isCurrent == true) {
                 await inbox.read(choice.$1, choice.$2);
               }
             },
@@ -179,6 +218,7 @@ class WorkList extends StatelessWidget {
   }
 
   Future<void> details(BuildContext c, WorkInbox inbox, StudyTask task) async {
+    final revision = inbox._revision;
     final open = await showModalBottomSheet<bool>(
       context: c,
       showDragHandle: true,
@@ -202,7 +242,12 @@ class WorkList extends StatelessWidget {
         ),
       ),
     );
-    if (open == true && c.mounted && inbox.tasks.contains(task)) {
+    if (open == true &&
+        c.mounted &&
+        inbox._current(revision) &&
+        identical(WorkScope.of(c), inbox) &&
+        ModalRoute.of(c)?.isCurrent == true &&
+        inbox.tasks.contains(task)) {
       await inbox.visit();
     }
   }

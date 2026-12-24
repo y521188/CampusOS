@@ -17,11 +17,14 @@ class _PlatformsState extends State<Platforms> {
   Campus? opening;
   Future<void> open(Campus campus) async {
     final inbox = WorkScope.of(context);
-    if (inbox?.busy == true) return;
+    if (opening != null || inbox?.busy == true) return;
     inbox?.clear();
     setState(() => opening = campus);
-    await widget.data.connect(campus);
-    if (mounted) setState(() => opening = null);
+    try {
+      await widget.data.connect(campus);
+    } finally {
+      if (mounted) setState(() => opening = null);
+    }
   }
 
   @override

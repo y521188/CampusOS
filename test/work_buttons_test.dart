@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:campusos/bootstrap.dart';
 import 'package:campusos/contracts/campus.dart';
 import 'package:campusos/presentation/home.dart';
@@ -7,6 +9,67 @@ import 'package:flutter_test/flutter_test.dart';
 import 'widget_test.dart' show menu, tap;
 
 void main() {
+  const sample = (
+    id: 'one',
+    campus: Campus.mooc,
+    title: '本页作业',
+    course: '测试课程',
+    due: null,
+  );
+  test(
+    'failed site visits preserve a partial warning without stacking',
+    () async {
+      var visits = 0;
+      final inbox = WorkInbox(
+        (_, _) async => (state: 'partial', tasks: [sample]),
+        (_, _) async {
+          if (++visits == 2) throw StateError('unavailable');
+          return false;
+        },
+      );
+      await inbox.read(Campus.mooc, false);
+      for (var i = 0; i < 3; i++) {
+        await inbox.visit();
+        expect(inbox.tasks, [sample]);
+        expect(inbox.notice, contains('只读到部分'));
+        expect('未能打开'.allMatches(inbox.notice!), hasLength(1));
+      }
+    },
+  );
+
+  test(
+    'a cleared read cannot restore tasks or overwrite a new source',
+    () async {
+      final pending = Completer<PageResult>();
+      final inbox = WorkInbox(
+        (c, _) => c == Campus.mooc
+            ? pending.future
+            : Future.value((state: 'login', tasks: <StudyTask>[])),
+        (_, _) async => false,
+      );
+      final old = inbox.read(Campus.mooc, false);
+      inbox.clear();
+      await inbox.read(Campus.unipus, true);
+      pending.complete((state: 'page', tasks: [sample]));
+      await old;
+      expect(inbox.tasks, isEmpty);
+      expect(inbox.source, Campus.unipus);
+      expect(inbox.notice, contains('登录'));
+      expect(inbox.busy, isFalse);
+    },
+  );
+
+  test('disposing the inbox during a read drops the result', () async {
+    final inbox = WorkInbox(
+      (_, _) async => (state: 'page', tasks: [sample]),
+      (_, _) async => false,
+    );
+    final old = inbox.read(Campus.mooc, false);
+    inbox.dispose();
+    await old;
+    expect(inbox.tasks, isEmpty);
+  });
+
   testWidgets(
     'explicit page read, three recent items, demo isolation and original site',
     (t) async {
