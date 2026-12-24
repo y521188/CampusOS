@@ -1,0 +1,17 @@
+{
+  "feature": "model-api",
+  "type": "SEC",
+  "goal": "Bind user-approved text questions to a fixed cloud model endpoint without browser context.",
+  "files": [
+    "android/app/src/main/kotlin/org/campusos/campusos/MainActivity.kt",
+    "android/app/src/main/kotlin/org/campusos/campusos/ModelTransport.kt",
+    "docs/model-api.md",
+    "lib/external/android_host.dart",
+    "lib/external/model_api.dart",
+    "test/model_api_test.dart"
+  ],
+  "visible": false,
+  "sensitive": true,
+  "acceptance": "Reject unapproved requests and malformed responses, cover four protocols offline and build Android.",
+  "rollback": "Revert this integration only, preserving the historical manifest."
+}
