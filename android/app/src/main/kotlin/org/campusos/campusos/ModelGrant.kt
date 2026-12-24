@@ -1,0 +1,81 @@
+package org.campusos.campusos
+
+import java.util.UUID
+
+// The UI thread owns one short-lived grant. Only a random receipt crosses the bridge.
+internal class ModelGrant(private val now: () -> Long) {
+    private class Ticket(val id: String, val created: Long, val request: Request, val key: String)
+    private var active: Ticket? = null
+
+    fun revoke() { active = null }
+
+    fun approve(request: Request, secret: String): String? {
+        revoke()
+        if (!secret.matches(Regex("[!-~]{8,1024}")) ||
+            listOf(request.question, request.model, request.account.orEmpty(),
+                request.body, request.provider).any { it.contains(secret) }) return null
+        val id = UUID.randomUUID().toString()
+        active = Ticket(id, now(), request, secret)
+        return id
+    }
+
+    // Native transport calls this on the UI thread before spawning its worker.
+    // Fail closed on any mismatch, including extra messages or changed options.
+    fun dispatch(args: Map<*, *>, send: (Map<*, *>, String) -> Unit): Boolean {
+        val ticket = active ?: return false
+        revoke()
+        val r = ticket.request
+        if (now() - ticket.created !in 0L..4999L || args["key"] != ticket.id ||
+            args["provider"] != r.provider || args["model"] != r.model ||
+            args["account"] != r.account || args["body"] != r.body) return false
+        send(mapOf("provider" to r.provider, "model" to r.model,
+            "account" to r.account, "body" to r.body), ticket.key)
+        return true
+    }
+
+    class Request private constructor(
+        val provider: String, val model: String, val question: String, val account: String?
+    ) {
+        // Mirror the exact jsonEncode payload of ModelApi. No arbitrary JSON is authorized.
+        val body: String by lazy {
+            val content = question.replace("\\", "\\\\").replace("\"", "\\\"")
+                .replace("\n", "\\n").replace("\t", "\\t").replace("\r", "\\r")
+            val messages = """[{"role":"user","content":"$content"}]"""
+            when (provider) {
+                "gemini" -> """{"contents":[{"role":"user","parts":[{"text":"$content"}]}]}"""
+                "openai" -> """{"model":"$model","input":"$content","store":false}"""
+                "anthropic" -> """{"model":"$model","messages":$messages,"max_tokens":2048}"""
+                else -> """{"model":"$model","messages":$messages}"""
+            }
+        }
+
+        companion object {
+            private val providers = setOf(
+                "deepseek", "qwen", "bailianPlan", "kimi", "zhipu", "zhipuCoding", "siliconFlow",
+                "ark", "arkCoding", "arkAgent", "minimax", "stepFun", "hunyuan", "qianfan",
+                "openRouter", "openCodeGo", "anthropic", "gemini", "openai", "xai", "mistral",
+                "groq", "cloudflare"
+            )
+            private val blocked = Regex(
+                """https?://|cookie\s*[:=]|bearer\s+|(?:password|token|密码|密钥)\s*[:=：]|[\w.-]+@[\w.-]+\.\w+|1[3-9]\d{9}|sk-[\w-]{10,}""",
+                RegexOption.IGNORE_CASE
+            )
+            fun parse(args: Map<*, *>): Request? {
+                val provider = args["provider"] as? String ?: return null
+                val model = args["model"] as? String ?: return null
+                val question = args["question"] as? String ?: return null
+                val account = args["account"]
+                if (provider !in providers || !model.matches(Regex("[a-zA-Z0-9@][a-zA-Z0-9._:/@-]{0,159}")) ||
+                    (provider == "gemini" && !model.matches(Regex("[a-zA-Z0-9][a-zA-Z0-9_.-]{0,127}"))) ||
+                    question.length !in 1..8000 || question.isBlank() || blocked.containsMatchIn(question) ||
+                    question.any { (it.isISOControl() && it !in "\n\t\r") ||
+                        it in '\u202a'..'\u202e' || it in '\u2066'..'\u2069' } ||
+                    question.toByteArray().toString(Charsets.UTF_8) != question) return null
+                if (provider == "cloudflare") {
+                    if (account !is String || !account.matches(Regex("[0-9a-fA-F]{32}"))) return null
+                } else if (account != null) return null
+                return Request(provider, model, question, account as? String)
+            }
+        }
+    }
+}
