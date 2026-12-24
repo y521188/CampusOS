@@ -61,8 +61,28 @@ void main() {
       throwsA(ApiFailure.invalid),
     );
     await expectLater(api.ask(dummy), throwsA(ApiFailure.denied));
+    await expectLater(
+      ModelApi(Provider.gemini, dummy, (p, m, q, a) async => dummy).ask('test'),
+      throwsA(ApiFailure.denied),
+    );
+    await expectLater(
+      ModelApi(
+        Provider.cloudflare,
+        'test',
+        (p, m, q, a) async => a,
+        account: 'b' * 32,
+      ).ask('test'),
+      throwsA(ApiFailure.denied),
+    );
     expect(calls, 0);
     await expectLater(api.ask('question'), throwsA(ApiFailure.unavailable));
     expect(calls, 1);
+    for (final bad in [
+      '{"choices":[{"finish_reason":"length","message":{"content":"cut"}}]}',
+      '{"error":{},"choices":[{"message":{"content":"ok"}}]}',
+    ]) {
+      messenger.setMockMethodCallHandler(channel, (call) async => bad);
+      await expectLater(api.ask('question'), throwsA(ApiFailure.unavailable));
+    }
   });
 }

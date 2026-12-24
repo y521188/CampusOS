@@ -43,6 +43,8 @@ final class ModelApi {
     if (question.trim().isEmpty ||
         question.length > 8000 ||
         !RegExp(r'^[a-zA-Z0-9@][a-zA-Z0-9._:/@-]{0,159}$').hasMatch(model) ||
+        (provider == Provider.gemini &&
+            !RegExp(r'^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,127}$').hasMatch(model)) ||
         (provider == Provider.cloudflare &&
             !RegExp(r'^[a-fA-F0-9]{32}$').hasMatch(account ?? '')) ||
         (provider != Provider.cloudflare && account != null) ||
@@ -54,7 +56,11 @@ final class ModelApi {
     }
     try {
       final secret = await _authorize(provider, model, question, account);
-      if (secret == null || secret.length < 8 || question.contains(secret)) {
+      if (secret == null ||
+          secret.length < 8 ||
+          model.contains(secret) ||
+          (account?.contains(secret) ?? false) ||
+          question.contains(secret)) {
         throw ApiFailure.denied;
       }
       final messages = [
@@ -79,14 +85,37 @@ final class ModelApi {
         },
         _ => {'model': model, 'messages': messages},
       };
+      final body = jsonEncode(request);
+      if (body.contains(secret)) {
+        throw ApiFailure.denied;
+      }
       final response = await AndroidHost.modelPost({
         'provider': provider.name,
         'model': model,
         'key': secret,
         'account': account,
-        'body': jsonEncode(request),
+        'body': body,
       }).timeout(const Duration(seconds: 65));
       final data = jsonDecode(response);
+      if (data is! Map || data['error'] != null) {
+        throw ApiFailure.unavailable;
+      }
+      final reason = switch (provider) {
+        Provider.gemini => data['candidates'][0]['finishReason'],
+        Provider.anthropic => data['stop_reason'],
+        Provider.openai => data['status'],
+        _ => data['choices'][0]['finish_reason'],
+      };
+      if (!const [
+        null,
+        'completed',
+        'end_turn',
+        'stop_sequence',
+        'STOP',
+        'stop',
+      ].contains(reason)) {
+        throw ApiFailure.unavailable;
+      }
       final String answer = switch (provider) {
         Provider.openai => [
           for (final msg in data['output'])
@@ -100,7 +129,8 @@ final class ModelApi {
         ].join(),
         Provider.gemini => [
           for (final segment in data['candidates'][0]['content']['parts'])
-            if (segment['thought'] != true && segment['text'] is String)
+            if ((segment['thought'] == null || segment['thought'] == false) &&
+                segment['text'] is String)
               segment['text'] as String,
         ].join(),
         _ => data['choices'][0]['message']['content'] as String,

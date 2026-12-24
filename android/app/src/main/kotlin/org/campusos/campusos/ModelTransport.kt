@@ -8,6 +8,7 @@ import javax.net.ssl.HttpsURLConnection
 import android.os.Handler
 import android.os.Looper
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicReference
 
 // Only callable from the trusted Flutter engine. No JavaScript interface.
 internal object ModelTransport {
@@ -41,20 +42,29 @@ internal object ModelTransport {
             val args = call.arguments as? Map<*, *>
             if (args == null || !busy.compareAndSet(false, true))
                 return@setMethodCallHandler result.error("busy", null, null)
+            val active = AtomicReference<HttpsURLConnection?>()
+            val done = AtomicBoolean()
+            fun complete(text: String?) {
+                if (!done.compareAndSet(false, true)) return
+                busy.set(false)
+                if (text == null) result.error("unavailable", null, null) else result.success(text)
+            }
+            val timeout = Runnable {
+                complete(null)
+                Thread { active.get()?.disconnect() }.start()
+            }
+            main.postDelayed(timeout, 60000)
             Thread {
-                try {
-                    val answer = post(args)
-                    main.post { result.success(answer) }
-                } catch (_: Exception) {
-                    main.post { result.error("unavailable", null, null) }
-                } finally {
-                    busy.set(false)
+                val answer = try { post(args, active, done) } catch (_: Exception) { null }
+                main.post {
+                    main.removeCallbacks(timeout)
+                    complete(answer)
                 }
             }.start()
         }
     }
 
-    private fun post(args: Map<*, *>): String {
+    private fun post(args: Map<*, *>, active: AtomicReference<HttpsURLConnection?>, done: AtomicBoolean): String {
         val provider = args["provider"] as String
         val credential = args["key"] as String
         require(credential.matches(Regex("[!-~]{8,1024}")))
@@ -75,8 +85,11 @@ internal object ModelTransport {
             }
             else -> chat.getValue(provider) + "/chat/completions"
         }
+        require(!endpoint.contains(credential) && !(args["body"] as String).contains(credential))
         val conn = URL("https://$endpoint").openConnection() as HttpsURLConnection
         try {
+            active.set(conn)
+            require(!done.get())
             conn.instanceFollowRedirects = false
             conn.useCaches = false
             conn.connectTimeout = 10000
@@ -99,6 +112,7 @@ internal object ModelTransport {
             conn.inputStream.use { input ->
                 val buffer = ByteArray(8192)
                 while (true) {
+                    require(!done.get())
                     val n = input.read(buffer)
                     if (n < 0) break
                     require(out.size() + n <= 1048576)
