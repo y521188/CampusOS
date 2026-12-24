@@ -1,0 +1,10 @@
+{
+  "feature": "signed-reviews",
+  "type": "INFRA",
+  "goal": "Replace retired GitHub Models with independent local Codex reviews and verify signed votes on GitHub.",
+  "files": [".github/pull_request_template.md", ".github/workflows/review.yml", "AGENTS.md", "CONTRIBUTING.md", "README.md", "tool/local_review.py", "tool/review.py", "tool/test_check.py"],
+  "visible": false,
+  "sensitive": true,
+  "acceptance": "Verify valid votes, reject tampering and stale votes, test against a real PR and retain strict build checks.",
+  "rollback": "Disable automatic merge and roll back the migration using a dedicated PR. Keep approval blocked until an alternative is available."
+}

@@ -47,10 +47,10 @@ flutter build apk --debug
 
 前端验收由仓库所有者手动发送单独一条 PR 评论，格式为 `/approve-ui <完整 head SHA> <完整 base SHA>`。在审核运行日志复制本次命令。提交改变或更新基线后需重新确认。身份依赖 GitHub 账号，不能区分使用同一账号的人与自动化，禁止共享审批凭据。
 
-AI 使用 GitHub Models，通过工作流临时权限读取公开 PR 差异。每个角色独立调用，同一模型不代表不同模型交叉验证。工具无服务密钥，模型不运行命令。配额不足、模型不可用或回复异常均阻止通过，恢复后重跑。评审前拦截常见令牌、认证头、邮箱和手机号，日志只记角色及决策，检测不能覆盖所有敏感信息。仅所有者本仓库的非界面、非 INFRA PR 可自动合并。INFRA 必须由所有者审核后手动合并，以防评审规则批准自身的改动。
+审核运行在受信任、干净、与远程 main 一致的工作区。PR 作者不应持有审核机密钥。每次创建或更新 PR 后由主 Agent 在审核机上运行 python -B tool/local_review.py <PR号>。它只读取 Git 对象，每个角色单独调用一次本机登录的 Codex CLI，无需向 GitHub 上传模型密钥。若评审机离线、配额不足或缺票，禁止合并。评审机使用独立 Ed25519 密钥 ~/.campusos-review/votes_ed25519，在 GitHub 仓库变量 CAMPUS_REVIEW_KEY 中配置公钥。签名绑定仓库、PR 编号、候选和基线提交，公钥不在 PR 更新范围内。同一账号运行多个模型会话无法证明不同人员参与。密钥只证明审核机签过该决议。评审前拦截常见令牌、认证头、邮箱和手机号，日志只记角色、决策与固定分类码，冲突票必须修订后重审，检测不能覆盖所有敏感信息。仅所有者本仓库的非界面、非 INFRA PR 可自动合并。INFRA 必须由所有者审核后手动合并，以防评审规则批准自身的改动。
 
 ## 主线保护和回退
 
-仅允许 Squash。管理员也须走 PR，不允许强推或删除主线。启用严格的 CampusOS / verify 和 CampusOS / review 两项检查，限定 GitHub Actions 为来源。核实远程保护后才可把仓库变量 AUTO_MERGE_VERIFIED 设置为 true，变更保护前先关闭。没有验证时自动合并默认关闭。基线变动必须更新分支。编辑 PR 触发重新审核，人工票需重新确认。
+仅允许 Squash。管理员也须走 PR，不允许强推或删除主线。启用严格的 CampusOS / verify 和 CampusOS / signed review 两项检查，限定 GitHub Actions 为来源。核实远程保护后才可把仓库变量 AUTO_MERGE_VERIFIED 设置为 true，变更保护前先关闭。没有验证时自动合并默认关闭。基线变动必须更新分支。编辑 PR 触发重新审核，人工票需重新确认。
 
 回退时创建独立分支，先执行 git revert --no-commit <合并提交>，再用 git restore --source=HEAD --staged --worktree -- changes/<原功能>.json 保留历史清单。另建 changes/revert-<原功能>.json 声明本次回退目标，提交并正常走审核。
