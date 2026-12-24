@@ -55,6 +55,17 @@ final class AndroidHost implements SessionHost {
     return result == 'closed' ? SessionHint.unknown : SessionHint.unavailable;
   }
 
+  static Future<String?> readPage(
+    Campus campus,
+    String entry,
+    List<String> domains,
+  ) => _channel.invokeMethod<String>('readPage', {
+    'campus': campus.name,
+    'title': campus.label,
+    'url': entry,
+    'domains': domains,
+  });
+
   @override
   Future<bool> eraseOnly(Campus platform) async => false;
 }
