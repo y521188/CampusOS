@@ -27,6 +27,13 @@ class MainActivity : FlutterActivity() {
                 if (call.method == "theme") {
                     val prefs = getSharedPreferences("appearance", MODE_PRIVATE)
                     val choice = call.argument<String>("choice")
+                    // Style is independent of the existing system/light/dark preference.
+                    if (choice == "style" || choice == "simple" || choice == "glass") {
+                        if (choice != "style") {
+                            prefs.edit().putString("style", choice).apply()
+                        }
+                        return@setMethodCallHandler result.success(prefs.getString("style", "simple"))
+                    }
                     if (choice in listOf("light", "dark", "system")) {
                         prefs.edit().putString("theme", choice).apply()
                     }
