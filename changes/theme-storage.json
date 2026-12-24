@@ -1,0 +1,10 @@
+{
+  "feature": "theme-storage",
+  "type": "SEC",
+  "goal": "在现有 Android 外观通道中单独保存简约或轻玻璃风格，不覆盖明暗模式",
+  "files": ["android/app/src/main/kotlin/org/campusos/campusos/MainActivity.kt"],
+  "visible": true,
+  "sensitive": true,
+  "acceptance": "theme 的 choice=style 只读，缺省 simple。仅 simple 或 glass 更新风格。原有明暗模式读写及未知值处理保持不变。两类设置冷启动后各自保留。",
+  "rollback": "回退此提交后仍可使用原有明暗模式，旧客户端会忽略新增的风格键"
+}

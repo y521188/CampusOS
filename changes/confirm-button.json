@@ -1,0 +1,13 @@
+{
+  "feature": "confirm-button",
+  "type": "SEC",
+  "goal": "原生平台网页提供核对提交入口与同窗口确认面板",
+  "files": [
+    "android/app/src/main/kotlin/org/campusos/campusos/LoginActivity.kt",
+    "android/app/src/main/kotlin/org/campusos/campusos/WorkPanel.kt"
+  ],
+  "visible": true,
+  "sensitive": true,
+  "acceptance": "可信后端未提供预览时留在原平台，失焦或取消作废，完整预览只可手动确认一次。",
+  "rollback": "回退本功能提交，保留已有清单和其他入口。"
+}
