@@ -101,7 +101,7 @@ def evidence(root, number, repo, owner, head, base, command):
     for page in range(1, 21):
         items = request(f"{root}/issues/{number}/comments?per_page=100&page={page}")
         for item in items:
-            if item["user"]["login"] != owner:
+            if (item.get("user") or {}).get("login") != owner:
                 continue
             if command:
                 confirmed |= approved(item, owner, head, base, command)

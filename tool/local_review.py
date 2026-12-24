@@ -60,7 +60,6 @@ def vote(role, diff, ui):
 
 
 def existing_votes(number, head, base):
-    """Only reuse the review machine's signature for this exact revision."""
     public = KEY.with_suffix(".pub")
     if not public.is_file():
         return None
@@ -70,7 +69,7 @@ def existing_votes(number, head, base):
     votes = None
     for page in pages:
         for item in page:
-            if item["user"]["login"] != REPO.split("/")[0]:
+            if (item.get("user") or {}).get("login") != REPO.split("/")[0]:
                 continue
             ballot = read_votes(item["body"], REPO, number, head, base, key)
             if ballot is not None:

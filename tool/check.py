@@ -48,8 +48,7 @@ ROLES = {"UI": [], "BE": ["reviewer"], "SEC": ["security", "reviewer"],
          "CONTRACT": ["architecture", "security", "compatibility"],
          "INFRA": ["architecture", "security"]}
 
-# Path checks apply even to deletions. Scan changed Dart lines as an additional
-# guard for sensitive operations inside otherwise ordinary files.
+# Check paths and changed Dart lines, including deletions.
 PROTECTED = re.compile(
     r"auth|cookie|credential|token|session|portal|secret|login|permission|account|"
     r"password|api[_-]?key|webview|methodchannel|androidhost|model|browser|"
@@ -118,7 +117,6 @@ def policy(spec, files, lines, count, sensitive_diff=False):
 
 
 def checks(spec, roles):
-    """Select CI work after validation of the actual changed paths."""
     if spec["sensitive"] or "scope" in roles or spec["type"] in {"SEC", "CONTRACT"}:
         return "full"
     files = spec["files"]
@@ -161,9 +159,10 @@ def assess(base, head):
             production += 1
             lines += 0 if plus == "-" else int(plus) + int(minus)
     dart = [p for p in rows if p.endswith(".dart") and scope(p) in {"BE", "UI", "TEST"}]
-    delta = git("diff", "--no-ext-diff", "--no-textconv", "--no-renames", "-U3",
+    delta = git("diff", "--no-ext-diff", "--no-textconv", "--no-renames", "-U0",
                 base, head, "--", *dart) if dart else ""
-    risky = bool(PROTECTED.search(delta))
+    risky = any(PROTECTED.search(s) for s in delta.splitlines()
+                if s.startswith(("+", "-")) and not s.startswith(("+++ ", "--- ")))
     roles, ui = policy(spec, rows, lines, production, risky)
     return spec, roles, ui
 

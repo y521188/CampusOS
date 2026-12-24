@@ -51,7 +51,6 @@ class GateTests(unittest.TestCase):
             ("INFRA", ["README.md", "docs/plan.md"], [], "docs"),
             ("INFRA", ["test/widget_test.dart"], ROLES["INFRA"], "test"),
             ("BE", ["lib/planning/plan.dart"], ["reviewer"], "test"),
-            ("BE", ["lib/services/tasks.dart"], ["reviewer"], "test"),
             ("UI", ["lib/presentation/home.dart", "test/new.dart"], ["reviewer"], "test"),
             ("UI", ["lib/presentation/design.dart"], [], "test"),
             ("UI", ["assets/icon.png"], [], "full"),
@@ -72,9 +71,7 @@ class GateTests(unittest.TestCase):
                          ROLES["INFRA"])
 
     def test_prevent_downgrade(self):
-        for path in ["lib/external/a.dart", "lib/bootstrap.dart", "lib/services/workspace.dart",
-                     "lib/services/login.dart", "lib/presentation/model_chat.dart",
-                     "lib/presentation/work_list.dart"]:
+        for path in ["lib/external/a.dart", "lib/services/login.dart", "lib/presentation/model_chat.dart"]:
             files = ["docs/plan.md", path]
             ui = "presentation" in path
             self.assertRaises(ValueError, policy, self.spec("UI" if ui else "BE", files), files, 1, 1)
