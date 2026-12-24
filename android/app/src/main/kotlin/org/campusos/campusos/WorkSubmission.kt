@@ -21,8 +21,12 @@ internal class WorkSubmission(
     )
     enum class Result { BLOCKED, REQUESTED, UNKNOWN }
 
+    // The verified target must come from a trusted platform-specific session check,
+    // never from DOM fields, a model proposal or a page-list identifier.
+    data class Target(val account: String, val course: String, val work: String, val action: String)
+
     private class Pending(val view: WebView, val url: String, val preview: Preview,
-                          val proof: String, val deadline: Long)
+                          val proof: String, val deadline: Long, val target: Target, val verify: () -> Target?)
     private var pending: Pending? = null
     private var generation = 0L
     private var dispatched = false
@@ -37,14 +41,16 @@ internal class WorkSubmission(
         view === active() && view.isAttachedToWindow && view.isShown &&
             view.hasWindowFocus() && view.url == url && allowed(url)
 
-    fun prepare(done: (Preview?) -> Unit) {
+    fun prepare(verify: () -> Target?, done: (Preview?) -> Unit) {
         check(Looper.myLooper() == Looper.getMainLooper())
         invalidate()
         val view = active()
         val url = view?.url
         if (dispatched || view == null || url == null || !ready(view, url)) return done(null)
         val revision = generation
-        evaluate(view, "null") { response ->
+        val target = runCatching { verify() }.getOrNull() ?: return done(null)
+        if (!allowed(target.action)) return done(null)
+        evaluate(view, "null", target.action) { response ->
             val ticket = try {
                 require(response?.optString("state") == "preview")
                 val proof = response!!.getString("snapshot")
@@ -59,7 +65,9 @@ internal class WorkSubmission(
                 require(answers.size in 1..25)
                 val preview = Preview(profile, record.getString("title"), ids.getString(0),
                     ids.getString(1), ids.getString(2), java.util.Collections.unmodifiableList(answers))
-                Pending(view, url, preview, proof, SystemClock.elapsedRealtime() + 60000)
+                require(target.account == preview.account && target.course == preview.course &&
+                    target.work == preview.work)
+                Pending(view, url, preview, proof, SystemClock.elapsedRealtime() + 60000, target, verify)
             } catch (_: Exception) { null }
             if (revision == generation) pending = ticket
             done(ticket?.preview)
@@ -71,11 +79,12 @@ internal class WorkSubmission(
         val ticket = pending
         invalidate() // consume even when validation fails
         if (ticket == null || dispatched || ticket.preview !== approved ||
+            runCatching { ticket.verify() }.getOrNull() != ticket.target ||
             SystemClock.elapsedRealtime() >= ticket.deadline || !ready(ticket.view, ticket.url)) {
             return done(Result.BLOCKED)
         }
         dispatched = true // no retry in this session, even on timeout
-        evaluate(ticket.view, JSONObject.quote(ticket.proof)) { result ->
+        evaluate(ticket.view, JSONObject.quote(ticket.proof), ticket.target.action) { result ->
             done(when (result?.optString("state")) {
                 "requested" -> Result.REQUESTED
                 "unsupported" -> Result.BLOCKED
@@ -84,13 +93,13 @@ internal class WorkSubmission(
         }
     }
 
-    private fun evaluate(view: WebView, argument: String, done: (JSONObject?) -> Unit) {
+    private fun evaluate(view: WebView, argument: String, action: String, done: (JSONObject?) -> Unit) {
         var finished = false
         val timeout = Runnable { finished = true; done(null) }
         main.postDelayed(timeout, 3000)
         try {
             val js = view.context.assets.open("confirm-work.js").bufferedReader().use { it.readText() }
-            view.evaluateJavascript("$js\n($argument)") { raw ->
+            view.evaluateJavascript("$js\n($argument, ${JSONObject.quote(action)})") { raw ->
                 if (!finished) {
                     finished = true
                     main.removeCallbacks(timeout)

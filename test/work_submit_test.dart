@@ -19,7 +19,7 @@ function fixture(hostname){
   const location={protocol:'https:',hostname,port:'',origin:'https://'+hostname,href:'https://'+hostname+'/work'};
   const ids={'data-user-id':'me','data-course-id':'math','data-work-id':'a'};
   let count=0;
-  const input={...visible,type:'textarea',name:'answer1',value:'x/y "abc" 中文'};
+  const input={...visible,type:'textarea',name:'answer1',hasAttribute:()=>false,value:'x/y "abc" 中文'};
   const button={...visible,type:'submit',innerText:'提交作业',hasAttribute:()=>false};
   const form={...visible,method:'post',action:location.origin+'/work/send',
     querySelector:q=>q.startsWith('h1')?{innerText:'一元函数'}:{innerText:'未提交'},
@@ -28,7 +28,7 @@ function fixture(hostname){
   page.top=page;
   const context={URL,location,window:page,performance:{timeOrigin:123456},getComputedStyle:()=>({visibility:'visible'}),
     document:{forms:[form],visibilityState:'visible',querySelector:()=>null}};
-  const run=value=>require('node:vm').runInNewContext(source+'\n('+JSON.stringify(value)+')',context);
+  const run=value=>require('node:vm').runInNewContext(source+'\n('+JSON.stringify(value)+','+JSON.stringify(location.origin+'/work/send')+')',context);
   return {run,form,button,context,input,ids,count:()=>count};
 }
 for(const host of ['mooc1.chaoxing.com','www.icourse163.org','u.unipus.cn','uai.unipus.cn']){
@@ -43,6 +43,8 @@ for(const host of ['mooc1.chaoxing.com','www.icourse163.org','u.unipus.cn','uai.
     f=>f.ids['data-work-id']='b',f=>f.input.value='changed',
     f=>f.button.hasAttribute=()=>true,f=>f.form.action='https://other.invalid/work/send',
     f=>f.form.action=f.context.location.origin+'/exam/send',
+    f=>f.form.action=f.context.location.origin+'/work/withdraw',
+    f=>f.input.hasAttribute=()=>true,f=>f.input.wrap='hard',
     f=>f.form.elements.push(f.button),f=>f.form.checkValidity=()=>false,
     f=>f.context.performance.timeOrigin++,f=>f.input.type='file',
     f=>f.context.document.visibilityState='hidden',f=>f.context.window.top={}

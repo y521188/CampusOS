@@ -1,5 +1,5 @@
 // Called exclusively by the native session. No page-to-native capability.
-(expected => {
+((expected, approvedAction) => {
   const reject = () => ({state:'unsupported'});
   const sites = {
     'mooc1.chaoxing.com':'chaoxing',
@@ -15,7 +15,7 @@
   if (forms.length !== 1) return reject();
   const form = forms[0];
   const action = new URL(form.action, location.href);
-  if (action.origin !== location.origin || action.username || action.password || action.search ||
+  if (action.href !== approvedAction || action.hash || action.origin !== location.origin || action.username || action.password || action.search ||
       !/(?:homework|assignment|\/work\/)/i.test(action.pathname) ||
       /exam|quiz|test|delete|draft|cancel/i.test(action.pathname) ||
       form.method !== 'post' || form.noValidate || (form.target && form.target !== '_self')) return reject();
@@ -41,7 +41,7 @@
       button = field;
       continue;
     }
-    if (!['text','textarea'].includes(field.type) || !visible(field) || field.disabled ||
+    if (field.hasAttribute('dirname') || field.wrap === 'hard' || !['text','textarea'].includes(field.type) || !visible(field) || field.disabled ||
         !/^(?:answer|response)[\w.-]{0,60}$/i.test(field.name) || names.has(field.name) ||
         !field.value.trim() || field.value.length > 8000 || answers.length >= 25) return reject();
     names.add(field.name);
