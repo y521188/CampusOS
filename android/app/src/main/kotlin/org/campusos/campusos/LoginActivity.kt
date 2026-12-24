@@ -23,6 +23,7 @@ abstract class LoginActivity(private val profile: String) : Activity() {
     private var collecting = false
     private var epoch = 0
     private var browser: WebView? = null
+    internal val workSubmission = WorkSubmission(profile, { if (isDestroyed || isFinishing) null else browser }) { allowed(it) != null }
     private val domains by lazy { intent.getStringArrayListExtra("domains").orEmpty() }
 
     private fun allowed(url: String): String? = try {
@@ -30,6 +31,11 @@ abstract class LoginActivity(private val profile: String) : Activity() {
         uri.host?.takeIf { it in domains && it == Uri.parse(url).host &&
             uri.scheme == "https" && uri.rawUserInfo == null && uri.port in listOf(-1, 443) }
     } catch (_: Exception) { null }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (!hasFocus) workSubmission.invalidate()
+    }
 
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
@@ -93,6 +99,7 @@ abstract class LoginActivity(private val profile: String) : Activity() {
                 epoch++
                 loaded = null
                 val host = allowed(url) ?: return blocked()
+                workSubmission.invalidate()
                 showHost(host)
                 setResult(RESULT_CANCELED)
             }
@@ -147,11 +154,13 @@ abstract class LoginActivity(private val profile: String) : Activity() {
     }
 
     override fun onPause() {
+        workSubmission.invalidate()
         if (browser != null) CookieManager.getInstance().flush()
         super.onPause()
     }
 
     override fun onDestroy() {
+        workSubmission.invalidate()
         browser?.apply {
             stopLoading()
             (parent as? LinearLayout)?.removeView(this)
