@@ -1,0 +1,16 @@
+{
+  "feature": "work-submit",
+  "type": "SEC",
+  "goal": "Support a one-shot native confirmation for compatible standard homework forms. No user interface or automatic submission.",
+  "files": [
+    "android/app/src/main/assets/confirm-work.js",
+    "android/app/src/main/kotlin/org/campusos/campusos/LoginActivity.kt",
+    "android/app/src/main/kotlin/org/campusos/campusos/WorkSubmission.kt",
+    "docs/work-submit.md",
+    "test/work_submit_test.dart"
+  ],
+  "visible": false,
+  "sensitive": true,
+  "acceptance": "Exercise isolated JS forms for matching, changed data, hidden documents, cross-site actions and unsupported fields. No live submission.",
+  "rollback": "Revert this integration only, preserving the historical manifest."
+}

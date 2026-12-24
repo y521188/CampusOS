@@ -19,6 +19,7 @@ class MoocLogin : LoginActivity("mooc")
 abstract class LoginActivity(private val profile: String) : Activity() {
     companion object { private var configured = false }
     private var browser: WebView? = null
+    internal val workSubmission = WorkSubmission(profile, { browser }) { allowed(it) != null }
     private val domains by lazy { intent.getStringArrayListExtra("domains").orEmpty() }
 
     private fun allowed(url: String): String? = try {
@@ -85,6 +86,7 @@ abstract class LoginActivity(private val profile: String) : Activity() {
                 return true
             }
             override fun onPageStarted(view: WebView, url: String, icon: Bitmap?) {
+                workSubmission.invalidate()
                 val host = allowed(url) ?: return blocked()
                 showHost(host)
                 setResult(RESULT_CANCELED)
@@ -103,11 +105,13 @@ abstract class LoginActivity(private val profile: String) : Activity() {
     }
 
     override fun onPause() {
+        workSubmission.invalidate()
         if (browser != null) CookieManager.getInstance().flush()
         super.onPause()
     }
 
     override fun onDestroy() {
+        workSubmission.invalidate()
         browser?.apply {
             stopLoading()
             (parent as? LinearLayout)?.removeView(this)
