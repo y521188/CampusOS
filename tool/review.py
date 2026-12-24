@@ -86,6 +86,7 @@ def evidence(root, number, repo, owner, head, base):
             ui |= approved(item, owner, head, base)
             ballot = read_votes(item["body"], repo, number, head, base)
             if ballot is not None:
+                require(votes is None or votes == ballot, "conflicting ballots: revise PR")
                 votes = ballot
         if len(items) < 100:
             return ui, votes

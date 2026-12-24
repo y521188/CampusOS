@@ -104,10 +104,17 @@ class GateTests(unittest.TestCase):
     def test_local_log(self):
         from io import StringIO
         with patch("sys.stdout", new_callable=StringIO) as output:
-            decision("security", {"decision":"REJECT","reason":"private"})
+            decision("security", {"decision":"REJECT","reason":"private","code":"CI"})
             with patch("sys.argv", ["test","1"]), patch("local_review.review", side_effect=ValueError("private")):
                 self.assertRaises(SystemExit, main)
-            self.assertEqual(output.getvalue(), "security REJECT\nReview blocked: ValueError\n")
+            self.assertEqual(output.getvalue(), "security REJECT CI\nReview blocked: ValueError\n")
+
+    def test_evidence(self):
+        from review import evidence
+        comments=[{"user":{"login":"other"},"body":"/approve-ui h b"}]*100
+        last={"user":{"login":"owner"},"body":"/approve-ui h b"}
+        with patch("review.request",side_effect=[comments,[last]]):
+            self.assertEqual(evidence("root",2,"repo","owner","h","b"),(True,None))
 
     def test_auto(self):
         with patch("review.os") as runtime:
