@@ -60,13 +60,12 @@ def vote(role, diff, ui):
 
 
 def existing_votes(number, head, base):
-    public = KEY.with_suffix(".pub")
-    if not public.is_file():
-        return None
+    key = KEY.with_suffix(".pub").read_text(encoding="utf8")
+    require(key.startswith("ssh-ed25519 "), "invalid review key")
     def get(path):
         return json.loads(subprocess.check_output(["gh", "api", path]))
     return evidence("repos/" + REPO, number, REPO, REPO.split("/")[0], head, base,
-                    None, get, public.read_text(encoding="utf8"))[1]
+                    None, get, key)[1]
 
 
 def review(number):
@@ -85,7 +84,7 @@ def review(number):
         return
     prior = existing_votes(number, head, base)
     if prior is not None:
-        # Rejections bind this revision. A fix needs a new head, never a revote.
+        # A rejection requires a new revision.
         tally(spec["type"], roles, prior)
         print("Verified prior approval.")
         return

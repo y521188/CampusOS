@@ -116,7 +116,8 @@ def policy(spec, files, lines, count, sensitive_diff=False):
 
 
 def checks(spec, roles):
-    if spec["sensitive"] or "scope" in roles or "lib/main.dart" in spec["files"] or spec["type"] in {"SEC", "CONTRACT"}:
+    if (spec["sensitive"] or "scope" in roles or "lib/main.dart" in spec["files"]
+            or spec["type"] in {"SEC", "CONTRACT"}):
         return "full"
     files = spec["files"]
     if all(scope(p) == "DOC" for p in files):

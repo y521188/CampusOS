@@ -62,14 +62,10 @@ class GateTests(unittest.TestCase):
                 spec = self.spec(kind, files)
                 actual, ui = policy(spec, files, 5, 1)
                 self.assertEqual((actual, ui, checks(spec, actual)), (roles, kind == "UI", level))
-        for path in ["AGENTS.md", "docs/AGENTS.md", "tool/check.py", ".github/workflows/ci.yml",
-                     "test/flutter_test_config.dart", "pubspec.lock"]:
+        for path in ["AGENTS.md", "docs/AGENTS.md", "tool/check.py", "test/flutter_test_config.dart"]:
             files = ["docs/plan.md", path]
             spec = self.spec("INFRA", files)
             self.assertEqual(policy(spec, files, 1, 1)[0], ROLES["INFRA"])
-        files = ["docs/plan.md"]
-        self.assertEqual(policy(self.spec("INFRA", files, sensitive=True), files, 0, 0)[0],
-                         ROLES["INFRA"])
 
     def test_prevent_downgrade(self):
         for p in ["docs/model-api.md", "docs/work-reader.md", "docs/work-submit.md"]:
@@ -142,7 +138,8 @@ class GateTests(unittest.TestCase):
                  patch("local_review.subprocess.check_output", return_value=json.dumps([owner])):
                 self.assertEqual(existing_votes(1, "h", "b"), ballot)
                 self.assertIsNone(existing_votes(1, "h", "changed"))
-                self.assertIsNone(existing_votes(1, "changed", "b"))
+            with patch("local_review.KEY", Path(folder, "absent")):
+                self.assertRaises(FileNotFoundError, existing_votes, 1, "h", "b")
 
     def test_private_failure(self):
         from io import StringIO

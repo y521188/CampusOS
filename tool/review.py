@@ -92,6 +92,8 @@ def read_votes(body, repo, number, head, base, public_key=None):
             require(result.returncode == 0, "invalid review signature")
             return values[4]
     except (IndexError, ValueError, TypeError):
+        if public_key is not None:
+            raise
         return None
 
 
