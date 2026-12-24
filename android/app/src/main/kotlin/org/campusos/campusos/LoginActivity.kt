@@ -117,10 +117,10 @@ abstract class LoginActivity(private val profile: String) : Activity() {
     // existing browser. No cookie extraction, native JS bridge or background scan.
     override fun finish() {
         val web = browser
-        val origin = loaded
+        val origin = web?.url
         if (collecting) return
         if (!intent.getBooleanExtra("readPage", false) || web == null ||
-            origin == null || web.url != origin || allowed(origin) == null) {
+            origin == null || loaded == null || allowed(origin) == null) {
             super.finish()
             return
         }
@@ -134,7 +134,7 @@ abstract class LoginActivity(private val profile: String) : Activity() {
             web.evaluateJavascript(script) { raw ->
                 web.removeCallbacks(timeout)
                 if (isDestroyed || isFinishing) return@evaluateJavascript
-                if (generation == epoch && loaded == origin && web.url == origin &&
+                if (generation == epoch && loaded != null && web.url == origin &&
                     raw != null && raw.length <= 49152 && raw.startsWith("{")) {
                     setResult(RESULT_OK, Intent().putExtra("page", raw))
                 }

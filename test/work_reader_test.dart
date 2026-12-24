@@ -41,9 +41,13 @@ for(const [host,selector] of [['mooc1.chaoxing.com','goTask'],['u.unipus.cn','.h
   assert.equal(r.items[0].course,'课程');
   assert.equal(r.items[0].due.join(','),'2026,12,25,10,0,0');
   assert.equal(read(host,selector,'作业','已提交').state,'unknown');
+  assert.equal(read(host,selector,'作业','已截止 未提交').state,'unknown');
   assert.equal(read(host,selector,'作业','未提交',true).state,'partial');
   assert.equal(read(host,selector,'https://private.invalid','未提交').state,'unknown');
 }
+assert.equal(read('uai.unipus.cn','.task-item','姓名','进行中').state,'unknown');
+assert.equal(read('www.icourse163.org','.m-TestList','作业','前往测验 有效提交次数 0/3').state,'page');
+assert.equal(read('www.icourse163.org','.m-TestList','作业','前往测验 有效提交次数 1/3').state,'unknown');
 assert.equal(read('sso.unipus.cn','goTask','','').state,'login');
 assert.equal(read('not.example','goTask','作业','未提交').state,'unknown');
 """,

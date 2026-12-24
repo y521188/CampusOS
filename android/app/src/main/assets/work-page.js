@@ -13,7 +13,7 @@
   const text = el => visible(el) ? (el.innerText || '').trim().replace(/\s+/g, ' ') : '';
   const safe = str => str.length <= 120 && !/(?:https?:|@|cookie|token|bearer|密码|1[3-9]\d{9})/i.test(str);
   const selectors = cx ? 'li[onclick*="goTask"], .work-list li, .work-item' :
-    u ? '.homework-item, .assignment-item, .task-item, .homework-list li, .ant-table-tbody tr' :
+    u ? '.homework-item, .assignment-item, .homework-list .task-item, .homework-list li, .homework-list .ant-table-tbody tr' :
     '.m-TestList .u-test, .m-TestList li, .m-HomeworkList li, .m-TestList .item, .u-TestChapter, .u-test';
   const items = [];
   let partial = false;
@@ -33,11 +33,13 @@
       if (items.length >= 60) { partial = true; break; }
       const line = text(row);
       const status = text(row.querySelector('.status, .state, .submit-status, .test-status')) || line;
-      const pending = /未提交|待提交|未完成|未开始|未作答|待完成|进行中|继续答题|去完成|去作答|待做|未交/.test(status);
-      if (!pending && /已交|已提交|已完成|待批阅|已批阅|已评分|已过期|已截止/.test(status)) continue;
-      if (!pending || /已提交|已完成|待批阅|已批阅|已评分/.test(status)) { partial=true; continue; }
+      const attempts = mooc && line.match(/有效提交次数\s*[:：]?\s*(\d+)\s*\/\s*([1-9]\d*)/);
+      if (/已交|已提交|已完成|待批阅|已批阅|已评分|已过期|已截止|已结束/.test(line) ||
+          (attempts && Number(attempts[1]) > 0)) continue;
+      const pending = /未提交|待提交|未完成|未开始|未作答|待完成|继续答题|去完成|去作答|待做|未交/.test(status);
+      if (!pending && !attempts) { partial=true; continue; }
       const title = text(row.querySelector(cx ? 'p, .work-title' :
-        '.homework-name, .task-name, .name, .title, .f-thide, h3, h4, td:first-child'));
+        '.homework-name, .task-name, .assignment-title, .title, .f-thide, h3, h4'));
       const course = text(row.querySelector('.course-name, .course')) ||
         (line.match(/《([^》]+)》/) || [])[1] || '';
       if (!title || !safe(title) || !safe(course)) { partial=true; continue; }
