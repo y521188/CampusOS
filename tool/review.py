@@ -182,7 +182,7 @@ def run():
         report_failure(exc)
         raise SystemExit(1) from None
     status("success", "Review passed for " + head[:10] + " on " + base[:10])
-    if internal and automatic(spec, ui):
+    if internal and roles and automatic(spec, ui):
         subprocess.run(["gh", "pr", "merge", str(number), "--repo", repo, "--auto",
                         "--squash", "--match-head-commit", head], check=True)
 

@@ -21,7 +21,7 @@ class GateTests(unittest.TestCase):
     def test_scope(self):
         files = ["lib/services/tasks.dart", "test/task_test.dart"]
         spec = self.spec("BE", files)
-        self.assertEqual(policy(spec, files, 300, 8), ([], False))
+        self.assertEqual(policy(spec, files, 300, 8), (["reviewer"], False))
         self.assertRaises(ValueError, policy, spec, files[:-1], 3, 1)
 
     def test_mixed(self):
@@ -49,11 +49,12 @@ class GateTests(unittest.TestCase):
     def test_plans(self):
         for kind, files, roles, level in [
             ("INFRA", ["README.md", "docs/plan.md"], [], "docs"),
-            ("INFRA", ["docs/plan.md", "test/app_test.dart"], [], "test"),
-            ("BE", ["lib/planning/plan.dart", "test/tasks_test.dart"], [], "test"),
+            ("INFRA", ["test/widget_test.dart"], [], "test"),
+            ("BE", ["lib/planning/plan.dart"], [], "test"),
+            ("BE", ["lib/services/tasks.dart"], ["reviewer"], "test"),
             ("UI", ["lib/presentation/design.dart"], [], "test"),
             ("UI", ["assets/icon.png"], [], "full"),
-            ("BE", ["lib/data/store.dart"], ["reviewer"], "full"),
+            ("INFRA", ["test/new_test.dart"], ROLES["INFRA"], "full"),
             ("CONTRACT", ["lib/contracts/a.dart"], ROLES["CONTRACT"], "full"),
         ]:
             with self.subTest(files=files):

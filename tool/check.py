@@ -107,14 +107,10 @@ def policy(spec, files, lines, count, sensitive_diff=False):
     require(not spec["sensitive"] or kind in ("SEC", "CONTRACT", "INFRA"), "security review required")
     require(lines <= 600 and count <= 15, "split PR: >600 lines or >15 production files")
     roles = list(ROLES[kind])
-    # A manifest can opt into stricter review, never opt arbitrary paths out.
-    if not spec["sensitive"] and not groups and all(
-            scope(p) == "DOC" or p.endswith("_test.dart") for p in files):
-        roles = []
-    if kind == "BE" and all(
-            scope(p) in {"DOC", "TEST"} or
-            p.startswith(("lib/planning/", "lib/data/demo_", "lib/services/")) and p.endswith(".dart")
-            for p in files):
+    # Only known low-risk files. New executable files retain independent review.
+    if not spec["sensitive"] and all(
+            scope(p) == "DOC" or p in {"lib/planning/plan.dart", "lib/data/demo_tasks.dart",
+                                       "test/widget_test.dart"} for p in files):
         roles = []
     if lines > 300 or count > 8:
         roles = list(ROLES[kind]) + ["scope"]
@@ -123,7 +119,7 @@ def policy(spec, files, lines, count, sensitive_diff=False):
 
 def checks(spec, roles):
     """Select CI work after validation of the actual changed paths."""
-    if spec["sensitive"] or roles:
+    if spec["sensitive"] or roles and roles != ["reviewer"]:
         return "full"
     files = spec["files"]
     if all(scope(p) == "DOC" for p in files):
@@ -165,10 +161,9 @@ def assess(base, head):
             production += 1
             lines += 0 if plus == "-" else int(plus) + int(minus)
     dart = [p for p in rows if p.endswith(".dart") and scope(p) in {"BE", "UI", "TEST"}]
-    delta = git("diff", "--no-ext-diff", "--no-textconv", "--no-renames", "-U0",
+    delta = git("diff", "--no-ext-diff", "--no-textconv", "--no-renames", "-U3",
                 base, head, "--", *dart) if dart else ""
-    risky = any(line.startswith(("+", "-")) and PROTECTED.search(line)
-                for line in delta.splitlines())
+    risky = bool(PROTECTED.search(delta))
     roles, ui = policy(spec, rows, lines, production, risky)
     return spec, roles, ui
 
