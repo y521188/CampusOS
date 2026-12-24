@@ -6,7 +6,8 @@ import unittest
 from unittest.mock import patch
 
 from check import architecture, policy, tally, ROLES
-from review import approved, automatic, vote, report_failure
+from review import approved, automatic, read_votes, report_failure, signed_text
+from local_review import vote, decision, main
 from check import assess
 
 
@@ -70,16 +71,43 @@ class GateTests(unittest.TestCase):
         self.assertRaises(ValueError, tally, "CONTRACT", roles, votes)
 
     def test_no_secret_outbound(self):
-        with patch("review.request") as send:
+        with patch("local_review.subprocess.run") as send:
             for diff in ["+" + "ghp_" + "a"*30, "Cookie:" + " abc123xyz", "password=" + "example99"]:
                 self.assertRaises(ValueError, vote, "reviewer", diff, False)
             send.assert_not_called()
+
+    def test_signed(self):
+        import base64
+        from pathlib import Path
+        with tempfile.TemporaryDirectory() as folder:
+            key = str(Path(folder, "test"))
+            subprocess.run(["ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-f", key], check=True)
+            ballot = {"security":"APPROVE"}
+            args = ["repo", 1, "h", "b"]
+            data = signed_text(*args, ballot)
+            signature = subprocess.check_output(["ssh-keygen","-Y","sign","-n","campusos","-f",key],
+                                                input=data.encode(), stderr=subprocess.DEVNULL)
+            body = "/agent-v1 " + data + " " + base64.b64encode(signature).decode()
+            with patch("review.os") as runtime:
+                runtime.environ = {"CAMPUS_REVIEW_KEY":Path(key + ".pub").read_text()}
+                self.assertEqual(read_votes(body, *args), ballot)
+                self.assertIsNone(read_votes(body.replace("APPROVE","REJECT"), *args))
+                self.assertIsNone(read_votes(body,"repo",1,"other","b"))
+                self.assertIsNone(read_votes(body,"repo",2,"h","b"))
 
     def test_private_failure(self):
         from io import StringIO
         with patch("sys.stdout", new_callable=StringIO) as output:
             report_failure(ValueError("secret import path"))
             self.assertEqual(output.getvalue(), "Review blocked: ValueError\n")
+
+    def test_local_log(self):
+        from io import StringIO
+        with patch("sys.stdout", new_callable=StringIO) as output:
+            decision("security", {"decision":"REJECT","reason":"private"})
+            with patch("sys.argv", ["test","1"]), patch("local_review.review", side_effect=ValueError("private")):
+                self.assertRaises(SystemExit, main)
+            self.assertEqual(output.getvalue(), "security REJECT\nReview blocked: ValueError\n")
 
     def test_auto(self):
         with patch("review.os") as runtime:

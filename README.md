@@ -34,7 +34,7 @@ lib/bootstrap.dart 是装配入口。mobileWorkspace() 共享账号服务和演�
 
 ## 评审与检查
 
-请阅读 [贡献流程](CONTRIBUTING.md) 与 [Agent 规则](AGENTS.md)。每个 PR 只交付一个目标。前端由项目所有者验收，后端由独立 AI 评审。公开 PR 差异会用于 GitHub Models 审核，请勿上传任何敏感信息。
+请阅读 [贡献流程](CONTRIBUTING.md) 与 [Agent 规则](AGENTS.md)。每个 PR 只交付一个目标。前端由项目所有者验收，后端由独立 AI 评审。公开 PR 差异会用于 本地 Codex 发起的独立评审，请勿上传任何敏感信息。
 
 ## 真实能力接入前
 
