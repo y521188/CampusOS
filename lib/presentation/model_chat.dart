@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import 'design.dart';
+import 'study_agent.dart';
 import 'voice_composer.dart';
 
 typedef ModelChoice = ({String provider, String model, String? account});
@@ -23,6 +24,7 @@ class ModelSession {
 class _Conversation {
   final history = <({String question, String answer})>[];
   String draft = '';
+  bool tools = false;
   String? error;
 
   bool get empty => history.isEmpty && draft.trim().isEmpty;
@@ -319,6 +321,35 @@ class _ChatState extends State<_Chat> {
     if (mounted && next != null) switchChat(next);
   }
 
+  bool current(_Conversation thread, String question) =>
+      mounted &&
+      ModalRoute.of(context)?.isCurrent == true &&
+      ModelScope.of(context) == widget.session &&
+      widget.session.selected == choice &&
+      chats.current == thread &&
+      input.text == question;
+
+  Future<void> addStudy() async {
+    if (busy) return;
+    FocusScope.of(context).unfocus();
+    final thread = chats.current;
+    final before = input.text;
+    final action = await studyActions(context, choice.provider, thread.tools);
+    if (!mounted || action == null || busy || !current(thread, before)) return;
+    if (action == StudyAction.tools) {
+      setState(() => thread.tools = !thread.tools);
+      return;
+    }
+    final excerpt = await studyExcerpt(context, action);
+    if (!mounted || excerpt == null || busy || !current(thread, before)) return;
+    final next = before.isEmpty ? '$excerpt\n' : '$before\n\n$excerpt\n';
+    input.value = TextEditingValue(
+      text: next,
+      selection: TextSelection.collapsed(offset: next.length),
+    );
+    setState(() => error = next.length > 8000 ? '草稿超过 8000 字，请精简后发送。' : null);
+  }
+
   Future<void> send() async {
     final question = input.text;
     if (busy || question.trim().isEmpty) return;
@@ -334,20 +365,31 @@ class _ChatState extends State<_Chat> {
     chats.busy.value = true;
     ModelReply reply;
     try {
-      final sendApproved = await widget.session.requestApproval(
-        choice,
-        question,
-      );
-      if (!mounted ||
-          sendApproved == null ||
-          chats.current != thread ||
-          ModelScope.of(context) != widget.session ||
-          widget.session.selected != choice ||
-          input.text != question ||
-          ModalRoute.of(context)?.isCurrent != true) {
-        reply = (answer: null, error: 'denied');
+      if (thread.tools) {
+        final answer = await runStudyRequest(
+          context,
+          provider: choice.provider,
+          model: choice.model,
+          question: question,
+          current: () => current(thread, question),
+        );
+        reply = (answer: answer, error: answer == null ? 'stopped' : null);
       } else {
-        reply = await sendApproved();
+        final sendApproved = await widget.session.requestApproval(
+          choice,
+          question,
+        );
+        if (!mounted ||
+            sendApproved == null ||
+            chats.current != thread ||
+            ModelScope.of(context) != widget.session ||
+            widget.session.selected != choice ||
+            input.text != question ||
+            ModalRoute.of(context)?.isCurrent != true) {
+          reply = (answer: null, error: 'denied');
+        } else {
+          reply = await sendApproved();
+        }
       }
     } catch (_) {
       reply = (answer: null, error: 'unavailable');
@@ -355,9 +397,11 @@ class _ChatState extends State<_Chat> {
     if (reply.answer case final text?) {
       thread.history.insert(0, (question: question, answer: text));
       thread.draft = '';
+      thread.tools = false;
     } else {
       thread.error = switch (reply.error) {
         'denied' => '已取消或未授权，未发送。',
+        'stopped' => '工具流程已停止，草稿已保留。已发出的请求无法撤回。',
         'invalid' => '请检查模型名和问题，移除敏感内容。',
         _ => '暂时无法获取回复，未自动重试。',
       };
@@ -445,20 +489,44 @@ class _ChatState extends State<_Chat> {
                         ),
                       if (busy) const LinearProgressIndicator(),
                       const SizedBox(height: 8),
+                      if (chats.current.tools)
+                        Align(
+                          alignment: Alignment.centerLeft,
+                          child: InputChip(
+                            avatar: const Icon(Icons.build_outlined, size: 16),
+                            label: const Text('本轮工具 · 不带记忆'),
+                            onDeleted: busy
+                                ? null
+                                : () => setState(
+                                    () => chats.current.tools = false,
+                                  ),
+                          ),
+                        ),
                       VoiceComposer(
                         controller: input,
                         enabled: !busy,
-                        field: TextField(
-                          controller: input,
-                          readOnly: busy,
-                          autocorrect: false,
-                          enableSuggestions: false,
-                          enableIMEPersonalizedLearning: false,
-                          minLines: 1,
-                          maxLines: 3,
-                          decoration: const InputDecoration(
-                            hintText: '输入要发给模型的问题',
-                          ),
+                        field: Row(
+                          children: [
+                            IconButton(
+                              tooltip: '添加资料或工具',
+                              onPressed: busy ? null : addStudy,
+                              icon: const Icon(Icons.add_circle_outline),
+                            ),
+                            Expanded(
+                              child: TextField(
+                                controller: input,
+                                readOnly: busy,
+                                autocorrect: false,
+                                enableSuggestions: false,
+                                enableIMEPersonalizedLearning: false,
+                                minLines: 1,
+                                maxLines: 3,
+                                decoration: const InputDecoration(
+                                  hintText: '输入要发给模型的问题',
+                                ),
+                              ),
+                            ),
+                          ],
                         ),
                         sendButton: IconButton.filled(
                           tooltip: '核对发送',
