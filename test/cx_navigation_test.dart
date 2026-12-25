@@ -8,9 +8,15 @@ void main() {
   testWidgets('no arbitrary app or web text in navigation request', (t) async {
     const channel = MethodChannel('org.campusos/phone');
     final bus = t.binding.defaultBinaryMessenger;
-    var installed = false, starts = 0;
+    var installed = false, starts = 0, stops = 0;
+    var status = 'busy';
     bus.setMockMethodCallHandler(channel, (call) async {
-      if (call.method == 'status') return 'ready';
+      if (call.method == 'status') return status;
+      if (call.method == 'stop') {
+        status = 'ready';
+        stops++;
+        return true;
+      }
       if (call.method == 'apps')
         return {
           'other.app': '学习通',
@@ -44,6 +50,12 @@ void main() {
     }
 
     await tap('进入');
+    expect(find.text('手机任务进行中'), findsOneWidget);
+    expect(find.text('核对应用与授权'), findsNothing);
+    await tap('停止手机任务');
+    expect(stops, 1);
+    expect(starts, 0);
+    expect(find.text('无障碍服务已连接'), findsOneWidget);
     await tap('待办');
     await tap('核对应用与授权');
     expect(starts, 0);

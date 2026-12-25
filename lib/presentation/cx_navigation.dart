@@ -146,7 +146,7 @@ class _NavigationState extends State<_Navigation> with WidgetsBindingObserver {
               'checking' => '检查服务中…',
               'ready' => '无障碍服务已连接',
               'off' => '请在系统设置中手动开启无障碍服务',
-              'running' => '手机任务进行中',
+              'busy' => '手机任务进行中',
               _ => '此版本暂未连接手机服务，可返回助手使用网页。',
             }),
           ),
@@ -172,7 +172,7 @@ class _NavigationState extends State<_Navigation> with WidgetsBindingObserver {
               onPressed: () => command('setup'),
               child: const Text('打开无障碍设置'),
             )
-          else if (status == 'running' || waiting)
+          else if (status == 'busy' || waiting)
             OutlinedButton(
               onPressed: () => command('stop'),
               child: const Text('停止手机任务'),
