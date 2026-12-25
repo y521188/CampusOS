@@ -10,6 +10,7 @@ import time
 
 from check import git, require
 from local_review import REPO
+from queue_io import fetch, read_output
 from review import owner_branch
 
 URL = "https://github.com/" + REPO + ".git"
@@ -27,8 +28,10 @@ def plan(args):
 
 
 def api(path, *args):
-    return json.loads(subprocess.check_output(
-        ["gh", "api", f"repos/{REPO}/{path}", *args], timeout=60))
+    command = ["gh", "api", f"repos/{REPO}/{path}", *args]
+    if args:  # Never blindly replay an update after losing the response.
+        return json.loads(subprocess.check_output(command, timeout=60))
+    return json.loads(read_output(command))
 
 
 def pull(number):
@@ -57,7 +60,7 @@ def pinned(number, head):
 
 
 def prepare(number, head, base, directory):
-    git("fetch", "--no-tags", "--no-recurse-submodules", URL, f"refs/pull/{number}/head")
+    fetch(URL, f"refs/pull/{number}/head")
     require(git("rev-parse", "FETCH_HEAD").strip() == head, "head changed")
     tree = git("merge-tree", "--write-tree", base, head).strip()
     require(SHA.fullmatch(tree), "conflict")
@@ -95,6 +98,10 @@ def already_posted(number, head, base):
 def current(number, head, base):
     pr = pull(number)
     require(pr["head"]["sha"] == head, "PR changed")
+    if not pr["merged"] and tip() != base:
+        # The authorized squash may have landed between the two reads.
+        pr = pull(number)
+        require(pr["merged"] and pr["head"]["sha"] == head, "unexpected main")
     if pr["merged"]:
         require(tip() == pr["merge_commit_sha"], "main advanced outside this queue")
         result = api("git/commits/" + pr["merge_commit_sha"])
@@ -102,8 +109,17 @@ def current(number, head, base):
                 and result["tree"]["sha"] == git("rev-parse", head + "^{tree}").strip(),
                 "unexpected merge result")
     else:
-        require(pr["base"]["sha"] == base and tip() == base, "main or PR baseline changed")
+        require(pr["base"]["sha"] == base, "PR baseline changed")
     return pr
+
+
+def check_verify(checks):
+    # A replacement run can cancel an older build for the very same commit.
+    builds = [c for c in checks if c["name"] == "CampusOS / verify"
+              and (c.get("app") or {}).get("id") == 15368]
+    if builds:
+        latest = max(builds, key=lambda c: c["id"])
+        require(latest["conclusion"] in (None, "success"), "verify failed")
 
 
 def wait(number, head, base):
@@ -120,13 +136,11 @@ def wait(number, head, base):
             previous = status
         require(status not in {"dirty", "behind", "unstable"}, "check conflicts or CI")
         if status == "blocked":
-            checks = api(f"commits/{head}/check-runs")["check_runs"]
-            require(not any(c["name"] == "CampusOS / verify" and c["conclusion"] in
-                            {"failure", "cancelled", "timed_out"} for c in checks), "verify failed")
+            check_verify(api(f"commits/{head}/check-runs?per_page=100")["check_runs"])
             signed = api(f"commits/{head}/status")["statuses"]
             require(not any(s["context"] == "CampusOS / signed review" and s["state"] in
                             {"failure", "error"} for s in signed), "review failed")
-        time.sleep(20)
+        time.sleep(5 if status == "clean" else 12)
     raise TimeoutError("merge pending")
 
 
@@ -134,14 +148,14 @@ def process(number, head, base):
     pinned(number, head)
     require(tip() == base, "unexpected main")
     print(f"Preparing #{number} on {base}", flush=True)
-    git("fetch", "--no-tags", "--no-recurse-submodules", URL, "refs/heads/main")
+    fetch(URL, "refs/heads/main")
     require(git("rev-parse", "FETCH_HEAD").strip() == base, "main moved")
     with tempfile.TemporaryDirectory() as root:
         directory = str(Path(root, "main"))
         git("worktree", "add", "--detach", directory, base)
         try:
             head = prepare(number, head, base, directory)
-            git("fetch", "--no-tags", "--no-recurse-submodules", URL, f"refs/pull/{number}/head")
+            fetch(URL, f"refs/pull/{number}/head")
             require(git("rev-parse", "FETCH_HEAD").strip() == head, "head changed")
             if not current(number, head, base)["merged"] and not already_posted(number, head, base):
                 subprocess.run([sys.executable, "-B", "tool/local_review.py", str(number)],
@@ -151,7 +165,37 @@ def process(number, head, base):
     return wait(number, head, base)
 
 
+def checkpoint(path, args, index, base):
+    tmp = path.with_suffix(".tmp")
+    tmp.write_text(json.dumps([args, index, base]), encoding="ascii")
+    os.replace(tmp, path)
+
+
+def recover(path, args, items, live):
+    saved, index, base = json.loads(path.read_text(encoding="ascii"))
+    require(saved == args and type(index) is int and 0 <= index < len(items)
+            and SHA.fullmatch(base), "wrong queue checkpoint")
+    number, head = items[index]
+    pr = pull(number)
+    actual = pr["head"]["sha"]
+    fetch(URL, f"refs/pull/{number}/head")
+    require(git("rev-parse", "FETCH_HEAD").strip() == actual, "changed while resuming")
+    if actual != head:
+        # A previous update-branch may have succeeded despite a lost response.
+        tree = git("merge-tree", "--write-tree", base, head).strip()
+        synchronized(api("git/commits/" + actual), head, base, tree)
+    if pr["merged"]:
+        require(current(number, actual, base)["merge_commit_sha"] == live, "unexpected merge")
+        return index + 1
+    require(live == base, "main changed while stopped")
+    items[index] = (number, actual)
+    return index
+
+
 def run(args):
+    resume = args[:1] == ["--resume"]
+    if resume:
+        args = args[1:]
     items = plan(args)
     base = git("rev-parse", "HEAD").strip()
     require(not git("status", "--porcelain") and base == tip(),
@@ -165,8 +209,13 @@ def run(args):
         else:
             import fcntl
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        for number, head in items:
+        state = common / "campus-queue.json"
+        start = recover(state, args, items, base) if resume else 0
+        for index in range(start, len(items)):
+            number, head = items[index]
+            checkpoint(state, args, index, base)
             base = process(number, head, base)
+        state.unlink(missing_ok=True)
 
 
 if __name__ == "__main__":
