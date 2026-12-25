@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../services/study_context.dart';
 import 'chat_archive.dart';
 import 'design.dart';
+import 'phone_control.dart';
 import 'study_agent.dart';
 import 'voice_composer.dart';
 
@@ -589,6 +590,26 @@ class _ChatState extends State<_Chat> {
             tooltip: '历史对话',
             onPressed: busy ? null : showHistory,
             icon: const Icon(Icons.history_rounded),
+          ),
+          IconButton(
+            tooltip: '操作手机',
+            icon: const Icon(Icons.phonelink_ring_outlined),
+            onPressed: busy
+                ? null
+                : () => Navigator.of(c).push<void>(
+                    MaterialPageRoute(
+                      builder: (_) => PhoneControl(
+                        provider: config.provider,
+                        model: config.model,
+                        account: config.account,
+                        draft: input.text,
+                        current: () =>
+                            mounted &&
+                            widget.session.selected == config &&
+                            !busy,
+                      ),
+                    ),
+                  ),
           ),
           IconButton(
             tooltip: '新对话',
