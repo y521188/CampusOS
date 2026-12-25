@@ -384,6 +384,60 @@ class GateTests(unittest.TestCase):
             self.assertTrue(q.already_posted(7, "h", "b"))
             self.assertFalse(q.already_posted(7, "h", "old"))
 
+    def test_delivery_limits(self):
+        import deliver as d
+        def allow(kind, roles, ui=False, accepted=None, ancestor="b"):
+            with patch.object(d, "git", side_effect=["tree", ancestor]), \
+                    patch.object(d, "assess", return_value=(self.spec(kind, []), roles, ui)):
+                return d.permit("b", "h", accepted)
+        self.assertEqual(allow("INFRA", []), "tree")
+        self.assertEqual(allow("UI", [], True, "b"), "tree")
+        self.assertEqual(allow("BE", ["reviewer"]), "tree")
+        self.assertRaises(ValueError, allow, "UI", [], True)
+        self.assertRaises(ValueError, allow, "UI", [], True, "b", "old")
+        self.assertRaises(ValueError, allow, "SEC", ROLES["SEC"])
+        self.assertRaises(ValueError, allow, "INFRA", ROLES["INFRA"])
+        self.assertRaises(ValueError, allow, "BE", ["reviewer", "scope"])
+
+    def test_delivery_protections(self):
+        import deliver as d
+        checks = [dict(app_id=15368, context="CampusOS / "+name) for name in ("signed review","verify")]
+        rules = dict(enforce_admins=dict(enabled=True), required_status_checks=dict(strict=True, checks=checks))
+        with patch.object(d.q, "api", side_effect=[dict(value="true"), rules]*2):
+            d.protection()
+            checks[0]["app_id"] = 0
+            self.assertRaises(ValueError, d.protection)
+        with patch.object(d, "protection"), patch.object(d.q, "tip", return_value="b"), \
+                patch.object(d.q, "current", return_value=dict(merged=False, auto_merge=None,
+                             mergeable_state="clean")), patch.object(d.q, "api", return_value=dict(merged=True)) as api:
+            d.finish(1, "h", "b")
+            self.assertIn("sha=h", api.call_args.args)
+            self.assertIn("merge_method=squash", api.call_args.args)
+
+    def test_prediction(self):
+        import predict as d
+        h, b = "1"*40, "2"*40
+        pr = dict(body="<!-- campus-after 2="+h+" -->", base=dict(sha=b), number=3, head=dict(sha=b))
+        with patch.object(d.q, "pinned") as pinned, patch.object(d, "assess") as check, \
+                patch.object(d, "git", side_effect=[b,"",h,"tree","first","",b,"pair","result"]) as git:
+            check.return_value = self.spec("BE", []), ["reviewer"], False
+            self.assertEqual(d.predict(dict(pull_request=pr)), "result")
+            self.assertEqual(pinned.call_count, 2)
+            self.assertEqual(git.call_args_list[7].args, ("merge-tree","--write-tree","first",b))
+
+    def test_delivery_ci(self):
+        import deliver as d
+        sha = "a"*40
+        run = dict(head_sha=sha, head_branch="main", event="push", id=1,
+                   status="completed", conclusion="success")
+        with patch.object(d.time, "sleep"), patch.object(d.q, "api") as api, \
+                patch.object(d.subprocess, "run") as dispatch:
+            api.side_effect = [dict(workflow_runs=[dict(run, head_sha="b")]),
+                               dict(workflow_runs=[run]), dict(workflow_runs=[run, dict(run,id=2,conclusion="failure")])]
+            d.verify(sha, started=True)
+            self.assertRaises(ValueError, d.verify, sha)
+            dispatch.assert_not_called()
+
     def test_auto(self):
         with patch("review.os") as runtime:
             runtime.environ = {}
