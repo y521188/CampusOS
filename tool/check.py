@@ -1,4 +1,5 @@
 """Validate a complete PR. Read objects without checking out candidate files."""
+import io
 import json
 import posixpath
 import re
@@ -272,9 +273,22 @@ def assess(base, head, internal=False):
 
 
 def layers(head):
-    for path in git("ls-tree", "-rz", "--name-only", head, "--", "lib").split("\0"):
-        if path.endswith(".dart"):
-            architecture(path, git("show", head + ":" + path))
+    # One object reader per tree, including repeated blobs under different paths.
+    entries = []
+    for row in git("ls-tree", "-rz", head, "--", "lib").split("\0"):
+        if row.endswith(".dart"):
+            info, path = row.split("\t", 1)
+            entries.append((info.split()[2], path))
+    if not entries:
+        return
+    request = "".join(oid + "\n" for oid, _ in entries).encode("ascii")
+    stream = io.BytesIO(subprocess.check_output(["git", "cat-file", "--batch"], input=request))
+    for oid, path in entries:
+        actual, kind, size = stream.readline().split()
+        require(actual.decode("ascii") == oid and kind == b"blob", "missing source")
+        data = stream.read(int(size))
+        require(len(data) == int(size) and stream.read(1) == b"\n", "truncated source")
+        architecture(path, data.decode("utf8"))
 
 
 def tally(kind, roles, votes):
