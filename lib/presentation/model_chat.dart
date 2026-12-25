@@ -1,6 +1,9 @@
 import 'package:flutter/material.dart';
 
+import '../services/study_context.dart';
+import 'chat_archive.dart';
 import 'design.dart';
+import 'study_agent.dart';
 import 'voice_composer.dart';
 
 typedef ModelChoice = ({String provider, String model, String? account});
@@ -16,13 +19,50 @@ class ModelSession {
     : providers = List.unmodifiable(ids.where(_labels.containsKey).toSet());
   final List<String> providers;
   final Future<ApprovedSend?> Function(ModelChoice, String) requestApproval;
-  ModelChoice? selected;
+  ModelChoice? _selected;
+  int _selection = 0;
+  ModelChoice? get selected => _selected;
+  set selected(ModelChoice? value) {
+    _selection++;
+    _selected = value;
+  }
+
   final _chats = <ModelChoice, _Chats>{};
 }
 
 class _Conversation {
-  final history = <({String question, String answer})>[];
+  _Conversation({String? id})
+    : id = id ?? 'chat-${DateTime.now().microsecondsSinceEpoch}-${_next++}';
+  static int _next = 0;
+  final String id;
+  bool useNotes = true;
+  String effort = 'none';
+  String? customTitle;
+  final history = <StudyTurn>[];
+
+  factory _Conversation.restore(ArchivedChat item) {
+    final chat = _Conversation(id: item.id)
+      ..useNotes = item.useNotes
+      ..effort = item.effort
+      ..customTitle = item.title;
+    for (int i = item.turns.length - 2; i >= 0; i -= 2) {
+      chat.history.add((question: item.turns[i], answer: item.turns[i + 1]));
+    }
+    return chat;
+  }
+
+  ArchivedChat archive() => ArchivedChat(
+    id: id,
+    effort: effort,
+    useNotes: useNotes,
+    title: customTitle,
+    turns: [
+      for (final pair in history.reversed) ...[pair.question, pair.answer],
+    ],
+  );
+
   String draft = '';
+  bool tools = false;
   String? error;
 
   bool get empty => history.isEmpty && draft.trim().isEmpty;
@@ -32,8 +72,53 @@ class _Conversation {
       .first;
 }
 
-/// Owned by a single ModelSession. No persistence or model context.
+/// Each model/account gets its own client, revision and in-memory drafts.
 class _Chats {
+  LocalArchive? archive;
+  bool initialized = false;
+  String? warning;
+
+  Future<void> restore(ModelChoice choice) async {
+    if (initialized) return;
+    initialized = true;
+    busy.value = true;
+    final store = LocalArchive(choice.provider, choice.model, choice.account);
+    try {
+      final saved = await store.load();
+      recent.addAll(saved.map(_Conversation.restore));
+      archive = store;
+    } catch (_) {
+      // Never overwrite an archive we could not decrypt or read.
+      warning = '未能读取本机归档。本次仅临时对话，请重启后重试。';
+    } finally {
+      busy.value = false;
+    }
+  }
+
+  List<ArchivedChat> get snapshot => [
+    for (final chat in recent)
+      if (chat.history.isNotEmpty) chat.archive(),
+  ];
+
+  Future<void> persist() async {
+    final store = archive;
+    if (store == null) return;
+    remember();
+    try {
+      await store.save(snapshot);
+      warning = null;
+    } catch (_) {
+      warning = '本次更改未能保存到本机。请检查容量或删除旧对话。';
+    }
+  }
+
+  String prompt(String question) => studyPrompt(
+    question: question,
+    enabled: archive != null && current.useNotes,
+    notes: archive?.notes ?? const [],
+    newestFirst: current.history,
+  );
+
   final recent = <_Conversation>[];
   final busy = ValueNotifier(false);
   _Conversation current = _Conversation();
@@ -230,11 +315,29 @@ class _ChatState extends State<_Chat> {
   @override
   void initState() {
     super.initState();
+    chats.restore(choice);
     input.addListener(saveDraft);
     chats.busy.addListener(refresh);
   }
 
-  void saveDraft() => chats.current.draft = input.text;
+  int _revision = 0;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (ModalRoute.isCurrentOf(context) != true) _revision++;
+  }
+
+  @override
+  void deactivate() {
+    _revision++;
+    super.deactivate();
+  }
+
+  void saveDraft() {
+    if (chats.current.draft != input.text) _revision++;
+    chats.current.draft = input.text;
+  }
 
   void refresh() {
     if (input.text != chats.current.draft) input.text = chats.current.draft;
@@ -259,6 +362,35 @@ class _ChatState extends State<_Chat> {
     refresh();
   }
 
+  Future<void> manage() async {
+    final archive = chats.archive;
+    if (busy || archive == null) return;
+    final id = await archive.manage(
+      context,
+      chats.snapshot,
+      onDelete: (id) async {
+        chats.recent.removeWhere((c) => c.id == id);
+        if (chats.current.id == id) {
+          final draft = chats.current.draft;
+          chats.current = _Conversation()..draft = draft;
+        }
+        if (mounted) refresh();
+      },
+    );
+    if (!mounted) return;
+    final found = chats.recent.where((c) => c.id == id).firstOrNull;
+    if (found != null) switchChat(found);
+    refresh();
+  }
+
+  Future<void> toggleMemory() async {
+    if (busy || chats.archive == null) return;
+    chats.busy.value = true;
+    chats.current.useNotes = !chats.current.useNotes;
+    if (chats.current.history.isNotEmpty) await chats.persist();
+    chats.busy.value = false;
+  }
+
   Future<void> showHistory() async {
     FocusScope.of(context).unfocus();
     chats.remember();
@@ -272,6 +404,15 @@ class _ChatState extends State<_Chat> {
           mainAxisSize: MainAxisSize.min,
           children: [
             const Text('历史对话', style: rowTitle),
+            if (chats.archive != null)
+              TextButton.icon(
+                icon: const Icon(Icons.manage_search),
+                label: const Text('搜索历史与管理记忆'),
+                onPressed: () {
+                  Navigator.pop(c);
+                  manage();
+                },
+              ),
             if (chats.recent.isEmpty)
               Padding(
                 padding: const EdgeInsets.all(28),
@@ -319,6 +460,44 @@ class _ChatState extends State<_Chat> {
     if (mounted && next != null) switchChat(next);
   }
 
+  bool current(_Conversation thread, String question) =>
+      mounted &&
+      ModalRoute.of(context)?.isCurrent == true &&
+      ModelScope.of(context) == widget.session &&
+      widget.session.selected == choice &&
+      chats.current == thread &&
+      input.text == question;
+
+  Future<void> addStudy() async {
+    if (busy) return;
+    FocusScope.of(context).unfocus();
+    final thread = chats.current;
+    final before = input.text;
+    final action = await studyActions(
+      context,
+      supportsTools(choice.provider, choice.account),
+      thread.tools,
+    );
+    if (!mounted || action == null || busy || !current(thread, before)) return;
+    if (action == StudyAction.tools) {
+      setState(() => thread.tools = !thread.tools);
+      return;
+    }
+    final excerpt = await studyExcerpt(context, action);
+    if (!mounted || excerpt == null || busy || !current(thread, before)) return;
+    insertExcerpt(excerpt);
+  }
+
+  void insertExcerpt(String excerpt) {
+    final before = input.text;
+    final next = before.isEmpty ? '$excerpt\n' : '$before\n\n$excerpt\n';
+    input.value = TextEditingValue(
+      text: next,
+      selection: TextSelection.collapsed(offset: next.length),
+    );
+    setState(() => error = next.length > 8000 ? '草稿超过 8000 字，请精简后发送。' : null);
+  }
+
   Future<void> send() async {
     final question = input.text;
     if (busy || question.trim().isEmpty) return;
@@ -332,11 +511,15 @@ class _ChatState extends State<_Chat> {
     final thread = chats.current;
     thread.error = null;
     chats.busy.value = true;
+    if (thread.tools) {
+      thread.tools = false;
+      return finish(thread, question, await useTool(thread, question));
+    }
     ModelReply reply;
     try {
       final sendApproved = await widget.session.requestApproval(
         choice,
-        question,
+        chats.prompt(question),
       );
       if (!mounted ||
           sendApproved == null ||
@@ -352,12 +535,41 @@ class _ChatState extends State<_Chat> {
     } catch (_) {
       reply = (answer: null, error: 'unavailable');
     }
+    return finish(thread, question, reply);
+  }
+
+  Future<ModelReply> useTool(_Conversation thread, String question) async {
+    try {
+      final answer = await runStudyRequest(
+        context,
+        provider: choice.provider,
+        model: choice.model,
+        account: choice.account,
+        question: question,
+        current: () => current(thread, question),
+        revision: () => (_revision, widget.session._selection),
+        draft: insertExcerpt,
+      );
+      return (answer: answer, error: answer == null ? 'stopped' : null);
+    } catch (_) {
+      return (answer: null, error: 'toolFailed');
+    }
+  }
+
+  Future<void> finish(
+    _Conversation thread,
+    String question,
+    ModelReply reply,
+  ) async {
     if (reply.answer case final text?) {
       thread.history.insert(0, (question: question, answer: text));
       thread.draft = '';
+      await chats.persist();
     } else {
       thread.error = switch (reply.error) {
         'denied' => '已取消或未授权，未发送。',
+        'toolFailed' => '工具请求失败。请检查网络、模型的工具支持和资料内容，草稿已保留。',
+        'stopped' => '工具流程已停止，草稿已保留。已发出的请求无法撤回。',
         'invalid' => '请检查模型名和问题，移除敏感内容。',
         _ => '暂时无法获取回复，未自动重试。',
       };
@@ -389,7 +601,9 @@ class _ChatState extends State<_Chat> {
         key: ObjectKey(chats.current),
         child: LayoutBuilder(
           builder: (context, box) {
-            final minHeight = 90 + MediaQuery.textScalerOf(context).scale(180);
+            final minHeight =
+                (chats.archive == null ? 90 : 186) +
+                MediaQuery.textScalerOf(context).scale(200);
             return SingleChildScrollView(
               reverse: true,
               child: SizedBox(
@@ -407,9 +621,28 @@ class _ChatState extends State<_Chat> {
                       ),
                       const SizedBox(height: 6),
                       Text(
-                        '只发送本次输入。对话和草稿在应用进程结束后清空。',
+                        chats.warning ??
+                            (chats.archive == null
+                                ? '正在读取本机历史…'
+                                : '已完成的问答加密保存在本机，草稿仅本次有效。'),
                         style: TextStyle(color: muted(c)),
                       ),
+                      if (chats.archive != null)
+                        Align(
+                          alignment: Alignment.centerLeft,
+                          child: FilterChip(
+                            avatar: const Icon(
+                              Icons.psychology_outlined,
+                              size: 18,
+                            ),
+                            label: const Text(
+                              '带入记忆和最近问答',
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                            selected: chats.current.useNotes,
+                            onSelected: busy ? null : (_) => toggleMemory(),
+                          ),
+                        ),
                       Expanded(
                         child: ListView.builder(
                           reverse: true,
@@ -445,20 +678,44 @@ class _ChatState extends State<_Chat> {
                         ),
                       if (busy) const LinearProgressIndicator(),
                       const SizedBox(height: 8),
+                      if (chats.current.tools)
+                        Align(
+                          alignment: Alignment.centerLeft,
+                          child: InputChip(
+                            avatar: const Icon(Icons.build_outlined, size: 16),
+                            label: const Text('本轮工具 · 不带记忆'),
+                            onDeleted: busy
+                                ? null
+                                : () => setState(
+                                    () => chats.current.tools = false,
+                                  ),
+                          ),
+                        ),
                       VoiceComposer(
                         controller: input,
                         enabled: !busy,
-                        field: TextField(
-                          controller: input,
-                          readOnly: busy,
-                          autocorrect: false,
-                          enableSuggestions: false,
-                          enableIMEPersonalizedLearning: false,
-                          minLines: 1,
-                          maxLines: 3,
-                          decoration: const InputDecoration(
-                            hintText: '输入要发给模型的问题',
-                          ),
+                        field: Row(
+                          children: [
+                            IconButton(
+                              tooltip: '添加资料或工具',
+                              onPressed: busy ? null : addStudy,
+                              icon: const Icon(Icons.add_circle_outline),
+                            ),
+                            Expanded(
+                              child: TextField(
+                                controller: input,
+                                readOnly: busy,
+                                autocorrect: false,
+                                enableSuggestions: false,
+                                enableIMEPersonalizedLearning: false,
+                                minLines: 1,
+                                maxLines: 3,
+                                decoration: const InputDecoration(
+                                  hintText: '输入要发给模型的问题',
+                                ),
+                              ),
+                            ),
+                          ],
                         ),
                         sendButton: IconButton.filled(
                           tooltip: '核对发送',

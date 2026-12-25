@@ -69,29 +69,58 @@ class _CampusAppState extends State<CampusApp> {
     );
   }
 
+  WorkInbox? _inbox;
+  Object _scope = Object();
+
+  @override
+  void didUpdateWidget(CampusApp oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!identical(oldWidget.workspace, widget.workspace)) {
+      _inbox?.dispose();
+      _inbox = null;
+      _scope = Object();
+    }
+  }
+
   @override
   void dispose() {
+    _inbox?.dispose();
     if (widget.mode == null) mode.dispose();
     if (widget.style == null) style.dispose();
     super.dispose();
   }
 
   @override
-  Widget build(BuildContext c) => StyleScope(
-    notifier: style,
-    child: ValueListenableBuilder(
-      valueListenable: mode,
-      builder: (c, value, child) => MaterialApp(
-        debugShowCheckedModeBanner: false,
-        title: 'CampusOS',
-        theme: theme(Brightness.light, glass(c)),
-        darkTheme: theme(Brightness.dark, glass(c)),
-        themeMode: value,
-        builder: (_, child) => UpdateHost(child: child!),
-        home: Home(widget.workspace, mode),
+  Widget build(BuildContext c) {
+    final app = StyleScope(
+      notifier: style,
+      child: ValueListenableBuilder(
+        valueListenable: mode,
+        builder: (c, value, child) => MaterialApp(
+          key: ObjectKey(_scope),
+          debugShowCheckedModeBanner: false,
+          title: 'CampusOS',
+          theme: theme(Brightness.light, glass(c)),
+          darkTheme: theme(Brightness.dark, glass(c)),
+          themeMode: value,
+          builder: (_, child) => UpdateHost(child: child!),
+          home: Home(widget.workspace, mode),
+        ),
       ),
-    ),
-  );
+    );
+    // Never inherit a reader from a previous workspace, even when a parent
+    // keeps the same injected inbox. The parent owns its lifetime.
+    final workspace = widget.workspace;
+    if (!workspace.supportsWork) return WorkScope(notifier: null, child: app);
+    final supplied = WorkScope.of(c);
+    if (supplied != null && supplied.bindOnce(_scope)) return app;
+    _inbox ??= WorkInbox(
+      workspace.readWork,
+      workspace.visitWork,
+      onCancel: workspace.cancelWork,
+    );
+    return WorkScope(notifier: _inbox, child: app);
+  }
 }
 
 class Home extends StatefulWidget {
@@ -312,6 +341,7 @@ class _HomeState extends State<Home> {
             FilledButton(
               style: FilledButton.styleFrom(minimumSize: const Size(224, 52)),
               onPressed: () async {
+                WorkScope.of(c)?.clear();
                 await data.startDemo();
                 if (mounted) {
                   setState(() {
