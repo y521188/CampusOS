@@ -1,0 +1,15 @@
+{
+  "feature": "phone-bind",
+  "type": "SEC",
+  "goal": "提供限定本次手机任务的应用选择和原生确认窗口",
+  "files": [
+    "android/app/src/main/AndroidManifest.xml",
+    "android/app/src/main/kotlin/org/campusos/campusos/PhoneAccess.kt",
+    "android/app/src/main/kotlin/org/campusos/campusos/PhonePackages.kt",
+    "test/phone_packages_test.dart"
+  ],
+  "visible": true,
+  "sensitive": true,
+  "acceptance": "仅列出清单中已安装可启动的学习通、Google Keep 和指定时钟、日历、计算器，按任务勾选并重验。取消或后台切换不授权，仅原生端使用本次密钥",
+  "rollback": "先撤销依赖此项的接入，再按仓库流程回退本次合并提交。"
+}

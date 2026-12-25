@@ -1,0 +1,13 @@
+{
+  "feature": "remember-study-chats",
+  "type": "SEC",
+  "goal": "在模型对话恢复和搜索本机历史、管理手动记忆并按对话控制附带上下文",
+  "files": [
+    "lib/presentation/model_chat.dart",
+    "test/chat_memory_integration_test.dart"
+  ],
+  "visible": true,
+  "sensitive": true,
+  "acceptance": "按模型和账号隔离，保存成功问答，草稿不落盘。删除同步到当前会话，关闭记忆只发送当前问题，加载失败不覆盖旧档。",
+  "rollback": "回退对话接入，保留原有归档存储和本机数据。"
+}
