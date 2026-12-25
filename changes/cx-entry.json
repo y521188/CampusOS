@@ -1,0 +1,15 @@
+{
+  "feature": "cx-entry",
+  "type": "SEC",
+  "goal": "从作业中心与模型提问进入学习通助手",
+  "files": [
+    "lib/presentation/cx_entry.dart",
+    "lib/presentation/model_chat.dart",
+    "lib/presentation/pages.dart",
+    "test/cx_entry_test.dart"
+  ],
+  "visible": true,
+  "sensitive": true,
+  "acceptance": "本地查询与普通发送由用户二选一，保持原草稿，读取和填写另行确认",
+  "rollback": "先撤下依赖此项的入口，再回退本次合并提交"
+}

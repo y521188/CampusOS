@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import 'cx_entry.dart';
 import 'design.dart';
 import 'voice_composer.dart';
 
@@ -329,6 +330,21 @@ class _ChatState extends State<_Chat> {
       return;
     }
     FocusScope.of(context).unfocus();
+    if (looksLikeCxQuery(question)) {
+      final local = await chooseCx(context);
+      if (!mounted ||
+          local == null ||
+          busy ||
+          input.text != question ||
+          ModelScope.of(context) != widget.session ||
+          widget.session.selected != choice ||
+          ModalRoute.isCurrentOf(context) != true)
+        return;
+      if (local) {
+        await openCx(context, query: question);
+        return;
+      }
+    }
     final thread = chats.current;
     thread.error = null;
     chats.busy.value = true;
@@ -373,6 +389,11 @@ class _ChatState extends State<_Chat> {
       appBar: AppBar(
         title: const Text('模型对话'),
         actions: [
+          IconButton(
+            tooltip: '学习通助手',
+            onPressed: busy ? null : () => openCx(c, query: input.text),
+            icon: const Icon(Icons.school_outlined),
+          ),
           IconButton(
             tooltip: '历史对话',
             onPressed: busy ? null : showHistory,
