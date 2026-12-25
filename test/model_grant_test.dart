@@ -37,6 +37,18 @@ fun main() {
    check(ok == (sent != null))
    return sent
  }
+ val key = "example-only"
+ fun text(provider:String,raw:String) = modelText(provider,raw,key)
+ val ok = """{"choices":[{"finish_reason":"stop","message":{"role":"assistant","content":"ok"}}]}"""
+ check(text("deepseek",ok)=="ok")
+ for (bad in listOf(ok.replace("stop","length"), ok.replace("assistant","user"),
+       ok.replace("ok",""),ok.replace("ok",key),ok.replace("ok","example\\u002donly"),
+       """{"error":{}}""")) check(runCatching { text("deepseek",bad) }.isFailure)
+ val split = """{"role":"assistant","stop_reason":"end_turn","content":[{"type":"thinking","text":"hidden"},{"type":"text","text":"example-"},{"type":"text","text":"only"}]}"""
+ check(runCatching { text("anthropic",split) }.isFailure)
+ check(text("anthropic",split.replace("only","ok"))=="example-ok")
+ check(text("gemini","""{"candidates":[{"finishReason":"STOP","content":{"role":"model","parts":[{"thought":true,"text":"hidden"},{"text":"ok"}]}}]}""")=="ok")
+ check(text("openai","""{"status":"completed","output":[{"type":"message","status":"completed","role":"assistant","content":[{"type":"output_text","text":"ok"}]}]}""")=="ok")
  val first = ticket()
  check(consume(first) == example)
  check(consume(first) == null)
@@ -71,6 +83,7 @@ fun main() {
         out,
         runner.path,
         'android/app/src/main/kotlin/org/campusos/campusos/ModelGrant.kt',
+        'android/app/src/main/kotlin/org/campusos/campusos/ModelText.kt',
       ]);
       expect(compile.exitCode, 0, reason: 'Native fixture compilation failed');
       final run = await Process.run('java', [
