@@ -44,19 +44,21 @@ def finish(number, head, base):
     require(result["merged"], "merge declined")
 
 
-def verify(sha):
+def verify(sha, started=False, dispatch=True):
     require(q.SHA.fullmatch(sha), "invalid squash")
     for tick in range(120):
         runs = q.api(f"actions/workflows/ci.yml/runs?branch=main&head_sha={sha}")["workflow_runs"]
         matches = [r for r in runs if r["head_sha"] == sha and r["head_branch"] == "main"
                    and r["event"] in ("push", "workflow_dispatch")]
         if matches:
+            if started:
+                return
             latest = max(matches, key=lambda r: r["id"])
             if latest["status"] == "completed":
                 require(latest["conclusion"] == "success", "main CI failed")
                 print("Verified main", sha, flush=True)
                 return
-        elif tick == 3:
+        elif tick == 1 and dispatch:
             # Merges made with the workflow token may produce no push build.
             require(q.tip() == sha, "cannot dispatch for a different main")
             subprocess.run(["gh", "workflow", "run", "ci.yml", "--ref", "main",
@@ -65,10 +67,10 @@ def verify(sha):
     raise TimeoutError("main CI pending")
 
 
-def guarded(number, head, accepted, following):
+def guarded(number, head, accepted, following, tools):
     base = q.tip()
     fetch(q.URL, "refs/heads/main", f"refs/pull/{number}/head")
-    require(git("rev-parse", "HEAD:tool").strip() == git("rev-parse", base + ":tool").strip(),
+    require(tools == git("rev-parse", base + ":tool").strip(),
             "restart from updated trusted main")
     q.pinned(number, head)
     protection()
@@ -81,10 +83,12 @@ def guarded(number, head, accepted, following):
         finish(n, h, b)
 
     sha, _ = q.process(number, head, base, following, None, checked)
+    # Reserve a build for this exact squash before allowing main to advance.
+    verify(sha, started=True)
     return sha
 
 
-def enqueue(number, head, accepted):
+def enqueue(number, head, accepted, tools):
     common = Path(git("rev-parse", "--git-common-dir").strip())
     folder = common / "campus-ready"
     folder.mkdir(exist_ok=True)
@@ -102,7 +106,7 @@ def enqueue(number, head, accepted):
                         continue
                     require(not (common / "campus-queue.json").exists(), "resume existing queue first")
                     following = q.plan([tickets[1].name.split("-", 1)[1]])[0] if len(tickets) > 1 else None
-                    return guarded(number, head, accepted, following)
+                    return guarded(number, head, accepted, following, tools)
             time.sleep(3)
         raise TimeoutError("waiting for delivery slot")
     finally:
@@ -120,13 +124,17 @@ def main():
     parser.add_argument("--body")
     parser.add_argument("--verify", action="store_true")
     args = parser.parse_args()
+    tools = git("rev-parse", "HEAD:tool").strip()
     require(q.SHA.fullmatch(args.head) and not git("status", "--porcelain")
             and git("rev-parse", "HEAD").strip() == q.tip(), "clean latest main required")
     number = args.pr
     if args.verify:
-        require(number and q.pull(number)["merge_commit_sha"] == args.head
-                and q.pull(number)["merged"], "expected merged PR and squash")
+        require(number and number > 0, "invalid PR")
+        pr = q.pull(number)
+        require(pr["merged"] and pr["merge_commit_sha"] == args.head, "expected merged PR and squash")
         return verify(args.head)
+    if args.accepted_base:
+        require(args.accepted_base == q.tip(), "outdated UI acceptance")
     if args.branch:
         require(re.fullmatch(r"[a-z]+/[a-z0-9-]+", args.branch) and args.title and args.body,
                 "supply branch, title and body")
@@ -143,10 +151,8 @@ def main():
         number = pr["number"]
         print(f"https://github.com/{REPO}/pull/{number}", flush=True)
     require(number > 0, "invalid PR")
-    if args.accepted_base:
-        require(args.accepted_base == q.tip(), "outdated UI acceptance")
     q.pinned(number, args.head)
-    verify(enqueue(number, args.head, args.accepted_base))
+    verify(enqueue(number, args.head, args.accepted_base, tools), dispatch=False)
 
 
 if __name__ == "__main__":

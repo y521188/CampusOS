@@ -434,7 +434,7 @@ class GateTests(unittest.TestCase):
                 patch.object(d.subprocess, "run") as dispatch:
             api.side_effect = [dict(workflow_runs=[dict(run, head_sha="b")]),
                                dict(workflow_runs=[run]), dict(workflow_runs=[run, dict(run,id=2,conclusion="failure")])]
-            d.verify(sha)
+            d.verify(sha, started=True)
             self.assertRaises(ValueError, d.verify, sha)
             dispatch.assert_not_called()
 
