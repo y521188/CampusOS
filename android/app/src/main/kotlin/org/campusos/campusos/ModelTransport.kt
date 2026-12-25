@@ -39,7 +39,7 @@ internal object ModelTransport : ModelConsent.Sender {
         val main = Handler(Looper.getMainLooper())
         val active = AtomicReference<HttpsURLConnection?>()
         val done = AtomicBoolean()
-        fun complete(text: String?) {
+        fun complete(text: Any?) {
             if (!done.compareAndSet(false, true)) return
             if (text == null) reply.error("unavailable", null, null) else reply.success(text)
         }
@@ -58,14 +58,15 @@ internal object ModelTransport : ModelConsent.Sender {
         }.start()
     }
 
-    private fun request(args: Map<*, *>, credential: String, active: AtomicReference<HttpsURLConnection?>, done: AtomicBoolean): String {
+    private fun request(args: Map<*, *>, credential: String, active: AtomicReference<HttpsURLConnection?>, done: AtomicBoolean): Any {
         val provider = args["provider"] as String
         require(credential.matches(Regex("[!-~]{8,1024}")))
         val body = (args["body"] as String).toByteArray()
         require(body.size in 1..65536)
+        val mode = args["mode"] as? String
         val endpoint = when (provider) {
             "anthropic" -> "api.anthropic.com/v1/messages"
-            "openai" -> "api.openai.com/v1/responses"
+            "openai" -> if (mode == null) "api.openai.com/v1/responses" else "api.openai.com/v1/chat/completions"
             "gemini" -> {
                 val model = args["model"] as String
                 require(model.matches(Regex("[A-Za-z0-9][A-Za-z0-9_.-]{0,127}")))
@@ -112,7 +113,9 @@ internal object ModelTransport : ModelConsent.Sender {
                     out.write(buffer, 0, n)
                 }
             }
-            return modelText(provider, out.toString("UTF-8"), credential)
+            val raw = out.toString("UTF-8")
+            return if (mode == null) modelText(provider, raw, credential)
+                else StudyTools.response(raw, credential, mode == "plan")
         } finally {
             conn.disconnect()
         }
