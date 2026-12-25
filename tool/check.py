@@ -93,8 +93,9 @@ def policy(spec, files, lines, count, sensitive_diff=False, owner_notes=False):
     scopes = {scope(p) for p in files}
     groups = scopes - {"TEST", "DOC"}
     ui = "UI" in groups or spec["visible"] or any(p.startswith("android/app/src/") for p in files)
+    require(not ui or spec["visible"], "visible changes must set visible=true")
     protected = any(scope(p) in {"UI", "TEST", "DOC"} and (
-        p in {"lib/main.dart", "lib/presentation/model_chat.dart", "lib/presentation/work_list.dart"} or
+        p == "lib/main.dart" or
         PROTECTED.search(p) or re.match(r"android/app/src/main/res/(xml|raw)[/-]", p) or
         p.startswith("assets/") and p.lower().endswith((".js", ".html", ".wasm"))) for p in files)
     if "SEC" in groups or protected or sensitive_diff:
@@ -110,7 +111,7 @@ def policy(spec, files, lines, count, sensitive_diff=False, owner_notes=False):
     if (owner_notes and scopes == {"DOC"} and "README.md" not in files
             and not spec["sensitive"] and not spec["visible"]):
         roles = []
-    if kind == "UI" and "TEST" in scopes:
+    if kind == "UI" and scopes & {"TEST", "DOC"}:
         roles = list(ROLES["BE"])
     if lines > 300 or count > 8:
         roles.append("scope")
@@ -175,12 +176,15 @@ def assess(base, head, internal=False):
         if scope(path) not in ("TEST", "DOC") and path != "pubspec.lock":
             production += 1
             lines += 0 if plus == "-" else int(plus) + int(minus)
-    paths = [p for p in rows if scope(p) == "DOC" or p.endswith(".dart")]
-    delta = git("diff", "--no-ext-diff", "--no-textconv", "--no-renames", "-U0",
-                base, head, "--", *paths) if paths else ""
-    dart = any(p.endswith(".dart") for p in paths)
-    risky = any(PROTECTED.search(s) or dart and "://" in s
-                for s in delta.splitlines() if s.startswith(("+", "-")))
+    def risky_lines(paths, dart=False):
+        if not paths:
+            return False
+        delta = git("diff", "--no-ext-diff", "--no-textconv", "--no-renames", "-U0",
+                    base, head, "--", *paths)
+        return any(PROTECTED.search(s) or dart and "://" in s
+                   for s in delta.splitlines() if s.startswith(("+", "-")))
+    risky = (risky_lines([p for p in rows if scope(p) == "DOC"]) or
+             risky_lines([p for p in rows if p.endswith(".dart")], True))
     roles, ui = policy(spec, rows, lines, production, risky, notes)
     return spec, roles, ui
 

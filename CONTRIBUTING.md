@@ -26,7 +26,7 @@ git config core.hooksPath .githooks
 
 | 类型 | 审核 |
 | --- | --- |
-| UI | 所有者验收前端。附带测试时加独立评审，资源变更保留 APK 构建 |
+| UI | 所有者验收前端。附带测试或文档时加独立评审，资源变更保留 APK 构建 |
 | BE | 独立后端评审，常规 Dart 改动无需 APK |
 | SEC | 安全与后端一致通过。含外部适配器和 Android 原生逻辑。原生 src 按可见变更处理 |
 | CONTRACT | 架构、安全、兼容三票到齐，安全同意且至少两票同意 |
@@ -34,15 +34,15 @@ git config core.hooksPath .githooks
 
 用户可见变更必须标记 visible=true。涉及登录、凭据或授权等敏感改动须使用 SEC 或适用的契约、工程类型，并设 sensitive=true。普通服务和敏感适配器只有同一目标才可合为 SEC。界面、契约和后端分别提 PR。生产代码增删超过 300 行或 8 文件加派范围评审，超过 600 行或 15 文件拆分。测试、文档与 pubspec.lock 单列。含 AI 评审的完整补丁超过 24000 字节须拆分，避免截断。路径检查不能确定业务语义，评审也要判断是否夹带其他功能。
 
-暂存后执行 `python -B tool/check.py --plan origin/main`。服务层、入口、装配、外部适配器和原生逻辑走 SEC。敏感界面保留验收。路径或 Dart、文档增删行命中敏感规则须标记 sensitive=true。
+暂存后运行 `python -B tool/check.py --plan origin/main`。服务层、入口和装配也走 SEC。路径、Dart 或文档命中敏感规则须标记 sensitive=true。
 
 | 输出 | 提交前的验证 |
 | --- | --- |
-| docs | 检查清单、分层与格式，核对文档链接，无需 Flutter。免评资格由受信主线核对 PR 身份和补丁决定 |
+| docs | 检查清单、分层和格式，核对链接。主线核验身份和补丁 |
 | test | 运行 `python -B tool/test_check.py`、`flutter pub get --enforce-lockfile`、`dart analyze` 和 `flutter test --no-pub`。保留界面本地验收 |
 | full | test 后运行 `flutter build apk --debug --no-pub`。入口、敏感、工程、契约、大改动和非文档主线推送走此档。免评不自动合并 |
 
-提交后运行 `python -B tool/check.py origin/main HEAD`。CI 验证合并结果。免评时本地评审不调用模型。文档仍检查敏感信息及 24000 字节补丁上限。同一版本完成评审后直接查询远程结果，避免重复启动评审。拒绝后须修订并提交。主线更新后重跑。可在独立工作区并行开发。
+提交后运行 `python -B tool/check.py origin/main HEAD`。免评文档仍查敏感信息及 24000 字节上限。同版只评一次，随后查询远程结果。拒绝后修订，主线更新后重跑。
 
 当仓库变量 OWNER_LOCAL_REVIEW 为 true 时，GitHub 返回的 PR 作者和仓库所有者必须是同一个个人账号，且来源、目标仓库的名称和 ID 都与本仓库一致，才免去线上确认。此规则信任所有者的本仓库分支，无法区分同一账号的操作者或分支后续推送者。不要共享账号或允许外部人员向此类分支推送。关闭或删除开关后，所有者的界面、原生 src 和其他可见变更恢复线上确认。开关变动后需更新待审 PR 触发新检查，已发布的状态不会自动撤销。
 

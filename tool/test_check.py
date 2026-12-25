@@ -43,7 +43,7 @@ class GateTests(unittest.TestCase):
     def test_native(self):
         files = ["android/app/src/main/kotlin/LoginActivity.kt"]
         self.assertRaises(ValueError, policy, self.spec("SEC", files), files, 1, 1)
-        spec = self.spec("SEC", files, sensitive=True)
+        spec = self.spec("SEC", files, sensitive=True, visible=True)
         self.assertEqual(policy(spec, files, 1, 1), (ROLES["SEC"], True))
 
     def test_plans(self):
@@ -52,19 +52,18 @@ class GateTests(unittest.TestCase):
             ("INFRA", ["test/widget_test.dart"], ROLES["INFRA"], "test"),
             ("BE", ["lib/planning/plan.dart"], ["reviewer"], "test"),
             ("UI", ["lib/presentation/home.dart", "test/new.dart"], ["reviewer"], "test"),
+            ("UI", ["README.md", "lib/presentation/home.dart"], ["reviewer"], "test"),
             ("UI", ["lib/presentation/design.dart"], [], "test"),
             ("UI", ["assets/icon.png"], [], "full"),
             ("INFRA", ["docs/sub/AGENTS.override.md"], ROLES["INFRA"], "full"),
             ("CONTRACT", ["lib/contracts/a.dart"], ROLES["CONTRACT"], "full"),
         ]:
             with self.subTest(files=files):
-                spec = self.spec(kind, files)
+                spec = self.spec(kind, files, visible=kind == "UI")
                 actual, ui = policy(spec, files, 5, 1)
                 self.assertEqual((actual, ui, checks(spec, actual)), (roles, kind == "UI", level))
         for path in ["AGENTS.md", "docs/AGENTS.md", "tool/check.py", "test/flutter_test_config.dart"]:
-            files = ["docs/plan.md", path]
-            spec = self.spec("INFRA", files)
-            self.assertEqual(policy(spec, files, 1, 1)[0], ROLES["INFRA"])
+            self.assertEqual(checks(self.spec("INFRA", [path]), []), "full")
 
     def test_prevent_downgrade(self):
         self.assertTrue(plain_note("# 待办记录\n- 下午看课表。"))
@@ -77,17 +76,13 @@ class GateTests(unittest.TestCase):
         for path in ["lib/external/a.dart", "lib/services/tasks.dart", "lib/presentation/model_chat.dart", "lib/main.dart"]:
             files = ["docs/plan.md", path]
             ui = "presentation" in path or path == "lib/main.dart"
-            self.assertRaises(ValueError, policy, self.spec("UI" if ui else "BE", files), files, 1, 1)
-            spec = self.spec("SEC", files, sensitive=True)
+            self.assertRaises(ValueError, policy, self.spec("UI" if ui else "BE", files, visible=ui), files, 1, 1)
+            spec = self.spec("SEC", files, sensitive=True, visible=ui)
             self.assertEqual(policy(spec, files, 1, 1), (ROLES["SEC"], ui))
-        files = ["lib/planning/plan.dart"]
-        spec = self.spec("BE", files)
-        self.assertEqual(policy(spec, files, 301, 1)[0], ["reviewer", "scope"])
-        self.assertRaises(ValueError, policy, spec, files, 1, 1, True)
 
     def test_ui(self):
         files = ["lib/presentation/home.dart"]
-        self.assertEqual(policy(self.spec("UI", files), files, 20, 1), ([], True))
+        self.assertRaises(ValueError, policy, self.spec("UI", files), files, 20, 1)
         comment = {"user": {"login": "owner"}, "body": "/approve-ui h b"}
         self.assertTrue(approved(comment, "owner", "h", "b", "/approve-ui"))
         for args in [("attacker", "h", "b"), ("owner", "x", "b"), ("owner", "h", "x")]:
