@@ -70,7 +70,14 @@ class MainActivity : FlutterActivity() {
             pending = null
             if (reading) {
                 reply?.success(if (resultCode == RESULT_OK) data?.getStringExtra("page") else null)
-            } else reply?.success(if (resultCode == RESULT_OK) "closed" else "unavailable")
+            } else {
+                val hint = data?.getStringExtra("hint")
+                reply?.success(when {
+                    resultCode != RESULT_OK -> "unavailable"
+                    hint == "signIn" || hint == "observed" -> hint
+                    else -> "closed"
+                })
+            }
         }
     }
 }

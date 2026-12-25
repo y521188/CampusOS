@@ -49,7 +49,12 @@ final class AndroidHost implements SessionHost {
       'domains': PlatformPortal.domains(platform),
     });
     // A page loading or closing is never proof of authentication.
-    return result == 'closed' ? SessionHint.unknown : SessionHint.unavailable;
+    return switch (result) {
+      'observed' => SessionHint.observed,
+      'signIn' => SessionHint.signIn,
+      'closed' => SessionHint.unknown,
+      _ => SessionHint.unavailable,
+    };
   }
 
   static Future<String?> readPage(

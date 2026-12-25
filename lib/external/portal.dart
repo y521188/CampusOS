@@ -15,7 +15,7 @@ final class PlatformPortal implements Portal {
   const PlatformPortal(this.host);
   final SessionHost host;
   static const _entry = {
-    Campus.chaoxing: 'https://passport2.chaoxing.com/login',
+    Campus.chaoxing: 'https://passport2.chaoxing.com/login?refer=https%3A%2F%2Fi.chaoxing.com%2F',
     Campus.unipus: 'https://u.unipus.cn/index',
     Campus.mooc: 'https://www.icourse163.org/',
   };
@@ -23,7 +23,10 @@ final class PlatformPortal implements Portal {
   static const _hosts = {
     Campus.chaoxing: {
       'passport2.chaoxing.com',
+      'i.chaoxing.com',
       'i.mooc.chaoxing.com',
+      'mooc1-1.chaoxing.com',
+      'mooc2-ans.chaoxing.com',
       'mooc1.chaoxing.com',
     },
     Campus.unipus: {'u.unipus.cn', 'uai.unipus.cn', 'sso.unipus.cn'},

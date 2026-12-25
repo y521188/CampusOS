@@ -1,0 +1,17 @@
+{
+  "feature": "session-hints",
+  "type": "SEC",
+  "goal": "隔离三个官方平台的登录会话并在返回时识别有限状态",
+  "files": [
+    "android/app/src/main/assets/session-hint.js",
+    "android/app/src/main/kotlin/org/campusos/campusos/LoginActivity.kt",
+    "android/app/src/main/kotlin/org/campusos/campusos/MainActivity.kt",
+    "lib/external/android_host.dart",
+    "lib/external/portal.dart",
+    "test/session_hint_test.dart"
+  ],
+  "visible": true,
+  "sensitive": true,
+  "acceptance": "只传递固定枚举，未确定身份不授权操作，登录表单优先，跨平台导航被拒绝",
+  "rollback": "回退本次合并提交并恢复原有行为"
+}
