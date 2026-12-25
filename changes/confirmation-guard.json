@@ -1,0 +1,13 @@
+{
+  "feature": "confirmation-guard",
+  "type": "SEC",
+  "goal": "按浏览器内的账号课程作业分别消费单次确认和防重",
+  "files": [
+    "android/app/src/main/kotlin/org/campusos/campusos/WorkSubmission.kt",
+    "test/work_submit_test.dart"
+  ],
+  "visible": true,
+  "sensitive": true,
+  "acceptance": "重复确认和结果未知不再发起第二次请求，其他作业独立确认，取消或过期不写入",
+  "rollback": "回退本次合并提交并恢复原有行为"
+}

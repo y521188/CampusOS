@@ -44,6 +44,19 @@ abstract class LoginActivity(private val profile: String) : Activity() {
             uri.scheme == "https" && uri.rawUserInfo == null && uri.port in listOf(-1, 443) }
     } catch (_: Exception) { null }
 
+    // Some legacy Chaoxing redirects still name a public HTTP landing page.
+    // Never issue an HTTP request or rewrite arbitrary links or credentials.
+    private fun landing(request: WebResourceRequest): String? {
+        if (reading || profile != "chaoxing" || request.method != "GET") return null
+        val url = request.url
+        if (url.scheme != "http" || url.encodedQuery != null || url.encodedFragment != null ||
+            url.encodedAuthority !in setOf("i.chaoxing.com", "i.mooc.chaoxing.com") ||
+            url.encodedPath !in setOf("", "/", "/space", "/space/", "/space/index", "/space/index.shtml")) return null
+        return url.buildUpon().scheme("https").build().toString().takeIf { allowed(it) != null }
+    }
+
+    private val reading by lazy { intent.getBooleanExtra("readPage", false) }
+
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
         if (!hasFocus) panel.cancel()
@@ -75,6 +88,7 @@ abstract class LoginActivity(private val profile: String) : Activity() {
         header.addView(domain, LinearLayout.LayoutParams(0, -2, 1f))
         header.addView(panel.button)
         column.addView(header)
+        WebView.setWebContentsDebuggingEnabled(false)
         val web = WebView(this)
         browser = web
         column.addView(web, LinearLayout.LayoutParams(-1, 0, 1f))
@@ -83,6 +97,13 @@ abstract class LoginActivity(private val profile: String) : Activity() {
         fun showHost(host: String) { domain.text = "$title\n$host" }
         showHost(allowed(entry)!!)
         web.settings.apply {
+            // Use the desktop MOOC login with the installed WebView major version.
+            if (!reading && profile == "mooc") {
+                Regex("""Chrome/\d+""").find(userAgentString)?.value?.let { chrome ->
+                    userAgentString = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 " +
+                        "(KHTML, like Gecko) $chrome.0.0.0 Safari/537.36"
+                }
+            }
             useWideViewPort = true
             loadWithOverviewMode = true
             builtInZoomControls = true
@@ -95,6 +116,10 @@ abstract class LoginActivity(private val profile: String) : Activity() {
             javaScriptCanOpenWindowsAutomatically = false
         }
         CookieManager.getInstance().setAcceptThirdPartyCookies(web, false)
+        web.webChromeClient = object : WebChromeClient() {
+            override fun onConsoleMessage(message: ConsoleMessage) = true
+        }
+        var upgrades = 0
         web.webViewClient = object : WebViewClient() {
             fun blocked() {
                 loaded = null
@@ -105,6 +130,12 @@ abstract class LoginActivity(private val profile: String) : Activity() {
             override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
                 if (!request.isForMainFrame) return request.url.scheme != "https"
                 if (allowed(request.url.toString()) != null) return false
+                val secure = landing(request)
+                if (secure != null && upgrades++ < 3) {
+                    loaded = null
+                    view.loadUrl(secure)
+                    return true
+                }
                 blocked()
                 return true
             }
@@ -116,10 +147,21 @@ abstract class LoginActivity(private val profile: String) : Activity() {
                 showHost(host)
                 setResult(RESULT_CANCELED)
             }
+            // The MOOC home can keep loading secondary resources long after login
+            // controls are visible. This early signal is for fixed hints only.
+            override fun onPageCommitVisible(view: WebView, url: String) {
+                if (!reading && !isFinishing && !collecting && view.url == url) loaded = allowed(url)
+            }
             override fun onPageFinished(view: WebView, url: String) {
-                if (!isFinishing && allowed(url) != null && view.url == url) {
+                if (!isFinishing && !collecting && allowed(url) != null && view.url == url) {
                     loaded = allowed(url)
                     setResult(RESULT_OK)
+                }
+            }
+            override fun onReceivedHttpError(view: WebView, request: WebResourceRequest, response: WebResourceResponse) {
+                if (request.isForMainFrame) {
+                    setResult(RESULT_CANCELED)
+                    finish()
                 }
             }
             override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
@@ -133,30 +175,46 @@ abstract class LoginActivity(private val profile: String) : Activity() {
         web.loadUrl(entry)
     }
 
-    // Only explicit readPage calls inspect the page, on return from the
-    // existing browser. No cookie extraction, native JS bridge or background scan.
+    @Deprecated("System back returns a hint only, never work data")
+    override fun onBackPressed() {
+        if (reading) finish() else returnPage()
+    }
+
+    // Login returns only a fixed state. No cookie extraction, script bridge or background scan.
     private fun returnPage() {
         val web = browser
         val origin = web?.url
         if (collecting) return
-        if (!intent.getBooleanExtra("readPage", false) || web == null ||
-            origin == null || loaded == null || allowed(origin) != loaded || !web.isShown || !hasWindowFocus()) {
+        if (web == null || origin == null || !web.isShown || !hasWindowFocus() || allowed(origin) == null) {
             finish()
             return
         }
+        // Leaving during a slow load or a hint timeout provides no evidence.
+        if (reading) setResult(RESULT_CANCELED) else setResult(RESULT_OK, Intent().putExtra("hint", "closed"))
+        if (loaded == null || allowed(origin) != loaded) return finish()
         collecting = true
         val generation = epoch
-        setResult(RESULT_CANCELED)
         val timeout = Runnable { if (!isDestroyed) finish() }
         web.postDelayed(timeout, 1500)
         try {
-            val script = assets.open("work-page.js").bufferedReader().use { it.readText() }
+            val asset = if (reading) "work-page.js" else "session-hint.js"
+            val script = assets.open(asset).bufferedReader().use { it.readText() }
             web.evaluateJavascript(script) { raw ->
                 web.removeCallbacks(timeout)
                 if (isDestroyed || isFinishing) return@evaluateJavascript
-                if (generation == epoch && loaded != null && web.url == origin && web.isShown && hasWindowFocus() &&
-                    raw != null && raw.length <= 49152 && raw.startsWith("{")) {
-                    setResult(RESULT_OK, Intent().putExtra("page", raw))
+                if (generation == epoch && loaded != null && allowed(origin) == loaded &&
+                    web.url == origin && web.isShown && hasWindowFocus() &&
+                    raw != null) {
+                    if (reading && raw.length <= 49152 && raw.startsWith("{")) {
+                        setResult(RESULT_OK, Intent().putExtra("page", raw))
+                    } else if (!reading) {
+                        val hint = when (raw) {
+                            "\"observed\"" -> "observed"
+                            "\"signIn\"" -> "signIn"
+                            else -> "closed"
+                        }
+                        setResult(RESULT_OK, Intent().putExtra("hint", hint))
+                    }
                 }
                 finish()
             }

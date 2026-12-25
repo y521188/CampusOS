@@ -1,0 +1,10 @@
+{
+  "feature": "voice-composer",
+  "type": "SEC",
+  "goal": "在模型对话的输入框按住说话，显示音量和临时识别结果，松开只填入可编辑草稿",
+  "files": ["lib/presentation/model_chat.dart", "lib/presentation/voice_composer.dart", "test/voice_composer_test.dart"],
+  "visible": true,
+  "sensitive": true,
+  "acceptance": "上滑、退后台或离开对话会取消，旧结果不污染当前输入，缺少识别服务时保留键盘。录音权限和联网确认仅由独立原生适配器控制",
+  "rollback": "回退本次合并提交，恢复纯文字输入栏"
+}

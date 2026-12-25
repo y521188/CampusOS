@@ -1,0 +1,10 @@
+{
+  "feature": "speech-recognizer",
+  "type": "SEC",
+  "goal": "为按住说话提供前台 Android 中文识别，优先端侧，系统识别逐次明示确认",
+  "files": ["android/app/src/main/AndroidManifest.xml", "android/app/src/main/kotlin/org/campusos/campusos/Dictation.kt", "android/app/src/main/kotlin/org/campusos/campusos/MainActivity.kt", "test/dictation_test.dart"],
+  "visible": true,
+  "sensitive": true,
+  "acceptance": "首次请求权限后需再按住。端侧不可用时系统识别需单次确认，取消或退后台销毁识别器，不保存音频，不自动发送，缺少服务时返回不可用",
+  "rollback": "回退本次合并提交，输入框缺少通道时仍支持键盘"
+}
