@@ -1,5 +1,6 @@
 """Run from the trusted main worktree. Never check out the pull request."""
 import base64
+from concurrent.futures import ThreadPoolExecutor
 import json
 import os
 from pathlib import Path
@@ -59,6 +60,15 @@ def vote(role, diff, ui):
         return decision(role, reply)
 
 
+def collect_votes(roles, diff, ui):
+    # Each role keeps its own CLI process, working directory and output.
+    # No signing until every worker has completed successfully.
+    require(roles and len(set(roles)) == len(roles) <= 4, "invalid review panel")
+    with ThreadPoolExecutor(max_workers=len(roles)) as pool:
+        pending = {r: pool.submit(vote, r, diff, ui) for r in roles}
+        return {r: job.result() for r, job in pending.items()}
+
+
 def check_queue(number, head, base):
     if "CAMPUS_QUEUE_HEAD" not in os.environ:
         return
@@ -87,7 +97,7 @@ def review(number):
         print("No local votes required. See GitHub for owner approval policy.")
         return
     diff = git("diff","--no-ext-diff","--no-textconv","--no-renames",base,head,"--")
-    votes = {role:vote(role, diff, ui) for role in roles}
+    votes = collect_votes(roles, diff, ui)
     check_queue(number, head, base)
     payload = signed_text(REPO, number, head, base, votes)
     signature = subprocess.check_output(["ssh-keygen","-Y","sign","-f",str(KEY),"-n","campusos"],

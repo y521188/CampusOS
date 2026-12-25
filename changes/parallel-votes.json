@@ -1,0 +1,14 @@
+{
+  "feature": "parallel-votes",
+  "type": "INFRA",
+  "goal": "同一补丁的独立评审并行执行并保留完整签名流程",
+  "files": [
+    "CONTRIBUTING.md",
+    "tool/local_review.py",
+    "tool/test_check.py"
+  ],
+  "visible": false,
+  "sensitive": true,
+  "acceptance": "四个角色同时启动，安全否决仍有效，异常时不签发部分结果",
+  "rollback": "回退并行调度和测试，保留清单"
+}
