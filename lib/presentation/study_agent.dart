@@ -93,37 +93,44 @@ Future<String?> runStudyRequest(
     'question': question,
   };
   if (!toolProviders.contains(provider) || !current()) return null;
-  Future<Map<String, String>?> request(Map<String, String> args) async {
-    if (!current()) return null;
-    final before = revision();
-    var left = false;
-    // Native dialogs can briefly take focus. Hiding or pausing the app
-    // revokes this receipt permanently, even after the user returns.
+  final selection = revision().$2;
+  var stale = false;
+  bool active() => !stale && current() && revision().$2 == selection;
+
+  Future<T> watch<T>(Future<T> Function() action) async {
+    void revoke() => stale = true;
     final guard = AppLifecycleListener(
-      onHide: () => left = true,
-      onPause: () => left = true,
-      onDetach: () => left = true,
+      onHide: revoke,
+      onPause: revoke,
+      onDetach: revoke,
     );
-    bool valid() => !left && current() && revision() == before;
     try {
-      final receipt = await channel.invokeMethod<String>('confirmStudy', args);
-      if (receipt == null || receipt.isEmpty || !valid()) return null;
-      final data = await const MethodChannel('org.campusos/approved_model')
-          .invokeMapMethod<String, String>('ask', {...args, 'key': receipt})
-          .timeout(const Duration(seconds: 65));
-      // A late response must not start a tool or replace a retained draft.
-      if (!valid()) return null;
-      if (data == null || data.values.any((s) => s.contains(receipt))) {
-        throw const FormatException();
-      }
-      return data;
+      return await action();
     } finally {
       guard.dispose();
     }
   }
 
+  Future<Map<String, String>?> request(Map<String, String> args) => watch(
+    () async {
+      if (!active()) return null;
+      final before = revision();
+      bool valid() => active() && revision() == before;
+      final receipt = await channel.invokeMethod<String>('confirmStudy', args);
+      if (receipt == null || receipt.isEmpty || !valid()) return null;
+      final data = await const MethodChannel('org.campusos/approved_model')
+          .invokeMapMethod<String, String>('ask', {...args, 'key': receipt})
+          .timeout(const Duration(seconds: 65));
+      if (!valid()) return null;
+      if (data == null || data.values.any((s) => s.contains(receipt))) {
+        throw const FormatException();
+      }
+      return data;
+    },
+  );
+
   final initial = await request({...destination, 'mode': 'plan'});
-  if (initial == null || !context.mounted || !current()) return null;
+  if (initial == null || !context.mounted || !active()) return null;
   if (initial['answer'] case final String answer) return answer;
   final name = initial['name'], value = initial['value'], id = initial['id'];
   if (name == null ||
@@ -135,42 +142,48 @@ Future<String?> runStudyRequest(
       !RegExp(r'^[a-zA-Z0-9_-]{1,128}$').hasMatch(id)) {
     throw const FormatException();
   }
-  final confirmed = await showDialog<bool>(
-    context: context,
-    builder: (c) => AlertDialog(
-      title: Text(proposalLabels[name]!),
-      scrollable: true,
-      content: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          const Text('模型建议使用以下参数'),
-          const SizedBox(height: 12),
-          SelectableText(value),
-          const SizedBox(height: 16),
-          const Text('工具结果会先交给你核对。回传给模型将单独发起请求，可能计费。'),
-        ],
-      ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.pop(c, false),
-          child: const Text('取消'),
-        ),
-        FilledButton(
-          onPressed: () => Navigator.pop(c, true),
-          child: Text(name == 'calculate' ? '计算' : '继续'),
-        ),
-      ],
+  final confirmed = await watch(
+    () => showDialog<bool>(
+      context: context,
+      builder: (c) {
+        if (ModalRoute.isCurrentOf(c) != true) stale = true;
+        return AlertDialog(
+          title: Text(proposalLabels[name]!),
+          scrollable: true,
+          content: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text('模型建议使用以下参数'),
+              const SizedBox(height: 12),
+              SelectableText(value),
+              const SizedBox(height: 16),
+              const Text('工具结果会先交给你核对。回传给模型将单独发起请求，可能计费。'),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(c, false),
+              child: const Text('取消'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(c, true),
+              child: Text(name == 'calculate' ? '计算' : '继续'),
+            ),
+          ],
+        );
+      },
     ),
   );
-  if (confirmed != true || !context.mounted || !current()) return null;
+  if (confirmed != true || !context.mounted || !active()) return null;
+  // The external picker grants no permission to send the excerpt.
   final result = await (switch (name) {
     'calculate' => Future.value('$value = ${calculateStudyExpression(value)}'),
-    'search' => webResearch(context, query: value),
-    'read_page' => webResearch(context, url: value),
+    'search' => watch(() => webResearch(context, query: value)),
+    'read_page' => watch(() => webResearch(context, url: value)),
     'document' => pickStudyDocument(context),
     _ => Future<String?>.value(),
   });
-  if (result == null || result.isEmpty || !context.mounted || !current()) {
+  if (result == null || result.isEmpty || !context.mounted || !active()) {
     return null;
   }
   if (result.length > 8000) throw const FormatException();
@@ -182,7 +195,7 @@ Future<String?> runStudyRequest(
     'value': value,
     'result': result,
   });
-  if (finalReply == null || !current()) return null;
+  if (finalReply == null || !active()) return null;
   final answer = finalReply['answer'];
   if (answer == null || answer.trim().isEmpty) throw const FormatException();
   return answer;

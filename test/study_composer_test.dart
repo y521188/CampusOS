@@ -58,6 +58,9 @@ void main() {
     await tap(t, '取消');
     expect(find.text('计算一下'), findsOneWidget);
     expect(steps, hasLength(2));
+    expect(find.textContaining('本轮工具'), findsNothing);
+    await button(t, '添加资料或工具');
+    await tap(t, '让 AI 选工具');
     steps.clear();
     await t.tap(find.byTooltip('核对发送'));
     await t.pump();
@@ -66,6 +69,17 @@ void main() {
     expect(steps, ['核对plan', '发送plan', '核对result', '发送result']);
     expect(find.text('等于六十四'), findsOneWidget);
     expect(find.textContaining('本轮工具'), findsNothing);
+  });
+  testWidgets('failed request resets tools', (t) async {
+    bus.setMockMethodCallHandler(
+      approval,
+      (_) async => throw PlatformException(code: 'failed'),
+    );
+    await start(t);
+    await tap(t, '让 AI 选工具');
+    await button(t, '核对发送');
+    expect(find.textContaining('本轮工具'), findsNothing);
+    expect(find.text('计算一下'), findsOneWidget);
   });
   testWidgets('leaving consent discards the receipt without sending', (
     t,
@@ -89,7 +103,7 @@ void main() {
     expect(calls, 0);
   });
   for (final background in [false, true]) {
-    for (final phase in ['consent', 'plan', 'result']) {
+    for (final phase in ['consent', 'plan', 'confirm', 'result']) {
       testWidgets(
         'leaving during $phase cancels tools, background=$background',
         (t) async {
@@ -112,8 +126,10 @@ void main() {
           await tap(t, '让 AI 选工具');
           await t.tap(find.byTooltip('核对发送'));
           await t.pump();
-          if (phase == 'result') {
+          if (phase == 'confirm' || phase == 'result') {
             await t.pump(const Duration(milliseconds: 450));
+          }
+          if (phase == 'result') {
             await t.tap(find.text('计算'));
             await t.pump();
             await t.pump(const Duration(milliseconds: 450));
@@ -136,7 +152,7 @@ void main() {
               await t.pump();
             }
           } else {
-            final nav = Navigator.of(t.element(find.byType(TextField)));
+            final nav = t.state<NavigatorState>(find.byType(Navigator).first);
             nav.push(MaterialPageRoute<void>(builder: (_) => const Scaffold()));
             await t.pump();
             await t.pump(const Duration(seconds: 1));
@@ -145,11 +161,13 @@ void main() {
             await t.pump(const Duration(seconds: 1));
           }
           await t.pump();
+          if (phase == 'confirm') await t.tap(find.text('计算'));
           pending.complete();
           await t.pumpAndSettle();
           expect(calls, expected);
           expect(find.text('计算表达式'), findsNothing);
           expect(find.text('过期回复'), findsNothing);
+          expect(find.textContaining('本轮工具'), findsNothing);
           expect(find.textContaining('工具流程已停止'), findsOneWidget);
           expect(find.text('计算一下'), findsOneWidget);
         },

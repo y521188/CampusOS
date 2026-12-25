@@ -503,9 +503,8 @@ class _ChatState extends State<_Chat> {
     thread.error = null;
     chats.busy.value = true;
     if (thread.tools) {
-      final reply = await useTool(thread, question);
-      if (reply.answer != null) thread.tools = false;
-      return finish(thread, question, reply);
+      thread.tools = false;
+      return finish(thread, question, await useTool(thread, question));
     }
     ModelReply reply;
     try {
