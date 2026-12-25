@@ -101,8 +101,11 @@ class GateTests(unittest.TestCase):
             self.assertEqual(policy(spec, files, 1, 1), (ROLES["SEC"], ui))
 
     def test_tiers(self):
-        from check import tier, pure_service, spacing_only
-        for body in ["import 'dart:io';", "Account x;", "external int f();", "login();",
+        from check import tier, pure_service, spacing_only, ordinary_test
+        test = "import 'package:flutter_test/flutter_test.dart';\nvoid main() {}"
+        self.assertTrue(ordinary_test(test))
+        self.assertFalse(ordinary_test(test + "import 'dart:ffi';"))
+        for body in ["void mutate(List<int> x) => x.clear();", "import 'dart:io';", "Account x;", "external int f();", "login();",
                      "import '../service.dart';", "String url='https://example.org';"]:
             self.assertFalse(pure_service(body))
         self.assertTrue(pure_service("int sum(int x, int y) => x + y;"))
@@ -125,11 +128,11 @@ class GateTests(unittest.TestCase):
     def test_finding(self):
         from local_review import record
         from pathlib import Path
-        data = dict(decision="APPROVE", severity="MINOR", code="TEST", reason="add test")
+        data = dict(decision="APPROVE", severity="MINOR", code="TEST", reason="add test", line=2)
         with tempfile.TemporaryDirectory() as d, patch("local_review.git", return_value=d):
             record(2, "h", "b", {"reviewer": decision("reviewer", data)})
             entry = json.loads(next(Path(d).rglob("*.json")).read_text())
-            self.assertEqual(entry["reviewer"], ["MINOR", "TEST", "add test"])
+            self.assertEqual(entry["reviewer"], ["MINOR", "TEST", 2])
         for extra in [dict(decision="REJECT"), dict(severity="MAJOR"), dict(code="OK")]:
             self.assertRaises(ValueError, decision, "reviewer", dict(data, **extra))
 
@@ -214,7 +217,7 @@ class GateTests(unittest.TestCase):
     def test_local_log(self):
         from io import StringIO
         with patch("sys.stdout", new_callable=StringIO) as output:
-            decision("security", {"decision":"REJECT","reason":"private","code":"CI","severity":"MAJOR"})
+            decision("security", {"decision":"REJECT","reason":"private","code":"CI","severity":"MAJOR","line":0})
             with patch("sys.argv", ["test","1"]), patch("local_review.review", side_effect=ValueError("private")):
                 self.assertRaises(SystemExit, main)
             self.assertEqual(output.getvalue(), "security REJECT CI\nReview blocked: ValueError\n")
@@ -415,6 +418,14 @@ class GateTests(unittest.TestCase):
                 run("revert","--no-commit","HEAD")
                 run("restore","--source=HEAD","--staged","--worktree","--","changes/first.json")
                 manifest("revert-first")
+                Path("test").mkdir()
+                file = "test/add_test.dart"
+                Path(file).write_text("import 'package:flutter_test/flutter_test.dart';\nvoid main() {}")
+                Path("changes/tests.json").write_text(json.dumps(self.spec("INFRA", [file], feature="tests")))
+                run("add",".")
+                run("commit","-m","tests")
+                self.assertEqual(assess("HEAD^","HEAD",True)[1], ["reviewer"])
+                self.assertEqual(assess("HEAD^","HEAD",False)[1], ROLES["INFRA"])
                 Path("docs").mkdir()
                 note = Path("docs/day.md")
                 for name, body, roles in [

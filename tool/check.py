@@ -91,10 +91,24 @@ def scope(path):
 
 
 def pure_service(body):
-    # Only isolated calculations. No access to application imports or I/O.
-    return (not PROTECTED.search(body) and "://" not in body and
-            not re.search(r"\b(import|part|export|external|native|dynamic|Function|print|Zone)\b",
-                          body.replace("import 'dart:math';", "")))
+    # Numeric expression functions only. Even identifiers must be parameters.
+    num = r"(?:int|double|num)"
+    arg = num + r" [a-z][a-zA-Z]*"
+    for line in body.strip().split("\n"):
+        m = re.fullmatch(num + r" [a-z][a-zA-Z]*\(("+arg+r"(?:, "+arg+r")*)\) => ([a-zA-Z0-9 +*/%().-]+);", line)
+        if not m or ".." in line or "//" in line or "/*" in line:
+            return False
+        names = [x.split()[1] for x in m[1].split(", ")]
+        if not set(re.findall("[a-zA-Z]+", m[2])) <= set(names):
+            return False
+    return True
+
+
+def ordinary_test(body):
+    imports = r"import 'package:(?:flutter_test/flutter_test|campusos/(?:planning|services/pure)/[a-z_]+)\.dart';"
+    rest = re.sub(imports, "", body)
+    return (body.isascii() and "package:flutter_test/flutter_test.dart" in body
+            and not re.search(r"import|export|part|external|native|binding|channel|platform|network|asset|file|socket|http|process|isolate|zone|override|ignore|skip|@|\\", rest, re.I))
 
 
 def spacing_only(before, after):
@@ -204,20 +218,21 @@ def assess(base, head, internal=False):
     require(0 < len(rows) <= 50, "empty or oversized PR")
     production = lines = 0
     notes = internal and all(scope(p) == "DOC" for p in rows)
-    tests = internal and all(scope(p) == "TEST" and p.endswith("_test.dart") for p in rows)
+    tests = internal and all(scope(p) == "TEST" and re.fullmatch(r"test/[a-z_]+_test\.dart", p) for p in rows)
     pure = set()
     spacing = False
     for path, (plus, minus) in rows.items():
         mode = git("ls-tree", head, "--", path)
         old = git("ls-tree", base, "--", path)
         if tests:
-            tests = not old and mode.startswith("100644 ") and minus == "0"
+            tests = (not old and mode.startswith("100644 ") and minus == "0"
+                     and ordinary_test(git("show", head + ":" + path)))
         if mode.startswith("100644 ") and (not old or old.startswith("100644 ")):
             if (re.fullmatch(r"lib/services/pure/[a-z_]+\.dart", path)
                     and not PROTECTED.search(path) and pure_service(git("show", head + ":" + path))
                     and (not old or pure_service(git("show", base + ":" + path)))):
                 pure.add(path)
-            if path == "lib/presentation/model_chat.dart" and old:
+            if len(rows) == 1 and path == "lib/presentation/model_chat.dart" and old:
                 spacing = spacing_only(git("show", base + ":" + path), git("show", head + ":" + path))
         if notes:
             notes = note_at(head, path, mode) and (not old or note_at(base, path, old))
@@ -235,11 +250,13 @@ def assess(base, head, internal=False):
                     base, head, "--", *paths)
         headers = {"+++ b/lib/presentation/model_chat.dart", "--- a/lib/presentation/model_chat.dart"} if spacing else set()
         return any(PROTECTED.search(s) or dart and "://" in s
-                   for s in delta.splitlines() if s.startswith(("+", "-"))
+                   for s in delta.split("\n") if s.startswith(("+", "-"))
                    and s not in headers)
     risky = (risky_lines([p for p in rows if scope(p) == "DOC"]) or
              risky_lines([p for p in rows if p.endswith(".dart")], True))
     roles, ui = policy(spec, rows, lines, production, risky, notes, tests, pure, spacing)
+    if not internal and (spacing or pure) and "security" not in roles:
+        roles.append("security")
     return spec, roles, ui
 
 
