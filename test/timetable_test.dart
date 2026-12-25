@@ -63,6 +63,9 @@ void main() {
     await tap(find.text('确认加入'));
     expect(jsonDecode(saved!)[1], hasLength(1));
     expect(find.textContaining(RegExp('^周[六日]')), findsNWidgets(2));
+    final card = find.ancestor(of: find.text('数学'), matching: find.byType(InkWell));
+    expect(t.getSize(card).height, 108);
+    expect(t.widget<Table>(find.byType(Table)).children.length, 20);
     await tap(find.byIcon(Icons.add));
     await tap(find.text('手动添加'));
     await t.enterText(find.byType(TextFormField).first, '体育');

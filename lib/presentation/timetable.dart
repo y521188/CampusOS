@@ -180,51 +180,45 @@ class _TimetableState extends State<Timetable> {
       ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('课程已存在')));
       return;
     }
+    Widget preview(BuildContext ctx, StateSetter update) {
+      final rows = ListView(
+        shrinkWrap: true,
+        children: [
+          TextButton(
+            onPressed: source == 2
+                ? null
+                : () async {
+                    final d = await pick(term);
+                    if (ctx.mounted && d != null) update(() => term = d);
+                  },
+            child: Text('第一周 · ${term.year}/${date(term)}${source == 2 ? "" : "  修改"}'),
+          ),
+          if (old > 0) Text('替换原有 $old 条学习通安排，保留其他课程。'),
+          if (term != first && courses.isNotEmpty) Text('全表开学日期将变更，已有课程按周次一起移动。', style: TextStyle(color: Theme.of(ctx).colorScheme.error)),
+          if (incoming.length != fresh.length) Text('已跳过 ${incoming.length - fresh.length} 条重复安排'),
+          for (final c in fresh)
+            ListTile(
+              contentPadding: EdgeInsets.zero,
+              title: Text(c.name),
+              subtitle: Text('${c.teacher} ${c.room}\n${c.info}'),
+              trailing: conflicts.contains(c) ? const Icon(Icons.warning_amber, color: Colors.orange, semanticLabel: '时间冲突') : null,
+            ),
+          if (conflicts.isNotEmpty) Text('有 ${conflicts.length} 条时间冲突，确认后将同时保留。'),
+        ],
+      );
+      return AlertDialog(
+        title: Text('确认加入 ${fresh.length} 条安排'),
+        content: SizedBox(width: 380, child: rows),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('取消')),
+          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('确认加入')),
+        ],
+      );
+    }
+
     final ok = await showDialog<bool>(
       context: context,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, update) => AlertDialog(
-          title: Text('确认加入 ${fresh.length} 条安排'),
-          content: SizedBox(
-            width: 380,
-            child: ListView(
-              shrinkWrap: true,
-              children: [
-                TextButton(
-                  onPressed: source == 2
-                      ? null
-                      : () async {
-                          final d = await pick(term);
-                          if (ctx.mounted && d != null) update(() => term = d);
-                        },
-                  child: Text('第一周 · ${term.year}/${date(term)}${source == 2 ? "" : "  修改"}'),
-                ),
-                if (old > 0) Text('替换原有 $old 条学习通安排，保留其他课程。'),
-                if (term != first && courses.isNotEmpty)
-                  Text('全表开学日期将变更，已有课程按周次一起移动。', style: TextStyle(color: Theme.of(ctx).colorScheme.error)),
-                if (incoming.length != fresh.length) Text('已跳过 ${incoming.length - fresh.length} 条重复安排'),
-                for (final c in fresh)
-                  ListTile(
-                    contentPadding: EdgeInsets.zero,
-                    title: Text(c.name),
-                    subtitle: Text('${c.teacher} ${c.room}\n${c.info}'),
-                    trailing: conflicts.contains(c)
-                        ? const Tooltip(
-                            message: '时间冲突',
-                            child: Icon(Icons.warning_amber, color: Colors.orange),
-                          )
-                        : null,
-                  ),
-                if (conflicts.isNotEmpty) Text('有 ${conflicts.length} 条时间冲突，确认后将同时保留。'),
-              ],
-            ),
-          ),
-          actions: [
-            TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('取消')),
-            FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('确认加入')),
-          ],
-        ),
-      ),
+      builder: (_) => StatefulBuilder(builder: preview),
     );
     if (ok == true && mounted) await save(kept, term);
   }
@@ -236,9 +230,7 @@ class _TimetableState extends State<Timetable> {
           ListTile(
             leading: Icon([Icons.edit_outlined, Icons.table_chart_outlined, Icons.school_outlined][i], color: accent(context)),
             title: Text(i == 2 ? '从学习通读取' : sources[i]),
-            subtitle: Text(
-              ['填写课程、节次和周次', '选择 .xlsx 文件，首行依次填写\n${columns.join("、")}。星期用 1–7，单双周填全周、单周或双周。', '先在平台管理中登录，核对账号后读取'][i],
-            ),
+            subtitle: Text(['填写课程、节次和周次', '选择 .xlsx 文件，首行依次填写\n${columns.join("、")}。星期用 1–7，单双周填全周、单周或双周。', '先在平台管理中登录，核对账号后读取'][i]),
             trailing: const Icon(Icons.chevron_right),
             onTap: busy
                 ? null
@@ -268,82 +260,96 @@ class _TimetableState extends State<Timetable> {
   }
 
   Widget grid(List<Course> items, DateTime start) {
+    const h = 54.0;
+    const gutter = SizedBox(width: 26);
+    final border = BorderSide(color: line(context));
+    Widget label(String text, TextStyle style) => Flexible(
+      child: Text(text, textAlign: TextAlign.center, overflow: TextOverflow.ellipsis, maxLines: 4, style: style),
+    );
     Widget cell(Course c) {
       final color = [accent(context), Colors.teal, Colors.deepOrange, Colors.indigo, Colors.pink][c.name.hashCode % 5];
-      return InkWell(
-        onTap: busy ? null : () => run(() => details(c), '保存失败，请重试'),
-        child: Container(
-          margin: const EdgeInsets.all(2),
-          padding: const EdgeInsets.symmetric(horizontal: 2, vertical: 10),
-          decoration: BoxDecoration(
-            color: color.withValues(alpha: dark(context) ? 0.27 : 0.13),
-            borderRadius: BorderRadius.circular(10),
-          ),
-          child: Column(
-            children: [
-              Text(
-                c.name,
-                maxLines: 4,
-                overflow: TextOverflow.ellipsis,
-                style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
-              ),
-              if (c.room.isNotEmpty)
-                Text(c.room, maxLines: 3, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12)),
-              Text('${c.start}–${c.end}节', style: const TextStyle(fontSize: 11)),
-            ],
-          ),
+      final card = Container(
+        margin: const EdgeInsets.all(1.5),
+        alignment: Alignment.center,
+        decoration: BoxDecoration(
+          color: Color.lerp(paper(context), color, dark(context) ? .3 : .14),
+          borderRadius: BorderRadius.circular(9),
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            label(c.name, const TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
+            if (c.end > c.start && c.room.isNotEmpty) label(c.room, const TextStyle(fontSize: 11)),
+          ],
+        ),
+      );
+      return Positioned(
+        top: (c.start - 1) * h,
+        height: (c.end - c.start + 1) * h,
+        left: 0,
+        right: 0,
+        child: InkWell(onTap: busy ? null : () => run(() => details(c), '保存失败，请重试'), child: card),
+      );
+    }
+
+    Widget day(int d) {
+      final lanes = <List<Course>>[];
+      for (final c in items.where((c) => c.day == d)) {
+        final free = lanes.where((l) => l.last.end < c.start).firstOrNull;
+        if (free == null) {
+          lanes.add([c]);
+        } else {
+          free.add(c);
+        }
+      }
+      return Expanded(
+        child: Row(
+          children: [for (final lane in lanes) Expanded(child: Stack(children: lane.map(cell).toList()))],
         ),
       );
     }
 
-    final table = Table(
-      columnWidths: const {0: FixedColumnWidth(24)},
-      defaultVerticalAlignment: TableCellVerticalAlignment.middle,
-      border: TableBorder(horizontalInside: BorderSide(color: line(context))),
+    Widget header(int i) {
+      final today = week == current && DateTime.now().weekday == i + 1;
+      final style = TextStyle(fontWeight: FontWeight.w600, color: today ? accent(context) : muted(context));
+      final title = '周${days[i]}\n${start.add(Duration(days: i)).day}';
+      return Expanded(
+        child: Text(title, textAlign: TextAlign.center, style: style),
+      );
+    }
+
+    final lines = Table(
+      columnWidths: const {0: FixedColumnWidth(26)},
+      border: TableBorder(horizontalInside: border, verticalInside: border, top: border),
       children: [
-        TableRow(
-          children: [
-            const SizedBox(),
-            for (int i = 0; i < days.length; i++)
-              Padding(
-                padding: const EdgeInsets.only(bottom: 10),
-                child: Text(
-                  '周${days[i]}\n${start.add(Duration(days: i)).day}',
-                  textAlign: TextAlign.center,
-                  style: TextStyle(
-                    fontWeight: FontWeight.w600,
-                    color: week == current && DateTime.now().weekday == i + 1 ? accent(context) : muted(context),
-                  ),
-                ),
-              ),
-          ],
-        ),
-        for (final n in items.map((c) => c.start).toSet())
+        for (int n = 1; n <= 20; n++)
           TableRow(
             children: [
-              Center(
-                child: Text('$n', style: TextStyle(color: muted(context))),
-              ),
-              for (int d = 1; d <= days.length; d++)
-                Column(
-                  children: [
-                    for (final c in items)
-                      if (c.day == d && c.start == n) cell(c),
-                  ],
-                ),
+              Container(height: h, alignment: Alignment.center, child: Text('$n')),
+              ...List.filled(7, const SizedBox()),
             ],
           ),
       ],
     );
-    return ListView(
-      padding: const EdgeInsets.all(10),
+    final blocks = Row(children: [gutter, for (int d = 1; d <= 7; d++) day(d)]);
+    final body = Stack(
       children: [
-        SurfacePanel(
-          Padding(padding: const EdgeInsets.symmetric(vertical: 12), child: table),
-          radius: panelRadius,
-        ),
-        if (items.isEmpty) const Center(child: Text('本周暂无课程')),
+        lines,
+        Positioned.fill(child: blocks),
       ],
+    );
+    final panel = Column(
+      children: [
+        const SizedBox(height: 10),
+        Row(children: [gutter, ...List.generate(7, header)]),
+        if (items.isEmpty) const Text('本周暂无课程'),
+        const SizedBox(height: 8),
+        Expanded(child: SingleChildScrollView(child: body)),
+      ],
+    );
+    return Padding(
+      padding: const EdgeInsets.all(6),
+      child: SurfacePanel(panel, radius: panelRadius),
     );
   }
 
@@ -352,6 +358,11 @@ class _TimetableState extends State<Timetable> {
     final start = first.add(Duration(days: (week - 1) * 7));
     final items = courses.where((c) => c.weeks.contains(week)).toList()..sort((a, b) => a.start.compareTo(b.start));
     void go(int n) => setState(() => week = n.clamp(1, 32));
+    void menu() => showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      builder: (_) => SafeArea(child: SingleChildScrollView(child: options())),
+    );
     Widget body() {
       if (failed) {
         return Center(
@@ -377,27 +388,26 @@ class _TimetableState extends State<Timetable> {
           ],
         );
       }
+      final bar = Row(
+        children: [
+          IconButton(onPressed: week == 1 ? null : () => go(week - 1), icon: const Icon(Icons.chevron_left)),
+          Expanded(
+            child: Text(
+              '第 $week 周   ${date(start)} – ${date(start.add(const Duration(days: 6)))}',
+              style: const TextStyle(fontWeight: FontWeight.w600),
+            ),
+          ),
+          if (current >= 1 && current <= 32) TextButton(onPressed: () => go(current), child: Text(week == current ? '本周' : '回本周')),
+          IconButton(onPressed: week == 32 ? null : () => go(week + 1), icon: const Icon(Icons.chevron_right)),
+        ],
+      );
       return GestureDetector(
         onHorizontalDragEnd: (e) {
           if (e.primaryVelocity!.abs() > 100) go(week - e.primaryVelocity!.sign.toInt());
         },
         child: Column(
           children: [
-            Row(
-              children: [
-                IconButton(onPressed: week == 1 ? null : () => go(week - 1), icon: const Icon(Icons.chevron_left)),
-                Expanded(
-                  child: Text(
-                    '第 $week 周   ${date(start)} – ${date(start.add(const Duration(days: 6)))}',
-                    style: const TextStyle(fontWeight: FontWeight.w600),
-                  ),
-                ),
-                if (current >= 1 && current <= 32)
-                  TextButton(onPressed: () => go(current), child: Text(week == current ? '本周' : '回本周')),
-                IconButton(onPressed: week == 32 ? null : () => go(week + 1), icon: const Icon(Icons.chevron_right)),
-              ],
-            ),
-
+            bar,
             Expanded(child: grid(items, start)),
           ],
         ),
@@ -407,20 +417,7 @@ class _TimetableState extends State<Timetable> {
     return Scaffold(
       appBar: AppBar(
         title: const Text('课程表'),
-        actions: [
-          if (courses.isNotEmpty)
-            IconButton(
-              icon: const Icon(Icons.add),
-              tooltip: '添加课程',
-              onPressed: busy
-                  ? null
-                  : () => showModalBottomSheet(
-                      context: context,
-                      isScrollControlled: true,
-                      builder: (_) => SafeArea(child: SingleChildScrollView(child: options())),
-                    ),
-            ),
-        ],
+        actions: [if (courses.isNotEmpty) IconButton(icon: const Icon(Icons.add), tooltip: '添加课程', onPressed: busy ? null : menu)],
       ),
       body: SafeArea(child: body()),
     );
