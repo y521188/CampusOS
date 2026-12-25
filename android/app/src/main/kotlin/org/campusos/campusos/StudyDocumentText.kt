@@ -110,7 +110,10 @@ internal object StudyDocumentText {
                 chars += body.length
                 if (chars > maxText) throw TooLarge()
                 if (name == word) document = body
-                if (number != null) slides[number] = body
+                if (number != null) {
+                    if (body.length > 30000) throw TooLarge()
+                    slides[number] = body
+                }
             }
         }
         if (document != null) {
@@ -126,7 +129,6 @@ internal object StudyDocumentText {
     private fun xml(
         xml: String, part: String, ids: MutableList<String>, paths: MutableMap<String, Int>
     ): String {
-        // The parser receives the very same decoded string checked here (no encoding re-sniff).
         require(!xml.contains("<!DOCTYPE", true) && !xml.contains("<!ENTITY", true))
         val out = StringBuilder()
         val parser = SAXParserFactory.newInstance().newSAXParser()

@@ -41,6 +41,7 @@ fun main() {
         "ppt/_rels/presentation.xml.rels" to "<r><Relationship Id='a' Target='slides/slide1.xml'/><Relationship Id='b' Target='slides/slide10.xml'/></r>"
     )
     check(doc.parse(ppt)==("PPTX" to listOf("乙","甲")))
+    check(runCatching{doc.parse(zip("ppt/slides/slide1.xml" to "<t>"+"a".repeat(30001)+"</t>"))}.exceptionOrNull() is StudyDocumentText.TooLarge)
     check(doc.parse(("\uFEFF"+"文字").toByteArray()).second.single()=="文字")
     val text="中".repeat(4999)+"🎉  "+"A".repeat(300)+"\t"
     check(doc.parse(text.toByteArray()).second.joinToString("")==text)

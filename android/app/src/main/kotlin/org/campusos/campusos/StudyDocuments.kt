@@ -33,7 +33,7 @@ import kotlin.math.roundToInt
 
 internal class StudyDocuments(private val host: Activity) {
     private class Job(val id: Int, val reply: MethodChannel.Result) {
-        val request = 0x32000000 or (next.incrementAndGet() and 0xffffff)
+        var request = -1
         val signal = CancellationSignal()
         var work: Future<*>? = null
     }
@@ -79,6 +79,7 @@ internal class StudyDocuments(private val host: Activity) {
                             putExtra(Intent.EXTRA_LOCAL_ONLY, true)
                             putExtra(Intent.EXTRA_ALLOW_MULTIPLE, false)
                         }
+                        job.request = 0x3000 or (next.incrementAndGet() and 0xfff)
                         host.startActivityForResult(intent, job.request)
                     } catch (_: Exception) {
                         finish(job, error = "unavailable")
@@ -99,9 +100,8 @@ internal class StudyDocuments(private val host: Activity) {
     }
 
     fun result(code: Int, status: Int, data: Intent?): Boolean {
-        if ((code ushr 24) != 0x32) return false
-        val job = active ?: return true
-        if (job.request != code || job.work != null) return true
+        val job = active ?: return false
+        if (code < 0 || job.request != code || job.work != null) return false
         val uri = data?.data
         if (status != Activity.RESULT_OK) finish(job)
         else if (uri == null || uri.scheme != "content" || uri.authority.isNullOrBlank() ||
@@ -182,7 +182,6 @@ internal class StudyDocuments(private val host: Activity) {
     }
 
     private fun pdf(bytes: ByteArray, index: Int): Page {
-        // PdfRenderer needs a seekable descriptor. Unlink before writing any private contents.
         val path = File.createTempFile("study-", ".pdf", host.cacheDir)
         val fd = try {
             RandomAccessFile(path, "rw").use {
@@ -196,14 +195,14 @@ internal class StudyDocuments(private val host: Activity) {
             PdfRenderer(fd).use { renderer ->
                 renderer.openPage(index).use { page ->
                     if (Build.VERSION.SDK_INT >= 35) {
-                        val text = buildString {
+                        val text = try { buildString {
                             for (part in page.textContents) {
                                 if (length >= 30000) break
                                 if (isNotEmpty()) append('\n')
                                 append(part.text.take(30000 - length))
                             }
-                        }.trim()
-                        if (text.isNotEmpty()) return Page("PDF", text.take(30000), renderer.pageCount)
+                        }.trim().trimEnd { it.isHighSurrogate() } } catch (_: RuntimeException) { "" }
+                        if (text.isNotEmpty()) return Page("PDF", text, renderer.pageCount)
                     }
                     require(page.width in 1..100000 && page.height in 1..100000)
                     val scale = 1900.0 / maxOf(page.width, page.height)
@@ -219,7 +218,7 @@ internal class StudyDocuments(private val host: Activity) {
                             task.addOnCompleteListener { bitmap.recycle() }
                             submitted = true
                             val text = Tasks.await(task, 25, TimeUnit.SECONDS).text.trim()
-                            return Page("PDF", text.take(30000), renderer.pageCount, true)
+                            return Page("PDF", text.take(30000).trimEnd { it.isHighSurrogate() }, renderer.pageCount, true)
                         } finally { client.close() }
                     } finally { if (!submitted) bitmap.recycle() }
                 }
