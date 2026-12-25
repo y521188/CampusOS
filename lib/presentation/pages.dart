@@ -52,7 +52,9 @@ class _PlatformsState extends State<Platforms> {
               title: Text(campus.label),
               subtitle: Text(switch (widget.data.hints[campus]) {
                 SessionHint.unavailable => '暂不可用，点按重试',
-                SessionHint.unknown || SessionHint.observed => '待确认 · 点按重新查看',
+                SessionHint.observed => '检测到登录迹象 · 点按查看',
+                SessionHint.signIn => '需要登录 · 点按继续',
+                SessionHint.unknown => '未能确认 · 点按重新查看',
                 _ => '未连接',
               }),
               trailing: opening == campus
@@ -66,7 +68,7 @@ class _PlatformsState extends State<Platforms> {
           ),
         Text(
           WorkScope.of(c) == null
-              ? '当前仅支持打开登录页，尚不能验证登录状态或同步作业。需要 Android 9 或以上版本。'
+              ? '各平台独立保留网页登录状态。提示来自上次返回时的页面，实际状态以平台为准。'
               : '网页登录与读取作业分开进行。返回不代表已登录。需要 Android 9 或以上版本。',
           style: TextStyle(fontSize: 13, color: muted(c), height: 1.6),
         ),
