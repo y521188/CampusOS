@@ -1,5 +1,6 @@
 """Run from trusted main. Only GitHub synchronizes candidates or merges into main."""
 import json
+from contextlib import contextmanager
 from concurrent.futures import ThreadPoolExecutor
 import os
 from pathlib import Path
@@ -150,7 +151,7 @@ def check_verify(checks):
         require(latest["conclusion"] in (None, "success"), "verify failed")
 
 
-def wait(number, head, base):
+def wait(number, head, base, finish=None):
     deadline = time.monotonic() + 3600
     previous = None
     while time.monotonic() < deadline:
@@ -163,6 +164,9 @@ def wait(number, head, base):
             print(f"#{number} {status} — waiting for GitHub or owner squash", flush=True)
             previous = status
         require(status not in {"dirty", "behind", "unstable"}, "check conflicts or CI")
+        if status == "clean" and finish:
+            finish(number, head, base)
+            finish = None  # never replay a write
         if status == "blocked":
             check_verify(api(f"commits/{head}/check-runs?per_page=100")["check_runs"])
             signed = api(f"commits/{head}/status")["statuses"]
@@ -172,7 +176,7 @@ def wait(number, head, base):
     raise TimeoutError("merge pending")
 
 
-def process(number, head, base, following, cached):
+def process(number, head, base, following, cached, finish=None):
     pinned(number, head)
     require(tip() == base, "unexpected main")
     print(f"Preparing #{number} on {base}", flush=True)
@@ -190,7 +194,7 @@ def process(number, head, base, following, cached):
                 if not current(number, head, base)["merged"] and not already_posted(number, head, base):
                     subprocess.run([sys.executable, "-B", "tool/local_review.py", str(number)],
                                    cwd=directory, check=True, env=dict(os.environ, CAMPUS_QUEUE_HEAD=head))
-                merged = wait(number, head, base)
+                merged = wait(number, head, base, finish)
                 return merged, pending.result() if pending else None
         finally:
             git("worktree", "remove", directory)
@@ -223,6 +227,19 @@ def recover(path, args, items, live):
     return index
 
 
+@contextmanager
+def queue_lock(common):
+    with (common / "campus-queue.lock").open("a+b") as lock:
+        if os.name == "nt":
+            import msvcrt
+            lock.seek(0)
+            msvcrt.locking(lock.fileno(), msvcrt.LK_NBLCK, 1)
+        else:
+            import fcntl
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        yield
+
+
 def run(args):
     resume = args[:1] == ["--resume"]
     if resume:
@@ -232,14 +249,7 @@ def run(args):
     require(not git("status", "--porcelain") and base == tip(),
             "start from clean latest main")
     common = Path(git("rev-parse", "--git-common-dir").strip())
-    with (common / "campus-queue.lock").open("a+b") as lock:
-        if os.name == "nt":
-            import msvcrt
-            lock.seek(0)
-            msvcrt.locking(lock.fileno(), msvcrt.LK_NBLCK, 1)
-        else:
-            import fcntl
-            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    with queue_lock(common):
         state = common / "campus-queue.json"
         start = recover(state, args, items, base) if resume else 0
         cached = None
