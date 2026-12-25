@@ -55,11 +55,15 @@ internal class ModelConsent(private val host: Activity) {
         }
 
         MethodChannel(messenger, "org.campusos/consent").setMethodCallHandler { call, reply ->
-            if (call.method != "confirmText") return@setMethodCallHandler reply.notImplemented()
+            if (call.method !in setOf("confirmText","confirmStudy")) return@setMethodCallHandler reply.notImplemented()
             if (sender == null || cancelPrompt != null || !ready()) return@setMethodCallHandler reply.success(null)
             cancel()
             val request = (call.arguments as? Map<*, *>)?.let { ModelGrant.Request.parse(it) }
                 ?: return@setMethodCallHandler reply.success(null)
+            val study = if (call.method == "confirmStudy") {
+                try { StudyPacket.create(request, call.arguments as Map<*, *>) }
+                catch (_: Exception) { return@setMethodCallHandler reply.error("invalid", null, null) }
+            } else null
             val account = request.account
             val input = EditText(host).apply {
                 hint = "本次 API 密钥"
@@ -85,6 +89,7 @@ internal class ModelConsent(private val host: Activity) {
                 if (account != null) line("账号编号  $account")
                 line("\n本次发送原文")
                 line(request.question)
+                if (study != null) line("\n" + study.notice)
                 line("\n密钥仅用于本次请求。确认后可能产生费用。")
                 addView(input)
             }
@@ -120,7 +125,7 @@ internal class ModelConsent(private val host: Activity) {
                 setOnClickListener {
                     if (finished || !dialog.isShowing || !hasWindowFocus() ||
                         host.isDestroyed || host.isFinishing) return@setOnClickListener
-                    val receipt = grant.approve(request, input.text.toString())
+                    val receipt = grant.approve(request, input.text.toString(), study)
                     if (receipt == null) {
                         input.error = "请检查本次密钥"
                         return@setOnClickListener
