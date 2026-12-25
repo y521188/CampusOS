@@ -1,0 +1,13 @@
+{
+  "feature": "study-memory-context",
+  "type": "SEC",
+  "goal": "按单段对话生成可核对的记忆和最近完整问答，超限时按相关性选择",
+  "files": [
+    "lib/services/study_context.dart",
+    "test/study_context_test.dart"
+  ],
+  "visible": false,
+  "sensitive": true,
+  "acceptance": "关闭记忆时原样返回当前问题。开启时保留当前问题，限制总长度，过滤私密历史，避免截断或跨越不完整轮次。",
+  "rollback": "撤回调用方后回退上下文生成服务和测试。"
+}
