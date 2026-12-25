@@ -13,6 +13,7 @@ void main() {
       const sources = {
         'Manifest': '''package android
 object Manifest { object permission { const val RECORD_AUDIO = "audio" } }
+object R { object style { const val Theme_DeviceDefault_Light_Dialog_Alert=1 } }
 ''',
         'Package': '''package android.content.pm
 object PackageManager { const val PERMISSION_GRANTED = 0 }
@@ -43,7 +44,7 @@ class Activity {
 }
 class AlertDialog {
  companion object { lateinit var approve:(Any,Int)->Unit; lateinit var close:(Any)->Unit }
- class Builder(a:Activity) {
+ class Builder(a:Activity,theme:Int) {
   fun setTitle(s:String)=this
   fun setMessage(s:String)=this
   fun setNegativeButton(s:String,f:Any?)=this

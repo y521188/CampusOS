@@ -69,9 +69,9 @@ internal class Dictation(private val activity: Activity) {
             return fail("permission")
         }
         if (!local && !approved) {
-            dialog = AlertDialog.Builder(activity)
+            dialog = AlertDialog.Builder(activity, android.R.style.Theme_DeviceDefault_Light_Dialog_Alert)
                 .setTitle("使用系统语音识别？")
-                .setMessage("设备端识别不可用。系统语音服务可能将声音发送到服务器。仅允许接下来 30 秒内的一次按住说话，松开后只填入草稿。")
+                .setMessage("设备端识别不可用。系统语音服务可能将声音发送到服务器。\n\n允许后，请在 30 秒内再次按住说话。仅限一次，松开后只填入草稿。")
                 .setNegativeButton("取消", null)
                 .setPositiveButton("允许一次") { _, _ ->
                     if (dialog != null) approvedUntil = SystemClock.elapsedRealtime() + 30_000
