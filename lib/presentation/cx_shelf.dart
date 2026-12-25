@@ -73,8 +73,9 @@ class _CxShelfState extends State<CxShelf> {
   }
 
   DateTime? date(Object? value) {
-    if (value is! List || value.length != 6 || !value.every((v) => v is int))
+    if (value is! List || value.length != 6 || !value.every((v) => v is int)) {
       return null;
+    }
     final t = DateTime.utc(
       value[0],
       value[1],
@@ -90,8 +91,9 @@ class _CxShelfState extends State<CxShelf> {
         t.day != value[2] ||
         t.hour != value[3] ||
         t.minute != value[4] ||
-        t.second != value[5])
+        t.second != value[5]) {
       return null;
+    }
     return t.subtract(const Duration(hours: 8));
   }
 
@@ -124,7 +126,7 @@ class _CxShelfState extends State<CxShelf> {
           names.length > 120 ||
           rows.length > 120 ||
           d['partial'] is! bool ||
-          names.isEmpty && rows.isEmpty) {
+          names.isEmpty && rows.isEmpty && d['partial'] != true) {
         throw const FormatException();
       }
       final next = names.map((n) => label(n)).toSet();
@@ -138,6 +140,11 @@ class _CxShelfState extends State<CxShelf> {
       };
       final changed = scope != null && scope != key;
       if (changed || replace) clear();
+      if (next.isEmpty && work.isEmpty) {
+        notice = '本页未识别到可靠的待办，请在原网页核对。';
+        partial = true;
+        return;
+      }
       if (pages >= 20 ||
           tasks.length + work.length > 500 ||
           courses.length + next.length > 500) {
@@ -199,8 +206,9 @@ class _CxShelfState extends State<CxShelf> {
     bool matches(_Work t) {
       if (!'${t.course} ${t.title}'.toLowerCase().contains(
         filter.text.trim().toLowerCase(),
-      ))
+      )) {
         return false;
+      }
       if (when == '全部') return true;
       final d = t.due?.add(const Duration(hours: 8));
       if (d == null) return false;
