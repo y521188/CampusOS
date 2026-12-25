@@ -1,0 +1,18 @@
+{
+  "feature": "ready-delivery",
+  "type": "INFRA",
+  "goal": "将明确交付的所有者低风险版本顺序入队并验证主线",
+  "files": [
+    ".github/workflows/preview.yml",
+    "AGENTS.md",
+    "CONTRIBUTING.md",
+    "tool/deliver.py",
+    "tool/merge_queue.py",
+    "tool/predict.py",
+    "tool/test_check.py"
+  ],
+  "visible": false,
+  "sensitive": true,
+  "acceptance": "核对版本、保护、UI验收、审核和主线验证，高风险保留原路径",
+  "rollback": "回退此次交付脚本和规则，保留历史清单"
+}
