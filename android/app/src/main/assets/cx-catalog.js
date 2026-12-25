@@ -7,7 +7,16 @@
     !/passport|login|exam|kaoshi|answer|submit/i.test(d.location.pathname) &&
     !d.querySelector('input[type=password],input[autocomplete=one-time-code],.examTimer,.questionLi,.TiMu');
   if (!safePage(document)) return null;
-  const text = e => e && visible(e) ? (e.innerText||'').replace(/\s+/g,' ').trim() : '';
+  function text(e) {
+    if(!e||!visible(e))return '';
+    // innerText includes transparent and aria-hidden descendants.
+    if([...e.querySelectorAll('*')].some(n=>!visible(n)||
+       n.matches('input,textarea,select,script,style,[contenteditable],.student-name,.answer'))) {
+      partial=true;
+      return '';
+    }
+    return (e.innerText||'').replace(/\s+/g,' ').trim();
+  }
   function visible(e) {
     if (!e.getClientRects().length) return false;
     for (let n=e; n; n=n.parentElement) {
@@ -66,5 +75,5 @@
       collect(d);
     }catch(_){partial=true;}
   }
-  return courses.size||tasks.length?{kind:'catalog',courses:[...courses],tasks,partial}:null;
+  return courses.size||tasks.length||partial?{kind:'catalog',courses:[...courses],tasks,partial}:null;
 })()
