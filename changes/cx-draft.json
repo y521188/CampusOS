@@ -1,0 +1,13 @@
+{
+  "feature": "cx-draft",
+  "type": "SEC",
+  "goal": "逐步校验学习通空白选择题并回读草稿选项",
+  "files": [
+    "android/app/src/main/assets/cx-draft.js",
+    "test/cx_draft_test.dart"
+  ],
+  "visible": true,
+  "sensitive": true,
+  "acceptance": "只在原页面逐项操作，保留已有答案，任何偏差中断，未调用提交或网页保存按钮",
+  "rollback": "先撤下依赖此项的入口，再回退本次合并提交"
+}
