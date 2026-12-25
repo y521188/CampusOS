@@ -82,6 +82,7 @@ void main() {
     storage.values.single['data'] = Uint8List.fromList([0xff]);
     await expectLater(client.load(), throwsFormatException);
     await expectLater(client.save([]), throwsStateError);
+    await expectLater(client.forget('one'), throwsStateError);
     expect(revision, 1);
   });
 
@@ -119,9 +120,12 @@ void main() {
     (t) async {
       String? selected;
       String? deleted;
+      final client = create();
+      await client.load();
+      await client.save(chats);
       await open(
         t,
-        create(),
+        client,
         opened: (v) => selected = v,
         onDelete: (id) async {
           deleted = id;
@@ -136,17 +140,42 @@ void main() {
       await t.tap(find.text('取消'));
       await t.pumpAndSettle();
       expect(deleted, isNull);
+      expect(revision, 1);
       await t.tap(find.byTooltip('删除对话'));
       await t.pumpAndSettle();
       await t.tap(find.text('确认删除'));
       await t.pumpAndSettle();
       expect(deleted, 'two');
+      expect((await create().load()).single.id, 'one');
+      await expectLater(client.save(chats), throwsStateError);
       expect(find.text('没有匹配的对话'), findsOneWidget);
       await t.enterText(find.byType(TextField), '');
       await t.pumpAndSettle();
       await t.tap(find.text('第一课'));
       await t.pumpAndSettle();
       expect(selected, 'one');
+    },
+  );
+
+  test(
+    'failed delete keeps history and a queued save cannot resurrect it',
+    () async {
+      final client = create();
+      await client.load();
+      await client.save(chats);
+      fail = true;
+      await expectLater(
+        client.forget('two'),
+        throwsA(isA<PlatformException>()),
+      );
+      fail = false;
+      expect(await create().load(), hasLength(2));
+      final removal = client.forget('two');
+      await expectLater(client.save(chats), throwsStateError);
+      await removal;
+      await client.forget('two');
+      expect(revision, 2);
+      expect((await create().load()).single.id, 'one');
     },
   );
 

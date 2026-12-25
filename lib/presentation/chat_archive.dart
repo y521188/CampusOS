@@ -19,7 +19,13 @@ class ArchivedChat {
   final bool useNotes;
   final List<String> turns;
 
-  Map<String, Object> _data() => {'id': id, 'effort': effort, 'turns': turns, 'useNotes':useNotes, 'title':?title};
+  Map<String, Object> _data() => {
+    'id': id,
+    'effort': effort,
+    'turns': turns,
+    'useNotes': useNotes,
+    'title': ?title,
+  };
 
   factory ArchivedChat._read(Map data) => ArchivedChat(
     id: data['id'] as String,
@@ -30,6 +36,8 @@ class ArchivedChat {
   );
 }
 
+/// Standalone management route and client for the native chat-archive bridge.
+/// The chat host supplies completed turns and owns the entry point.
 class LocalArchive {
   LocalArchive(String provider, this.model, String? account)
     : _scope = {'provider': provider, 'model': model, 'account': account};
@@ -40,6 +48,7 @@ class LocalArchive {
   List<String> _notes = const [];
   List<String> get notes => _notes;
   String? _revision;
+  final _forgotten = <String>{};
   Future<void> _tail = Future.value();
 
   // Preserve operation order even if a save races with editing memory.
@@ -93,6 +102,8 @@ class LocalArchive {
 
   Future<List<ArchivedChat>> load() => _serial(() async {
     _revision = null;
+    _chats = const [];
+    _notes = const [];
     final result = await _invoke('load');
     final bytes = result['data'] as Uint8List?;
     List<ArchivedChat> chats = const [];
@@ -115,14 +126,22 @@ class LocalArchive {
 
   Future<void> save(List<ArchivedChat> chats) {
     final snapshot = List<ArchivedChat>.unmodifiable(chats);
-    return _serial(() => _write(snapshot, _notes));
+    return _serial(() {
+      // A pending full-list save must not undo a confirmed deletion.
+      if (snapshot.any((chat) => _forgotten.contains(chat.id))) {
+        throw StateError('对话已删除');
+      }
+      return _write(snapshot, _notes);
+    });
   }
 
   // Over-capacity in-memory changes must not block deleting saved records.
   Future<void> forget(String id) => _serial(() async {
-    if (_chats.any((item)=>item.id==id)) {
-      await _write(_chats.where((item)=>item.id!=id).toList(),_notes);
+    if (_revision == null) throw StateError('请先读取历史');
+    if (_chats.any((item) => item.id == id)) {
+      await _write(_chats.where((item) => item.id != id).toList(), _notes);
     }
+    _forgotten.add(id);
   });
 
   Future<void> _write(List<ArchivedChat> chats, List<String> notes) async {
@@ -146,9 +165,14 @@ class LocalArchive {
     BuildContext context,
     List<ArchivedChat> chats, {
     required Future<void> Function(String id) onDelete,
-  }) => Navigator.of(context).push<String>(
-    MaterialPageRoute(builder: (_) => _Manager(this, List.of(chats), onDelete)),
-  );
+  }) async {
+    if (_revision == null) await load();
+    if (!context.mounted) return null;
+    final entries = List.of(chats);
+    return Navigator.of(context).push<String>(
+      MaterialPageRoute(builder: (_) => _Manager(this, entries, onDelete)),
+    );
+  }
 }
 
 class _Manager extends StatefulWidget {
@@ -220,6 +244,8 @@ class _ManagerState extends State<_Manager> {
     await apply(() async {
       if (chat != null) {
         await widget.onDelete(chat.id);
+        // Idempotent when the host already persisted the deletion.
+        await store.forget(chat.id);
         entries.remove(chat);
       } else {
         await store._serial(
