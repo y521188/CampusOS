@@ -481,6 +481,11 @@ class _ChatState extends State<_Chat> {
     }
     final excerpt = await studyExcerpt(context, action);
     if (!mounted || excerpt == null || busy || !current(thread, before)) return;
+    insertExcerpt(excerpt);
+  }
+
+  void insertExcerpt(String excerpt) {
+    final before = input.text;
     final next = before.isEmpty ? '$excerpt\n' : '$before\n\n$excerpt\n';
     input.value = TextEditingValue(
       text: next,
@@ -538,6 +543,7 @@ class _ChatState extends State<_Chat> {
         question: question,
         current: () => current(thread, question),
         revision: () => (_revision, widget.session._selection),
+        draft: insertExcerpt,
       );
       return (answer: answer, error: answer == null ? 'stopped' : null);
     } catch (_) {

@@ -84,6 +84,7 @@ Future<String?> runStudyRequest(
   required String model,
   required String question,
   required bool Function() current,
+  required void Function(String) draft,
   required (int, int) Function() revision,
 }) async {
   const channel = MethodChannel('org.campusos/consent');
@@ -95,7 +96,8 @@ Future<String?> runStudyRequest(
   if (!toolProviders.contains(provider) || !current()) return null;
   final selection = revision().$2;
   var stale = false;
-  bool active() => !stale && current() && revision().$2 == selection;
+  bool sameChat() => current() && revision().$2 == selection;
+  bool active() => !stale && sameChat();
 
   Future<T> watch<T>(Future<T> Function() action) async {
     void revoke() => stale = true;
@@ -175,15 +177,17 @@ Future<String?> runStudyRequest(
     ),
   );
   if (confirmed != true || !context.mounted || !active()) return null;
-  // The external picker grants no permission to send the excerpt.
   final result = await (switch (name) {
     'calculate' => Future.value('$value = ${calculateStudyExpression(value)}'),
     'search' => watch(() => webResearch(context, query: value)),
     'read_page' => watch(() => webResearch(context, url: value)),
-    'document' => pickStudyDocument(context),
+    'document' => watch(() => studyExcerpt(context, StudyAction.document)),
     _ => Future<String?>.value(),
   });
-  if (result == null || result.isEmpty || !context.mounted || !active()) {
+  if (result == null || result.isEmpty || !sameChat()) return null;
+  if (stale) {
+    // Android's picker can background the chat. Only keep the reviewed text.
+    if (name == 'document') draft(result);
     return null;
   }
   if (result.length > 8000) throw const FormatException();
