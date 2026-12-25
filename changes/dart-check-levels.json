@@ -1,0 +1,14 @@
+{
+  "feature": "dart-check-levels",
+  "type": "INFRA",
+  "goal": "按构建输入决定是否打包 APK，独立保留敏感和范围评审",
+  "files": [
+    "CONTRIBUTING.md",
+    "tool/check.py",
+    "tool/test_check.py"
+  ],
+  "visible": false,
+  "sensitive": true,
+  "acceptance": "纯 Dart PR 执行测试，敏感角色不变，原生或依赖变更及主线应用构建仍走完整验证",
+  "rollback": "回退分级函数和测试，保留清单"
+}
