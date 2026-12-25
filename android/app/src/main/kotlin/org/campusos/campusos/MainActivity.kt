@@ -9,8 +9,10 @@ import io.flutter.plugin.common.MethodChannel
 class MainActivity : FlutterActivity() {
     private var pending: MethodChannel.Result? = null
     private val consent = ModelConsent(this)
+    private val dictation = Dictation(this)
 
     override fun onPause() {
+        dictation.pause()
         consent.cancel()
         super.onPause()
     }
@@ -20,6 +22,7 @@ class MainActivity : FlutterActivity() {
 
     override fun configureFlutterEngine(engine: FlutterEngine) {
         super.configureFlutterEngine(engine)
+        dictation.bind(engine.dartExecutor.binaryMessenger)
         consent.bind(engine.dartExecutor.binaryMessenger, ModelTransport)
         MethodChannel(engine.dartExecutor.binaryMessenger, "org.campusos/portal")
             .setMethodCallHandler { call, result ->
