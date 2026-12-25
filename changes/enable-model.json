@@ -1,0 +1,13 @@
+{
+  "feature": "enable-model",
+  "type": "SEC",
+  "goal": "启用已有的模型服务设置和单次授权对话入口",
+  "files": [
+    "lib/main.dart",
+    "test/model_entry_test.dart"
+  ],
+  "visible": true,
+  "sensitive": true,
+  "acceptance": "从应用启动进入模型对话，取消核对后不会发送请求，演示数据保持独立",
+  "rollback": "回退本次合并提交并恢复原有行为"
+}
