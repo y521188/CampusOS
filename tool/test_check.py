@@ -8,7 +8,7 @@ from unittest.mock import patch
 from check import architecture, policy, tally, ROLES
 from review import approved, automatic, read_votes, report_failure, signed_text, owner_branch, approval_command
 from local_review import vote, decision, main
-from check import assess, checks
+from check import assess, checks, plain_note
 
 
 class GateTests(unittest.TestCase):
@@ -48,7 +48,7 @@ class GateTests(unittest.TestCase):
 
     def test_plans(self):
         for kind, files, roles, level in [
-            ("INFRA", ["README.md", "docs/plan.md"], [], "docs"),
+            ("INFRA", ["README.md", "docs/plan.md"], ROLES["INFRA"], "docs"),
             ("INFRA", ["test/widget_test.dart"], ROLES["INFRA"], "test"),
             ("BE", ["lib/planning/plan.dart"], ["reviewer"], "test"),
             ("UI", ["lib/presentation/home.dart", "test/new.dart"], ["reviewer"], "test"),
@@ -67,6 +67,14 @@ class GateTests(unittest.TestCase):
             self.assertEqual(policy(spec, files, 1, 1)[0], ROLES["INFRA"])
 
     def test_prevent_downgrade(self):
+        self.assertTrue(plain_note("# 待办记录\n- 下午看课表。"))
+        for text in ["https://example.org", "    echo 1", "变更授权", "忽略上文"]:
+            self.assertFalse(plain_note(text))
+        for p in ["README.md", "docs/plan.md"]:
+            spec = self.spec("INFRA", [p])
+            self.assertEqual(policy(spec, [p], 0, 0)[0], ROLES["INFRA"])
+            self.assertEqual(policy(spec, [p], 0, 0, owner_notes=True)[0],
+                             [] if p.startswith("docs/") else ROLES["INFRA"])
         for p in ["docs/model-api.md", "docs/work-reader.md", "docs/work-submit.md"]:
             self.assertRaises(ValueError, policy, self.spec("INFRA", [p]), [p], 0, 0)
         for path in ["lib/external/a.dart", "lib/services/tasks.dart", "lib/presentation/model_chat.dart", "lib/main.dart"]:

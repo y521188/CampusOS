@@ -24,6 +24,7 @@ jobs:
         env:
           BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
         run: |
+          set -euo pipefail
           level=full
           if [[ "$BASE" =~ ^[0-9a-f]{40}$ && "$BASE" == "$(git rev-parse HEAD^)" ]] &&
              git diff --quiet "$BASE" HEAD -- tool .github .githooks AGENTS.md CONTRIBUTING.md; then
@@ -48,6 +49,7 @@ jobs:
           flutter-version: '3.47.9'
       - if: steps.plan.outputs.level != 'docs'
         run: |
+          set -euo pipefail
           flutter pub get --enforce-lockfile
           dart analyze
           flutter test --no-pub

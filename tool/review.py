@@ -151,10 +151,10 @@ def run():
             "https://github.com/" + repo + ".git", f"refs/pull/{number}/head")
         require(git("rev-parse", "FETCH_HEAD").strip() == head, "stale head")
         git("merge-base", "--is-ancestor", base, head)
-        spec, roles, ui = assess(base, head)
+        internal = owner_branch(pr, repo)
+        spec, roles, ui = assess(base, head, internal)
         layers(head)
         print("Review", number, base, head, spec["type"], roles, flush=True)
-        internal = owner_branch(pr, repo)
         command = approval_command(internal, ui)
         confirmed, votes = evidence(root, number, repo, owner, head, base, command)
         if command and not confirmed:

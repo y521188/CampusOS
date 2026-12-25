@@ -82,7 +82,7 @@ def scope(path):
     return "INFRA"
 
 
-def policy(spec, files, lines, count, sensitive_diff=False):
+def policy(spec, files, lines, count, sensitive_diff=False, owner_notes=False):
     kind = spec["type"]
     require(kind in ROLES, "invalid type")
     require(spec["files"] == sorted(files), "files must list the exact sorted PR paths")
@@ -106,7 +106,8 @@ def policy(spec, files, lines, count, sensitive_diff=False):
     require(not spec["sensitive"] or kind in ("SEC", "CONTRACT", "INFRA"), "security review required")
     require(lines <= 600 and count <= 15, "split PR: >600 lines or >15 production files")
     roles = list(ROLES[kind])
-    if scopes == {"DOC"} and not spec["sensitive"]:
+    if (owner_notes and scopes == {"DOC"} and "README.md" not in files
+            and not spec["sensitive"] and not spec["visible"]):
         roles = []
     if kind == "UI" and "TEST" in scopes:
         roles = list(ROLES["BE"])
@@ -127,7 +128,13 @@ def checks(spec, roles):
     return "full"
 
 
-def assess(base, head):
+def plain_note(body):
+    return (bool(re.fullmatch(r"[\w #*.,!?()，。！？、：；“”（）·—\r\n-]+", body)) and
+            not re.search(r"(?m)^(    )|ignore|override|execute|shell|curl|忽略|执行|环境变量|命令",
+                          body, re.I) and not PROTECTED.search(body))
+
+
+def assess(base, head, internal=False):
     stats = git("diff", "--no-ext-diff", "--no-renames", "--numstat", "-z", base, head, "--")
     rows = {}
     for entry in stats.split("\0"):
@@ -148,8 +155,12 @@ def assess(base, head):
     rows.pop(manifest)
     require(0 < len(rows) <= 50, "empty or oversized PR")
     production = lines = 0
+    notes = internal and all(scope(p) == "DOC" for p in rows)
     for path, (plus, minus) in rows.items():
         mode = git("ls-tree", head, "--", path)
+        if notes:
+            notes = (mode.startswith("100644 ") and int(git("cat-file", "-s", head + ":" + path)) <= 24000
+                     and plain_note(git("show", head + ":" + path)))
         require(not mode or mode.startswith(("100644 ", "100755 ")), "links/submodules forbidden")
         if "-" in (plus, minus):
             require(path.startswith("assets/") and path.endswith((".png", ".jpg", ".webp")),
@@ -163,7 +174,7 @@ def assess(base, head):
     dart = any(p.endswith(".dart") for p in paths)
     risky = any(PROTECTED.search(s) or dart and "://" in s
                 for s in delta.splitlines() if s.startswith(("+", "-")))
-    roles, ui = policy(spec, rows, lines, production, risky)
+    roles, ui = policy(spec, rows, lines, production, risky, notes)
     return spec, roles, ui
 
 
