@@ -96,6 +96,13 @@ abstract class LoginActivity(private val profile: String) : Activity() {
         fun showHost(host: String) { domain.text = "$title\n$host" }
         showHost(allowed(entry)!!)
         web.settings.apply {
+            // Use the desktop MOOC login with the installed WebView major version.
+            if (profile == "mooc") {
+                Regex("""Chrome/\d+""").find(userAgentString)?.value?.let { chrome ->
+                    userAgentString = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 " +
+                        "(KHTML, like Gecko) $chrome.0.0.0 Safari/537.36"
+                }
+            }
             useWideViewPort = true
             loadWithOverviewMode = true
             builtInZoomControls = true
@@ -139,6 +146,11 @@ abstract class LoginActivity(private val profile: String) : Activity() {
                 showHost(host)
                 setResult(RESULT_CANCELED)
             }
+            // The MOOC home can keep loading secondary resources long after login
+            // controls are visible. This early signal is for fixed hints only.
+            override fun onPageCommitVisible(view: WebView, url: String) {
+                if (!reading && !isFinishing && view.url == url) loaded = allowed(url)
+            }
             override fun onPageFinished(view: WebView, url: String) {
                 if (!isFinishing && allowed(url) != null && view.url == url) {
                     loaded = allowed(url)
@@ -172,14 +184,15 @@ abstract class LoginActivity(private val profile: String) : Activity() {
         val web = browser
         val origin = web?.url
         if (collecting) return
-        if (web == null ||
-            origin == null || loaded == null || allowed(origin) != loaded || !web.isShown || !hasWindowFocus()) {
+        if (web == null || origin == null || !web.isShown || !hasWindowFocus() || allowed(origin) == null) {
             finish()
             return
         }
+        // Leaving during a slow load or a hint timeout provides no evidence.
+        if (reading) setResult(RESULT_CANCELED) else setResult(RESULT_OK, Intent().putExtra("hint", "closed"))
+        if (loaded == null || allowed(origin) != loaded) return finish()
         collecting = true
         val generation = epoch
-        setResult(RESULT_CANCELED)
         val timeout = Runnable { if (!isDestroyed) finish() }
         web.postDelayed(timeout, 1500)
         try {

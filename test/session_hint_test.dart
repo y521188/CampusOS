@@ -81,6 +81,9 @@ for(const host of ['i.mooc.chaoxing.com','u.unipus.cn','www.icourse163.org']){
  assert.equal(read(host,['退出登录'],['input[type=password]']),'signIn');
  assert.equal(read(host,['我的课程'],[]),'unknown');
 }
+assert.equal(read('u.unipus.cn',[],['#SignIn']),'signIn');
+assert.equal(read('u.unipus.cn',[],['#SignIn'],true),'unknown');
+assert.equal(read('www.icourse163.org',[],['#SignIn']),'unknown');
 assert.equal(read('u.unipus.cn',['我的班级'],['.user-info']),'observed');
 assert.equal(read('www.icourse163.org',['我的学习'],['.avatar']),'observed');
 assert.equal(read('i.mooc.chaoxing.com',['课程'],['iframe']),'observed');

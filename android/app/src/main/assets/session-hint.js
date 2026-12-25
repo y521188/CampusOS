@@ -15,6 +15,7 @@
   const controls = [...document.querySelectorAll('a,button,[role=button],[role=menuitem],nav li,header span,.login,.logout')];
   const label = pattern => controls.some(el => visible(el) &&
     pattern.test((el.innerText || '').trim().replace(/\s+/g, '')));
+  if (host === 'u.unipus.cn' && has('#SignIn')) return 'signIn';
   if (has('input[type=password],input[autocomplete="one-time-code"]') ||
       label(/^(?:立即登录|登录|登录\/注册|登录注册|扫码登录|账号登录|登录帐号|登录账号|SignIn|LogIn)$/i)) return 'signIn';
   if (host === 'passport2.chaoxing.com' || host === 'sso.unipus.cn') return 'unknown';
