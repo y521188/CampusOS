@@ -131,6 +131,22 @@ func TestPairAndScan(t *testing.T) {
 	if state("a") != "[]" || strings.Count(state("b"), "verified") != 1 {
 		t.Fatal("revocation")
 	}
+	scan["id"] = do("b", "/batches", object{"course": "42", "links": []string{c}}, 200)["id"]
+	verify("b")
+	do("b", "/batches/scan", scan, 200)
+	tx, err := db.Begin()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Rollback()
+	q := request{tx, "b", digest(keys["b"])}
+	if q.lockSession() != nil {
+		t.Fatal("session")
+	}
+	if _, e := db.Exec("SELECT FROM cx_session WHERE actor='b' FOR UPDATE NOWAIT"); e == nil {
+		t.Fatal("logout may race commit")
+	}
+	tx.Rollback()
 	exec("DELETE FROM cx_session WHERE actor='b'")
 	do("b", "/links", nil, 401)
 

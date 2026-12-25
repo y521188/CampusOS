@@ -4,7 +4,9 @@ BEGIN;
 CREATE TABLE cx_session (
     digest bytea PRIMARY KEY CHECK (octet_length(digest)=32),
     actor text NOT NULL CHECK (actor ~ '^[a-z0-9_-]{1,64}$'),
-    valid_until timestamptz NOT NULL
+    valid_until timestamptz NOT NULL,
+    -- Column-level UPDATE privilege permits row locking, not editing identity.
+    guard boolean CHECK (guard IS NULL)
 );
 CREATE TABLE cx_activity (
     actor text NOT NULL,
@@ -33,8 +35,7 @@ CREATE TABLE cx_batch (
     owner_id text NOT NULL,
     course text NOT NULL,
     activity text,
-    expected integer NOT NULL CHECK (expected BETWEEN 0 AND 20),
-    UNIQUE(owner_id,course,activity)
+    expected integer NOT NULL CHECK (expected BETWEEN 0 AND 20)
 );
 -- Written only by a trusted scanner adapter after verifying the batch owner,
 -- user's session, course, QR challenge and activity against the platform.

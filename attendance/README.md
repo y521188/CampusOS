@@ -1,6 +1,6 @@
 # CampusOS 学习通签到协作服务
 
-Go 1.26+，PostgreSQL 17。仅协调邀请、选人和分享结果，不接收学习通凭据、原始二维码，不替任何人提交签到。使用独立数据库，管理员执行一次 schema.sql。应用角色只读 cx_session、cx_activity、cx_scan，可读写 cx_link、cx_batch、cx_choice。禁止应用角色建表或写入前三张表。
+Go 1.26+，PostgreSQL 17。仅协调邀请、选人和分享结果，不代签。管理员在独立库执行一次 schema.sql。应用角色可读写 cx_link、cx_batch、cx_choice。其余三表仅授予 SELECT，另授予 cx_session 的 UPDATE(guard) 以加行锁，该列恒为空。
 
 在本目录运行 `go test -count=1 ./...`。设置 TEST_DATABASE_URL 为一次性测试库的 lib/pq 键值连接串，需建 schema 权限，未设置会跳过集成测试。测试使用合成数据。
 设置 DATABASE_URL 和 INVITE_ORIGIN（受控 HTTPS 源，无尾斜杠），运行 `go run .`。仅监听 127.0.0.1:8080。上线前需配置 HTTPS 反向代理、按用户限流、禁记请求体和认证头，并由客户端关联邀请域名。不要将邀请片段发送给统计服务。

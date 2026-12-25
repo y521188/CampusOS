@@ -169,16 +169,20 @@ func (s server) handle(r *http.Request) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	// A slow body or lock wait must not extend the lifetime of a login.
-	var valid bool
-	err = q.QueryRow("SELECT EXISTS(SELECT FROM cx_session WHERE digest=$1 AND actor=$2 AND valid_until>clock_timestamp())", q.session, q.me).Scan(&valid)
-	if err != nil {
+	if err = q.lockSession(); err != nil {
 		return nil, err
 	}
-	if !valid {
-		return nil, denied
-	}
 	return output, q.Commit()
+}
+
+// Revalidate after waits and serialize logout with commit.
+func (q request) lockSession() error {
+	var valid bool
+	err := q.QueryRow("SELECT valid_until>clock_timestamp() FROM cx_session WHERE digest=$1 AND actor=$2 FOR SHARE", q.session, q.me).Scan(&valid)
+	if errors.Is(err, sql.ErrNoRows) || err == nil && !valid {
+		return denied
+	}
+	return err
 }
 
 func (q request) change(statement string, arg any) (object, error) {
