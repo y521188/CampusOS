@@ -7,12 +7,18 @@ import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 
 class MainActivity : FlutterActivity() {
+    private val archive by lazy { ChatArchive(this) }
+    private val documents = StudyDocuments(this)
     private var pending: MethodChannel.Result? = null
     private val consent = ModelConsent(this)
     private val dictation = Dictation(this)
 
     override fun cleanUpFlutterEngine(flutterEngine: FlutterEngine) {
+        archive.close()
+        documents.close()
         AppUpdates.detach(this)
+        research?.close()
+        research = null
         super.cleanUpFlutterEngine(flutterEngine)
     }
 
@@ -23,19 +29,24 @@ class MainActivity : FlutterActivity() {
 
     override fun onPause() {
         AppUpdates.pause(this)
+        research?.pause()
         dictation.pause()
         consent.cancel()
         super.onPause()
     }
 
+    private var research: PublicResearch? = null
     private val loginCode = 4192
     private var reading = false
 
     override fun configureFlutterEngine(engine: FlutterEngine) {
         super.configureFlutterEngine(engine)
+        archive.bind(engine.dartExecutor.binaryMessenger)
+        documents.bind(engine.dartExecutor.binaryMessenger)
         AppUpdates.bind(this, engine.dartExecutor.binaryMessenger)
         dictation.bind(engine.dartExecutor.binaryMessenger)
         consent.bind(engine.dartExecutor.binaryMessenger, ModelTransport)
+        research = PublicResearch(this).also { it.bind(engine.dartExecutor.binaryMessenger) }
         MethodChannel(engine.dartExecutor.binaryMessenger, "org.campusos/portal")
             .setMethodCallHandler { call, result ->
                 if (call.method == "theme") {
@@ -80,6 +91,7 @@ class MainActivity : FlutterActivity() {
 
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
+        if (documents.result(requestCode, resultCode, data)) return
         if (requestCode == loginCode) {
             val reply = pending
             pending = null
