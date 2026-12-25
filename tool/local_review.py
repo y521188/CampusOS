@@ -9,7 +9,7 @@ import sys
 import tempfile
 
 from check import assess, git, require, tally
-from review import GUIDES, screen, signed_text, report_failure
+from review import GUIDES, screen, signed_text, report_failure, owner_branch
 
 REPO = "y521188/CampusOS"
 KEY = Path.home() / ".campusos-review" / "votes_ed25519"
@@ -59,22 +59,36 @@ def vote(role, diff, ui):
         return decision(role, reply)
 
 
+def check_queue(number, head, base):
+    if "CAMPUS_QUEUE_HEAD" not in os.environ:
+        return
+    require(os.environ["CAMPUS_QUEUE_HEAD"] == head, "queue head changed")
+    pr = json.loads(subprocess.check_output(["gh","api",f"repos/{REPO}/pulls/{number}"]))
+    require(owner_branch(pr, REPO) and pr["state"] == "open" and not pr["draft"]
+            and pr["base"]["ref"] == "main" and pr["base"]["sha"] == base
+            and pr["head"]["sha"] == head, "queued PR changed")
+    tip = subprocess.check_output(["gh","api",f"repos/{REPO}/branches/main","--jq",".commit.sha"])
+    require(tip.decode().strip() == base, "queue base changed")
+
+
 def review(number):
     require(not git("status","--porcelain").strip(), "clean trusted checkout required")
     git("fetch","--no-tags","--no-recurse-submodules","https://github.com/" + REPO + ".git",
         "refs/heads/main", f"refs/pull/{number}/head")
     info = json.loads(subprocess.check_output(["gh","api",f"repos/{REPO}/pulls/{number}"]))
     base, head = info["base"]["sha"], info["head"]["sha"]
+    check_queue(number, head, base)
     require(info["state"] == "open" and info["base"]["ref"] == "main" and not info["draft"],
             "not ready")
     require(git("rev-parse","HEAD").strip() == base, "update trusted main first")
     git("merge-base","--is-ancestor",base,head)
-    spec, roles, ui = assess(base, head)
+    spec, roles, ui = assess(base, head, owner_branch(info, REPO))
     if not roles:
         print("No local votes required. See GitHub for owner approval policy.")
         return
     diff = git("diff","--no-ext-diff","--no-textconv","--no-renames",base,head,"--")
     votes = {role:vote(role, diff, ui) for role in roles}
+    check_queue(number, head, base)
     payload = signed_text(REPO, number, head, base, votes)
     signature = subprocess.check_output(["ssh-keygen","-Y","sign","-f",str(KEY),"-n","campusos"],
                                          input=payload.encode(), stderr=subprocess.PIPE).replace(b"\r\n", b"\n")

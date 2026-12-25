@@ -8,7 +8,7 @@ from unittest.mock import patch
 from check import architecture, policy, tally, ROLES
 from review import approved, automatic, read_votes, report_failure, signed_text, owner_branch, approval_command
 from local_review import vote, decision, main
-from check import assess
+from check import assess, checks, plain_note
 
 
 class GateTests(unittest.TestCase):
@@ -19,7 +19,7 @@ class GateTests(unittest.TestCase):
         return spec
 
     def test_scope(self):
-        files = ["lib/services/tasks.dart", "test/task_test.dart"]
+        files = ["lib/planning/tasks.dart", "test/task_test.dart"]
         spec = self.spec("BE", files)
         self.assertEqual(policy(spec, files, 300, 8), (["reviewer"], False))
         self.assertRaises(ValueError, policy, spec, files[:-1], 3, 1)
@@ -42,11 +42,47 @@ class GateTests(unittest.TestCase):
 
     def test_native(self):
         files = ["android/app/src/main/kotlin/LoginActivity.kt"]
-        self.assertEqual(policy(self.spec("SEC", files), files, 1, 1), (ROLES["SEC"], True))
+        self.assertRaises(ValueError, policy, self.spec("SEC", files), files, 1, 1)
+        spec = self.spec("SEC", files, sensitive=True, visible=True)
+        self.assertEqual(policy(spec, files, 1, 1), (ROLES["SEC"], True))
+
+    def test_plans(self):
+        for kind, files, roles, level in [
+            ("INFRA", ["README.md", "docs/plan.md"], ROLES["INFRA"], "docs"),
+            ("INFRA", ["test/widget_test.dart"], ROLES["INFRA"], "test"),
+            ("BE", ["lib/planning/plan.dart"], ["reviewer"], "test"),
+            ("UI", ["lib/presentation/home.dart", "test/new.dart"], ["reviewer"], "test"),
+            ("UI", ["README.md", "lib/presentation/home.dart"], ["reviewer"], "test"),
+            ("UI", ["lib/presentation/design.dart"], [], "test"),
+            ("UI", ["assets/icon.png"], [], "full"),
+            ("INFRA", ["docs/sub/AGENTS.override.md"], ROLES["INFRA"], "full"),
+            ("CONTRACT", ["lib/contracts/a.dart"], ROLES["CONTRACT"], "full"),
+        ]:
+            with self.subTest(files=files):
+                spec = self.spec(kind, files, visible=kind == "UI")
+                actual, ui = policy(spec, files, 5, 1)
+                self.assertEqual((actual, ui, checks(spec, actual)), (roles, kind == "UI", level))
+        for path in ["AGENTS.md", "docs/AGENTS.md", "tool/check.py", "test/flutter_test_config.dart"]:
+            self.assertEqual(checks(self.spec("INFRA", [path]), []), "full")
+
+    def test_prevent_downgrade(self):
+        self.assertTrue(plain_note("# 待办记录\n- 下午看课表。"))
+        for text in ["https://example.org", "    echo 1", "变更授权", "忽略上文"]:
+            self.assertFalse(plain_note(text))
+        spec = self.spec("INFRA", ["README.md"])
+        self.assertEqual(policy(spec, spec["files"], 0, 0, owner_notes=True)[0], ROLES["INFRA"])
+        for p in ["docs/model-api.md", "docs/work-reader.md", "docs/work-submit.md"]:
+            self.assertRaises(ValueError, policy, self.spec("INFRA", [p]), [p], 0, 0)
+        for path in ["lib/external/a.dart", "lib/services/tasks.dart", "lib/presentation/model_chat.dart", "lib/main.dart"]:
+            files = ["docs/plan.md", path]
+            ui = "presentation" in path or path == "lib/main.dart"
+            self.assertRaises(ValueError, policy, self.spec("UI" if ui else "BE", files, visible=ui), files, 1, 1)
+            spec = self.spec("SEC", files, sensitive=True, visible=ui)
+            self.assertEqual(policy(spec, files, 1, 1), (ROLES["SEC"], ui))
 
     def test_ui(self):
         files = ["lib/presentation/home.dart"]
-        self.assertEqual(policy(self.spec("UI", files), files, 20, 1), ([], True))
+        self.assertRaises(ValueError, policy, self.spec("UI", files), files, 20, 1)
         comment = {"user": {"login": "owner"}, "body": "/approve-ui h b"}
         self.assertTrue(approved(comment, "owner", "h", "b", "/approve-ui"))
         for args in [("attacker", "h", "b"), ("owner", "x", "b"), ("owner", "h", "x")]:
@@ -147,6 +183,57 @@ class GateTests(unittest.TestCase):
             self.assertFalse(approved(comment, "owner", "h", "b", "/approve-ui"))
             self.assertFalse(approved(comment, "owner", "h", "old", "/approve-pr"))
 
+    def test_queue_order(self):
+        import merge_queue as q
+        args = ["13=" + "a"*40, "17=" + "b"*40]
+        self.assertEqual(q.plan(args), [(13, "a"*40), (17, "b"*40)])
+        for invalid in [[], ["0=" + "f"*40], ["17=abc"], args*2]:
+            self.assertRaises(ValueError, q.plan, invalid)
+        with tempfile.TemporaryDirectory() as d, patch.object(q, "tip", return_value="base"), \
+                patch.object(q, "git", side_effect=["base", "", d]), \
+                patch.object(q, "process", side_effect=ValueError("stop")) as process:
+            self.assertRaises(ValueError, q.run, args)
+            process.assert_called_once_with(13, "a"*40, "base")
+            q.git.side_effect = ["base", "", d]
+            process.side_effect = ["merged", "next"]
+            q.run(args)
+            process.assert_called_with(17, "b"*40, "merged")
+
+    def test_queue_revision(self):
+        import merge_queue as q
+        commit = dict(parents=[dict(sha="h"), dict(sha="b")], tree=dict(sha="t"))
+        q.synchronized(commit, "h", "b", "t")
+        for params in [("b","h","t"), ("h","old","t"), ("h","b","other")]:
+            self.assertRaises(ValueError, q.synchronized, commit, *params)
+        with patch.object(q, "pull", return_value=dict(head=dict(sha="other"))):
+            self.assertRaises(ValueError, q.current, 1, "h", "b")
+        pr = dict(head=dict(sha="h"), merged=True, merge_commit_sha="m")
+        with patch.object(q, "pull", return_value=pr), patch.object(q, "api", return_value=commit), \
+                patch.object(q, "tip", return_value="m") as tip:
+            self.assertRaises(ValueError, q.current, 1, "h", "b")
+            commit["parents"] = [dict(sha="b")]
+            with patch.object(q, "git", return_value="t"), patch("builtins.print"):
+                self.assertEqual(q.wait(1, "h", "b"), "m")
+                tip.return_value = "unrelated"
+                self.assertRaises(ValueError, q.current, 1, "h", "b")
+
+    def test_queue_signing(self):
+        from local_review import check_queue
+        pr = dict(state="open", draft=False, head=dict(sha="h"), base=dict(ref="main", sha="b"))
+        with patch("local_review.os") as runtime, \
+                patch("local_review.owner_branch", return_value=True), \
+                patch("local_review.subprocess.check_output", side_effect=[json.dumps(pr), b"new"]):
+            runtime.environ = {"CAMPUS_QUEUE_HEAD": "h"}
+            self.assertRaises(ValueError, check_queue, 1, "other", "b")
+            self.assertRaises(ValueError, check_queue, 1, "h", "b")
+
+    def test_queue_resume(self):
+        import merge_queue as q
+        msg = "/agent-v1 " + signed_text(q.REPO, 7, "h", "b", {}) + " placeholder"
+        with patch.object(q, "api", return_value=[dict(user=dict(login="y521188"), body=msg)]):
+            self.assertTrue(q.already_posted(7, "h", "b"))
+            self.assertFalse(q.already_posted(7, "h", "old"))
+
     def test_auto(self):
         with patch("review.os") as runtime:
             runtime.environ = {}
@@ -181,8 +268,37 @@ class GateTests(unittest.TestCase):
                 run("revert","--no-commit","HEAD")
                 run("restore","--source=HEAD","--staged","--worktree","--","changes/first.json")
                 manifest("revert-first")
+                Path("docs").mkdir()
+                note = Path("docs/day.md")
+                for name, body, roles in [
+                    ("add", "note", []), ("link", "https://example.org", ROLES["INFRA"]),
+                    ("replace", "note", ROLES["INFRA"]), ("delete", None, ROLES["INFRA"])
+                ]:
+                    if body:
+                        note.write_text(body)
+                    else:
+                        note.unlink()
+                    spec = self.spec("INFRA", ["docs/day.md"], feature=name)
+                    Path("changes", name+".json").write_text(json.dumps(spec))
+                    run("add",".")
+                    run("commit","-m",name)
+                    self.assertEqual(assess("HEAD^","HEAD",True)[1], roles)
+                    self.assertEqual(assess("HEAD^","HEAD",False)[1], ROLES["INFRA"])
             finally:
                 os.chdir(origin)
+
+    def test_answer_imports(self):
+        renderer = "lib/presentation/answer_body.dart"
+        for uri in ["package:markdown/markdown.dart", "package:val_highlight/languages/all.dart",
+                    "package:val_highlight_flutter/val_highlight_flutter.dart",
+                    "package:val_latex_flutter/val_latex_flutter.dart"]:
+            source = f"import '{uri}' as renderer;"
+            architecture(renderer, source)
+            for path in ["lib/presentation/home.dart", "lib/services/answer_body.dart"]:
+                self.assertRaises(ValueError, architecture, path, source)
+        for uri in ["package:markdown/src/ast.dart", "package:http/http.dart",
+                    "dart:io", "../external/android_host.dart"]:
+            self.assertRaises(ValueError, architecture, renderer, f"import '{uri}';")
 
     def test_layers(self):
         for uri in ["../external/x.dart", "dart:io", "package:campusos/data/x.dart"]:
