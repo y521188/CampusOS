@@ -1,0 +1,12 @@
+{
+  "feature": "question-ocr",
+  "type": "INFRA",
+  "goal": "为本机识题提供系统选图、照片方向读取和随包中文识别依赖",
+  "files": [
+    "android/app/build.gradle.kts"
+  ],
+  "visible": false,
+  "sensitive": true,
+  "acceptance": "Android 调试包可构建并包含文字识别模型，独立依赖变更不启用相机或向模型传图。",
+  "rollback": "回退本次变更，先撤回依赖本功能的接入"
+}
