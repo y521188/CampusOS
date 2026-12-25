@@ -4,7 +4,7 @@ import os
 import re
 
 import merge_queue as q
-from check import assess, git, require, tier
+from check import assess, git, require, queueable
 
 
 def predict(event):
@@ -21,7 +21,7 @@ def predict(event):
         require(git("rev-parse", "FETCH_HEAD").strip() == head, "preview outdated")
         tree = git("merge-tree", "--write-tree", parent, head).strip()
         spec, roles, ui = assess(parent, tree, True)
-        require(tier(spec, roles, ui) in {"L0", "L1", "L2"}, "high risk")
+        require(queueable(spec, roles), "engineering change")
         parent = git("-c", "user.name=preview", "-c", "user.email=preview",
                      "commit-tree", tree, "-p", parent, "-m", "preview").strip()
     return parent

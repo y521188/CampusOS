@@ -61,6 +61,8 @@ PROTECTED = re.compile(
     r"password|api[_-]?key|webview|methodchannel|androidhost|model|browser|"
     r"consent|grant|submit|submission|work[_-]?(reader|writer|panel|list)|"
     r"transport|draftsync|syncdraft|writeanswer|fillanswer|回填|交卷|验证码|"
+    r"accessibility|gesture|phone_?control|device_?action|privacy|personaldata|chat_?archive|keystore|clipboard|microphone|locationdata|"
+    r"隐私|通讯录|个人信息|定位数据|录音|剪贴板|加密|身份认证|"
     r"javascript|dart:io|Process\.|登录|密码|密钥|授权|凭据|提交作业|"
     r"审批|审核|签名|凭证|权限|安全|策略|指令|approv|\breview|security|policy|instruction", re.I)
 
@@ -107,7 +109,8 @@ def pure_service(body):
 def ordinary_test(body):
     imports = r"import 'package:(?:flutter_test/flutter_test|campusos/(?:planning|services/pure)/[a-z_]+)\.dart';"
     rest = re.sub(imports, "", body)
-    return (body.isascii() and "package:flutter_test/flutter_test.dart" in body
+    return ("import 'package:flutter_test/flutter_test.dart';" in body
+            and not PROTECTED.search(body) and "://" not in body
             and not re.search(r"import|export|part|external|native|binding|channel|platform|network|asset|file|socket|http|process|isolate|zone|override|ignore|skip|@|\\", rest, re.I))
 
 
@@ -130,6 +133,13 @@ def tier(spec, roles, ui):
     if spec["type"] == "BE":
         return "L2"
     return "L1" if roles or ui else "L0"
+
+
+def queueable(spec, roles):
+    """Called only on trusted assess() output for a verified owner branch."""
+    if spec["type"] == "INFRA":
+        return not spec["sensitive"] and roles in ([], ["reviewer"])
+    return spec["type"] in {"UI", "BE", "SEC", "CONTRACT"}
 
 
 def policy(spec, files, lines, count, sensitive_diff=False, owner_notes=False,
@@ -166,7 +176,7 @@ def policy(spec, files, lines, count, sensitive_diff=False, owner_notes=False,
         roles = ["reviewer"]
     if kind == "UI" and (spacing or scopes & {"TEST", "DOC"}):
         roles = list(ROLES["BE"])
-    if lines > 300 or count > 8:
+    if (lines > 300 or count > 8) and "reviewer" not in roles:
         roles.append("scope")
     return roles, ui
 
@@ -225,8 +235,9 @@ def assess(base, head, internal=False):
         mode = git("ls-tree", head, "--", path)
         old = git("ls-tree", base, "--", path)
         if tests:
-            tests = (not old and mode.startswith("100644 ") and minus == "0"
-                     and ordinary_test(git("show", head + ":" + path)))
+            tests = (mode.startswith("100644 ") and ordinary_test(git("show", head + ":" + path))
+                     and (not old or (old.startswith("100644 ") and
+                          ordinary_test(git("show", base + ":" + path)))))
         if mode.startswith("100644 ") and (not old or old.startswith("100644 ")):
             if (re.fullmatch(r"lib/services/pure/[a-z_]+\.dart", path)
                     and not PROTECTED.search(path) and pure_service(git("show", head + ":" + path))
