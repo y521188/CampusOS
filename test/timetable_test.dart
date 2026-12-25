@@ -14,13 +14,8 @@ void main() {
     expect(a.clashes(Course.row(a.data)), isTrue);
     expect(() => spreadsheet([row, row]), throwsFormatException);
     for (final i in [3, 4, 5, 6, 7]) {
-      expect(
-        () => spreadsheet([
-          columns,
-          [...row]..[i] = '0',
-        ]),
-        throwsFormatException,
-      );
+      final bad = [...row]..[i] = '0';
+      expect(() => spreadsheet([columns, bad]), throwsFormatException);
     }
   });
 
@@ -67,6 +62,7 @@ void main() {
     await tap(find.text('Excel 导入'));
     await tap(find.text('确认加入'));
     expect(jsonDecode(saved!)[1], hasLength(1));
+    expect(find.textContaining(RegExp('^周[六日]')), findsNWidgets(2));
     await tap(find.byIcon(Icons.add));
     await tap(find.text('手动添加'));
     await t.enterText(find.byType(TextFormField).first, '体育');

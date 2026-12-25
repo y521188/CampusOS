@@ -268,15 +268,13 @@ class _TimetableState extends State<Timetable> {
   }
 
   Widget grid(List<Course> items, DateTime start) {
-    if (items.isEmpty) return const Center(child: Text('本周暂无课程'));
-    final count = items.any((c) => c.day > 5) ? 7 : 5;
     Widget cell(Course c) {
       final color = [accent(context), Colors.teal, Colors.deepOrange, Colors.indigo, Colors.pink][c.name.hashCode % 5];
       return InkWell(
         onTap: busy ? null : () => run(() => details(c), '保存失败，请重试'),
         child: Container(
           margin: const EdgeInsets.all(2),
-          padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 10),
+          padding: const EdgeInsets.symmetric(horizontal: 2, vertical: 10),
           decoration: BoxDecoration(
             color: color.withValues(alpha: dark(context) ? 0.27 : 0.13),
             borderRadius: BorderRadius.circular(10),
@@ -306,7 +304,7 @@ class _TimetableState extends State<Timetable> {
         TableRow(
           children: [
             const SizedBox(),
-            for (int i = 0; i < count; i++)
+            for (int i = 0; i < days.length; i++)
               Padding(
                 padding: const EdgeInsets.only(bottom: 10),
                 child: Text(
@@ -326,7 +324,7 @@ class _TimetableState extends State<Timetable> {
               Center(
                 child: Text('$n', style: TextStyle(color: muted(context))),
               ),
-              for (int d = 1; d <= count; d++)
+              for (int d = 1; d <= days.length; d++)
                 Column(
                   children: [
                     for (final c in items)
@@ -344,6 +342,7 @@ class _TimetableState extends State<Timetable> {
           Padding(padding: const EdgeInsets.symmetric(vertical: 12), child: table),
           radius: panelRadius,
         ),
+        if (items.isEmpty) const Center(child: Text('本周暂无课程')),
       ],
     );
   }
