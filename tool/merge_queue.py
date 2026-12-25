@@ -1,5 +1,6 @@
 """Run from trusted main. Only GitHub synchronizes candidates or merges into main."""
 import json
+from concurrent.futures import ThreadPoolExecutor
 import os
 from pathlib import Path
 import re
@@ -59,13 +60,40 @@ def pinned(number, head):
     require(not pr["merged"] and pr["head"]["sha"] == head, "expected open pinned PR")
 
 
-def prepare(number, head, base, directory):
-    fetch(URL, f"refs/pull/{number}/head")
-    require(git("rev-parse", "FETCH_HEAD").strip() == head, "head changed")
+def preflight(number, head, base, directory, cached=None):
     tree = git("merge-tree", "--write-tree", base, head).strip()
     require(SHA.fullmatch(tree), "conflict")
-    subprocess.run([sys.executable, "-B", "tool/check.py", "--plan", base, tree],
-                   cwd=directory, check=True)
+    # The trusted tools, baseline tree and merged tree must match byte for byte.
+    key = (number, head, git("rev-parse", base + "^{tree}").strip(), tree,
+           git("-C", directory, "rev-parse", "HEAD:tool").strip())
+    if cached != key:
+        subprocess.run([sys.executable, "-B", "tool/check.py", "--plan", base, tree],
+                       cwd=directory, check=True, timeout=180)
+    else:
+        print(f"Reused tree checks for #{number}", flush=True)
+    return key
+
+
+def preview(item, predecessor, directory):
+    number, head = item
+    try:
+        pinned(number, head)
+        # Do not touch FETCH_HEAD while the current reviewer is fetching refs.
+        read_output(["git", "fetch", "--no-write-fetch-head", "--no-tags",
+                     "--no-recurse-submodules", URL, f"refs/pull/{number}/head"])
+        pinned(number, head)
+        result = preflight(number, head, predecessor, directory)
+        print(f"Preflight passed for #{number}", flush=True)
+        return result
+    except (ValueError, OSError, subprocess.SubprocessError):
+        print(f"Preflight unavailable for #{number}; recheck at queue front", flush=True)
+        return None
+
+
+def prepare(number, head, base, directory, cached):
+    fetch(URL, f"refs/pull/{number}/head")
+    require(git("rev-parse", "FETCH_HEAD").strip() == head, "head changed")
+    tree = preflight(number, head, base, directory, cached)[3]
     if git("merge-base", base, head).strip() == base:
         return head
     pinned(number, head)
@@ -144,7 +172,7 @@ def wait(number, head, base):
     raise TimeoutError("merge pending")
 
 
-def process(number, head, base):
+def process(number, head, base, following, cached):
     pinned(number, head)
     require(tip() == base, "unexpected main")
     print(f"Preparing #{number} on {base}", flush=True)
@@ -154,15 +182,18 @@ def process(number, head, base):
         directory = str(Path(root, "main"))
         git("worktree", "add", "--detach", directory, base)
         try:
-            head = prepare(number, head, base, directory)
+            head = prepare(number, head, base, directory, cached)
             fetch(URL, f"refs/pull/{number}/head")
             require(git("rev-parse", "FETCH_HEAD").strip() == head, "head changed")
-            if not current(number, head, base)["merged"] and not already_posted(number, head, base):
-                subprocess.run([sys.executable, "-B", "tool/local_review.py", str(number)],
-                               cwd=directory, check=True, env=dict(os.environ, CAMPUS_QUEUE_HEAD=head))
+            with ThreadPoolExecutor(max_workers=1) as pool:
+                pending = pool.submit(preview, following, head, directory) if following else None
+                if not current(number, head, base)["merged"] and not already_posted(number, head, base):
+                    subprocess.run([sys.executable, "-B", "tool/local_review.py", str(number)],
+                                   cwd=directory, check=True, env=dict(os.environ, CAMPUS_QUEUE_HEAD=head))
+                merged = wait(number, head, base)
+                return merged, pending.result() if pending else None
         finally:
             git("worktree", "remove", directory)
-    return wait(number, head, base)
 
 
 def checkpoint(path, args, index, base):
@@ -211,10 +242,12 @@ def run(args):
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         state = common / "campus-queue.json"
         start = recover(state, args, items, base) if resume else 0
+        cached = None
         for index in range(start, len(items)):
             number, head = items[index]
             checkpoint(state, args, index, base)
-            base = process(number, head, base)
+            following = items[index + 1] if index + 1 < len(items) else None
+            base, cached = process(number, head, base, following, cached)
         state.unlink(missing_ok=True)
 
 
