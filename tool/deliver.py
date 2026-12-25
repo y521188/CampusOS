@@ -7,7 +7,7 @@ import subprocess
 import time
 
 import merge_queue as q
-from check import assess, git, require, tier
+from check import assess, git, require, queueable
 from local_review import REPO
 from queue_io import fetch
 
@@ -15,7 +15,7 @@ from queue_io import fetch
 def permit(base, head, accepted):
     tree = git("merge-tree", "--write-tree", base, head).strip()
     spec, roles, ui = assess(base, tree, True)
-    require(tier(spec, roles, ui) in {"L0", "L1", "L2"}, "use high-risk process")
+    require(queueable(spec, roles), "engineering changes need separate manual merge")
     if ui:
         require(accepted == base and git("merge-base", base, head).strip() == base,
                 "owner acceptance required for current head and base")

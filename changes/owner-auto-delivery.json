@@ -1,0 +1,18 @@
+{
+  "feature": "owner-auto-delivery",
+  "type": "INFRA",
+  "goal": "允许所有者将评审通过的应用变更和普通测试交给自动队列处理",
+  "files": [
+    "AGENTS.md",
+    "CONTRIBUTING.md",
+    "tool/check.py",
+    "tool/deliver.py",
+    "tool/predict.py",
+    "tool/review.py",
+    "tool/test_check.py"
+  ],
+  "visible": false,
+  "sensitive": true,
+  "acceptance": "普通测试新增和修改单审，敏感票和契约票不可缺，界面未验收及工程规则不能自动交付",
+  "rollback": "回退本次流程和文档调整，保留原主线保护及已签票据"
+}

@@ -1,0 +1,17 @@
+{
+  "feature": "batch-validation",
+  "type": "INFRA",
+  "goal": "按实际文件树批量验证关联 PR 并逐条受保护交付",
+  "files": [
+    ".github/workflows/ci.yml",
+    "AGENTS.md",
+    "CONTRIBUTING.md",
+    "tool/batch.py",
+    "tool/check.py",
+    "tool/test_check.py"
+  ],
+  "visible": false,
+  "sensitive": true,
+  "acceptance": "验证候选或验收变化会中断，规则变更无法进入批次，合并仍锁定受验候选和主线并保留逐条签名与检查",
+  "rollback": "回退批量入口、分层读取优化和构建分流，保留单条交付"
+}

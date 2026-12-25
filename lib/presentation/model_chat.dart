@@ -363,44 +363,61 @@ class _ChatState extends State<_Chat> {
     final thread = chats.current;
     thread.error = null;
     chats.busy.value = true;
+    if (thread.tools) {
+      final reply = await useTool(thread, question);
+      if (reply.answer != null) thread.tools = false;
+      return finish(thread, question, reply);
+    }
     ModelReply reply;
     try {
-      if (thread.tools) {
-        final answer = await runStudyRequest(
-          context,
-          provider: choice.provider,
-          model: choice.model,
-          question: question,
-          current: () => current(thread, question),
-        );
-        reply = (answer: answer, error: answer == null ? 'stopped' : null);
+      final sendApproved = await widget.session.requestApproval(
+        choice,
+        question,
+      );
+      if (!mounted ||
+          sendApproved == null ||
+          chats.current != thread ||
+          ModelScope.of(context) != widget.session ||
+          widget.session.selected != choice ||
+          input.text != question ||
+          ModalRoute.of(context)?.isCurrent != true) {
+        reply = (answer: null, error: 'denied');
       } else {
-        final sendApproved = await widget.session.requestApproval(
-          choice,
-          question,
-        );
-        if (!mounted ||
-            sendApproved == null ||
-            chats.current != thread ||
-            ModelScope.of(context) != widget.session ||
-            widget.session.selected != choice ||
-            input.text != question ||
-            ModalRoute.of(context)?.isCurrent != true) {
-          reply = (answer: null, error: 'denied');
-        } else {
-          reply = await sendApproved();
-        }
+        reply = await sendApproved();
       }
     } catch (_) {
       reply = (answer: null, error: 'unavailable');
     }
+    return finish(thread, question, reply);
+  }
+
+  Future<ModelReply> useTool(_Conversation thread, String question) async {
+    try {
+      final answer = await runStudyRequest(
+        context,
+        provider: choice.provider,
+        model: choice.model,
+        question: question,
+        current: () => current(thread, question),
+      );
+      return (answer: answer, error: answer == null ? 'stopped' : null);
+    } catch (_) {
+      return (answer: null, error: 'toolFailed');
+    }
+  }
+
+  Future<void> finish(
+    _Conversation thread,
+    String question,
+    ModelReply reply,
+  ) async {
     if (reply.answer case final text?) {
       thread.history.insert(0, (question: question, answer: text));
       thread.draft = '';
-      thread.tools = false;
     } else {
       thread.error = switch (reply.error) {
         'denied' => '已取消或未授权，未发送。',
+        'toolFailed' => '工具请求失败。请检查网络、模型的工具支持和资料内容，草稿已保留。',
         'stopped' => '工具流程已停止，草稿已保留。已发出的请求无法撤回。',
         'invalid' => '请检查模型名和问题，移除敏感内容。',
         _ => '暂时无法获取回复，未自动重试。',

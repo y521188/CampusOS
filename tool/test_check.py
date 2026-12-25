@@ -36,7 +36,9 @@ class GateTests(unittest.TestCase):
         files = ["lib/data/x.dart"]
         spec = self.spec("BE", files)
         for lines, count in [(301, 1), (1, 9)]:
-            self.assertIn("scope", policy(spec, files, lines, count)[0])
+            self.assertEqual(policy(spec, files, lines, count)[0], ["reviewer"])
+            infra = self.spec("INFRA", ["tool/a.py"])
+            self.assertIn("scope", policy(infra, infra["files"], lines, count)[0])
         for lines, count in [(601, 1), (1, 16)]:
             self.assertRaises(ValueError, policy, spec, files, lines, count)
 
@@ -72,7 +74,7 @@ class GateTests(unittest.TestCase):
             spec = self.spec("SEC", files, visible=True, sensitive=True)
             roles, ui = policy(spec, files, 301, 1, sensitive_diff=True)
             self.assertTrue(ui)
-            self.assertEqual(roles, ["security", "reviewer", "scope"])
+            self.assertEqual(roles, ["security", "reviewer"])
             self.assertEqual(checks(spec, roles), "test")
             self.assertRaises(ValueError, tally, "SEC", roles, dict.fromkeys(roles, "REJECT"))
         for path in ["android/app/src/main/AndroidManifest.xml", "android/app/src/main/X.kt",
@@ -104,6 +106,11 @@ class GateTests(unittest.TestCase):
         from check import tier, pure_service, spacing_only, ordinary_test
         test = "import 'package:flutter_test/flutter_test.dart';\nvoid main() {}"
         self.assertTrue(ordinary_test(test))
+        self.assertTrue(ordinary_test(test + "// 中文回归测试"))
+        self.assertFalse(ordinary_test(test + "// chat_archive"))
+        for name in ["chat_archive", "clipboard", "privacy"]:
+            files = [f"lib/presentation/{name}.dart"]
+            self.assertRaises(ValueError, policy, self.spec("UI", files, visible=True), files, 2, 1)
         self.assertFalse(ordinary_test(test + "import 'dart:ffi';"))
         for body in ["void mutate(List<int> x) => x.clear();", "import 'dart:io';", "Account x;", "external int f();", "login();",
                      "import '../service.dart';", "String url='https://example.org';"]:
@@ -412,9 +419,14 @@ class GateTests(unittest.TestCase):
         self.assertEqual(allow("BE", ["reviewer"]), "tree")
         self.assertRaises(ValueError, allow, "UI", [], True)
         self.assertRaises(ValueError, allow, "UI", [], True, "b", "old")
-        self.assertRaises(ValueError, allow, "SEC", ROLES["SEC"])
+        self.assertEqual(allow("SEC", ROLES["SEC"]), "tree")
+        self.assertEqual(allow("SEC", ROLES["SEC"], True, "b"), "tree")
+        self.assertRaises(ValueError, allow, "SEC", ROLES["SEC"], True)
+        self.assertRaises(ValueError, allow, "SEC", ROLES["SEC"], True, "old")
+        self.assertEqual(allow("CONTRACT", ROLES["CONTRACT"]), "tree")
+        self.assertEqual(allow("INFRA", ["reviewer"]), "tree")
         self.assertRaises(ValueError, allow, "INFRA", ROLES["INFRA"])
-        self.assertRaises(ValueError, allow, "BE", ["reviewer", "scope"])
+        self.assertEqual(allow("BE", ["reviewer", "scope"]), "tree")
 
     def test_delivery_protections(self):
         import deliver as d
@@ -462,6 +474,10 @@ class GateTests(unittest.TestCase):
             runtime.environ["AUTO_MERGE_VERIFIED"] = "true"
             self.assertTrue(automatic({"type":"BE"}, False))
             self.assertFalse(automatic({"type":"INFRA"}, False))
+            test = self.spec("INFRA", ["test/order_test.dart"])
+            self.assertTrue(automatic(test, False, ["reviewer"]))
+            self.assertFalse(automatic(test, False, ROLES["INFRA"]))
+            self.assertFalse(automatic(test, True, ["reviewer"]))
             self.assertFalse(automatic({"type":"BE"}, True))
 
     def test_squash_and_rollback(self):
@@ -497,6 +513,19 @@ class GateTests(unittest.TestCase):
                 run("commit","-m","tests")
                 self.assertEqual(assess("HEAD^","HEAD",True)[1], ["reviewer"])
                 self.assertEqual(assess("HEAD^","HEAD",False)[1], ROLES["INFRA"])
+                for name, content, expected in [
+                    ("edit", "import 'package:flutter_test/flutter_test.dart';\nvoid main() {} // 排序", ["reviewer"]),
+                    ("drop", None, ROLES["INFRA"]),
+                ]:
+                    if content:
+                        Path(file).write_text(content, encoding="utf8")
+                    else:
+                        Path(file).unlink()
+                    Path("changes", name+".json").write_text(json.dumps(self.spec("INFRA", [file], feature=name)))
+                    run("add",".")
+                    run("commit","-m",name)
+                    self.assertEqual(assess("HEAD^","HEAD",True)[1], expected)
+                    self.assertEqual(assess("HEAD^","HEAD",False)[1], ROLES["INFRA"])
                 Path("docs").mkdir()
                 note = Path("docs/day.md")
                 for name, body, roles in [
@@ -515,6 +544,66 @@ class GateTests(unittest.TestCase):
                     self.assertEqual(assess("HEAD^","HEAD",False)[1], ROLES["INFRA"])
             finally:
                 os.chdir(origin)
+
+    def test_batch_gates(self):
+        import batch as b
+        items = [(1, "h", "a", False), (2, "j", "b", True)]
+        b.authorize(items, "b", {2: "b"})
+        for tree, accepted in [("a", {2: "b"}), ("b", {}), ("b", {2: "a"}), ("b", {1: "a", 2: "b"})]:
+            self.assertRaises(ValueError, b.authorize, items, tree, accepted)
+        with patch.object(b.q, "pinned"), patch.object(b.q, "tip", return_value="base"), \
+                patch.object(b, "git", return_value="changed"), patch.object(b.q, "process") as process:
+            self.assertRaises(ValueError, b.land, items[1], "base")
+            process.assert_not_called()
+
+    def test_batch_forecast(self):
+        import batch as b
+        base, first, second, combined = (x * 40 for x in "abcd")
+        with patch.object(b.q, "pinned"), patch.object(b, "fetch"), patch.object(b, "layers") as layers, \
+                patch.object(b, "assess") as assess, patch.object(b, "git") as git:
+            git.side_effect = [first, first, "preview", second, combined, "result"]
+            assess.side_effect = [(self.spec("BE", ["lib/data/a.dart"]), ["reviewer"], False),
+                                  (self.spec("SEC", ["android/app/src/X.kt"], sensitive=True), ROLES["SEC"], True)]
+            self.assertEqual(b.forecast(base, [(1, first), (2, second)]),
+                             [(1, first, first, False), (2, second, combined, True)])
+            self.assertEqual(git.call_args_list[4].args, ("merge-tree", "--write-tree", "preview", second))
+            layers.assert_called_once_with("result")
+            git.side_effect = [first, first]
+            assess.side_effect = [(self.spec("INFRA", ["tool/check.py"]), ROLES["INFRA"], False)]
+            self.assertRaises(ValueError, b.forecast, base, [(1, first)])
+
+    def test_batch_squash(self):
+        import batch as b
+        step = (3, "candidate", "tested", True)
+        with patch.object(b.q, "pinned"), patch.object(b.q, "tip", return_value="base"), \
+                patch.object(b, "git") as git, patch.object(b.deliver, "protection"), \
+                patch.object(b.deliver, "finish") as finish, patch.object(b.deliver, "verify") as verify, \
+                patch.object(b.q, "process") as process, patch.object(b.q, "api", return_value={"tree":{"sha":"tested"}}):
+            def execute(n, h, base, following, cached, checked):
+                checked(n, "synced", base)
+                return "squash", None
+            process.side_effect = execute
+            git.side_effect = ["tested", "wrong"]
+            self.assertRaises(ValueError, b.land, step, "base")
+            finish.assert_not_called()
+            git.side_effect = ["tested", "tested"]
+            self.assertEqual(b.land(step, "base"), "squash")
+            finish.assert_called_once_with(3, "synced", "base")
+            verify.assert_called_once_with("squash", started=True)
+
+    def test_batch_layers(self):
+        import check
+        files = "100644 blob a\tlib/data/a.dart\0" + "100644 blob a\tlib/data/b.dart\0"
+        with patch.object(check, "git", return_value=files), patch.object(check, "architecture") as read, \
+                patch.object(check.subprocess, "check_output") as objects:
+            objects.return_value = "a blob 4\n中\n\n".encode()*2
+            check.layers("tree")
+            self.assertEqual(read.call_count, 2)
+            self.assertEqual(read.call_args.args, ("lib/data/b.dart", "中\n"))
+            objects.assert_called_once_with(["git", "cat-file", "--batch"], input=b"a\na\n")
+            for data in [b"b blob 1\na\n", b"a blob 8\na\n", b"a missing\n"]:
+                objects.return_value = data
+                self.assertRaises(ValueError, check.layers, "tree")
 
     def test_answer_imports(self):
         renderer = "lib/presentation/answer_body.dart"
