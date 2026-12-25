@@ -16,6 +16,7 @@ import java.util.concurrent.atomic.AtomicBoolean
 internal class PublicResearch(private val host: Activity) {
     private class Job(val id: Int, val reply: MethodChannel.Result) {
         val done = AtomicBoolean()
+        var deadline: Runnable? = null
         @Volatile var call: Call? = null
         var prompt: AlertDialog? = null
     }
@@ -29,7 +30,9 @@ internal class PublicResearch(private val host: Activity) {
         val current = MethodChannel(messenger, "org.campusos/public-web")
         channel = current
         current.setMethodCallHandler { call, reply ->
-            val id = call.argument<Int>("id") ?: return@setMethodCallHandler reply.error("invalid", null, null)
+            val args = call.arguments as? Map<*, *>
+            val id = args?.get("id") as? Int
+            if (id == null || id <= 0) return@setMethodCallHandler reply.error("invalid", null, null)
             if (call.method == "cancel") {
                 pending?.takeIf { it.id == id }?.let { finish(it) }
                 return@setMethodCallHandler reply.success(null)
@@ -38,8 +41,8 @@ internal class PublicResearch(private val host: Activity) {
             if (pending != null || host.isFinishing || host.isDestroyed || !host.hasWindowFocus()) {
                 return@setMethodCallHandler reply.error("busy",null,null)
             }
-            val input = call.argument<String>("input").orEmpty()
-            val mode = call.argument<String>("mode").orEmpty()
+            val input = (args["input"] as? String).orEmpty()
+            val mode = (args["mode"] as? String).orEmpty()
             val target = runCatching { PublicWeb.destination(mode,input) }.getOrNull()
                 ?: return@setMethodCallHandler reply.error("invalid",null,null)
             val job = Job(id, reply)
@@ -70,7 +73,9 @@ internal class PublicResearch(private val host: Activity) {
                             host.isFinishing || host.isDestroyed) return@setOnClickListener
                         job.prompt = null
                         dialog.dismiss()
-                        main.postDelayed({ finish(job,error="timeout") }, 23000)
+                        val deadline = Runnable { finish(job,error="timeout") }
+                        job.deadline = deadline
+                        main.postDelayed(deadline, 23000)
                         pool.execute {
                             try {
                                 if (job.done.get()) return@execute
@@ -100,6 +105,7 @@ internal class PublicResearch(private val host: Activity) {
     private fun finish(job: Job, result: Any? = null, error: String? = null) {
         if (pending !== job || job.done.getAndSet(true)) return
         pending = null
+        job.deadline?.let { main.removeCallbacks(it) }
         job.prompt?.dismiss()
         job.call?.cancel()
         job.call = null

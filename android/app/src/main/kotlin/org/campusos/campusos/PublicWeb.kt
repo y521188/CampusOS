@@ -19,7 +19,7 @@ import org.jsoup.Jsoup
 internal object PublicWeb {
     const val MAX_BYTES = 1_048_576
     private val privateData = Regex(
-        """(?i)(?:passw(?:or)?d|密钥|密码|学号|token|cookie|auth(?:orization)?|session|sid|sig(?:nature)?|key|secret|code)\s*[:=：]|bearer\s+|sk-[a-z0-9_-]{10,}|1[3-9]\d{9}|\S+@\S+\.\S+"""
+        """(?i)(?:passw(?:or)?d|pwd|密钥|密码|学号|验证码|token|cookie|auth(?:orization)?|session(?:[_-]?id)?|sid|sig(?:nature)?|credential|(?:api|access|secret)[_-]?key|\bkey|secret|\bcode)\s*[:=：]|bearer\s+|sk-[a-z0-9_-]{10,}|1[3-9]\d{9}|\S+@\S+\.\S+"""
     )
     private val controls = Regex("""[\p{Cc}\p{Cf}\\]""")
 
@@ -31,7 +31,7 @@ internal object PublicWeb {
         if (!u.isHttps || u.port != 443 || u.username.isNotEmpty() || u.password.isNotEmpty()) return null
         if (!Regex("""[a-z0-9-]+(?:\.[a-z0-9-]+)*\.[a-z]{2,63}""").matches(u.host) ||
             u.host.substringAfterLast('.') in setOf("local","localhost","internal","lan","home","arpa","test","invalid","onion")) return null
-        val decoded = u.pathSegments.joinToString("/") + "?" + u.query.orEmpty()
+        val decoded = u.host + "/" + u.pathSegments.joinToString("/") + "?" + u.query.orEmpty()
         if (Regex("%[0-9a-fA-F]{2}").containsMatchIn(decoded)) return null
         if (privateData.containsMatchIn(decoded) || controls.containsMatchIn(decoded)) return null
         return u.newBuilder().fragment(null).build()
@@ -40,7 +40,7 @@ internal object PublicWeb {
     fun destination(mode: String, input: String): HttpUrl {
         if (mode == "read") return requireNotNull(page(input))
         require(input.isNotBlank() && input.length <= 200 && !controls.containsMatchIn(input) &&
-            !privateData.containsMatchIn(input) && "://" !in input)
+            !privateData.containsMatchIn(input) && "://" !in input && !Regex("%[0-9a-fA-F]{2}").containsMatchIn(input))
         val base = when (mode) {
             "duck" -> "https://html.duckduckgo.com/html/"
             "you" -> "https://api.you.com/v1/agents/search?count=6"
@@ -62,7 +62,7 @@ internal object PublicWeb {
                 !(prefix == 0x3fff && z <= 15)
         }
         return x in 1..223 && !(x == 100 && y in 64..127) &&
-            !(x == 192 && (y == 0 || y == 88 && z == 99)) &&
+            !(x == 192 && (y == 0 && z in setOf(0,2) || y == 88 && z == 99)) &&
             !(x == 198 && (y in 18..19 || y == 51 && z == 100)) &&
             !(x == 203 && y == 0 && z == 113)
     }
@@ -85,6 +85,7 @@ internal object PublicWeb {
             else target == destination(mode, requireNotNull(target.queryParameter(if (mode == "duck") "q" else "query"))))
         var url = target
         repeat(3) {
+            require(page(url.toString()) == url || mode != "read")
             val call = client.newCall(Request.Builder().url(url)
                 .header("User-Agent","CampusOS/1.0 (Android; research assistant)").build())
             started(call)

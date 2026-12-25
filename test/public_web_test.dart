@@ -21,6 +21,13 @@ fun main() {
         check(!PublicWeb.external(InetAddress.getByName(ip)))
     }
     check(PublicWeb.external(InetAddress.getByName("8.8.8.8")))
+    check(PublicWeb.external(InetAddress.getByName("192.0.78.24")))
+    check(!PublicWeb.external(InetAddress.getByName("192.0.2.1")))
+    for (key in listOf("sessionid","jsessionid","pwd","credential","access_token","apiKey")) {
+        check(PublicWeb.page("https://example.org/?$key=example") == null)
+        check(runCatching { PublicWeb.destination("you","$key=example") }.isFailure)
+    }
+    check(PublicWeb.page("https://example.org/?monkey=blue") != null)
     for (url in listOf("http://example.org","https://local","https://example.org:444",
                        java.net.URI("https","sample","example.org",-1,"/",null,null).toASCIIString(),
                        "https://a.local","https://127.0.0.1",
