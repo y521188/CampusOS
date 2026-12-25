@@ -7,7 +7,7 @@ import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 
 class MainActivity : FlutterActivity() {
-    private val archive = ChatArchive(this)
+    private val archive by lazy { ChatArchive(this) }
     private val documents = StudyDocuments(this)
     private var pending: MethodChannel.Result? = null
     private val consent = ModelConsent(this)
