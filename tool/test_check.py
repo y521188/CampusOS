@@ -131,6 +131,27 @@ class GateTests(unittest.TestCase):
                 self.assertIsNone(read_votes(body,"repo",1,"other","b"))
                 self.assertIsNone(read_votes(body,"repo",2,"h","b"))
 
+    def test_parallel_votes(self):
+        from threading import Barrier
+        from local_review import collect_votes
+        panel = [*ROLES["CONTRACT"], "scope"]
+        ready = Barrier(len(panel), timeout=10)
+
+        def respond(role, diff, ui):
+            self.assertEqual((diff, ui), ("patch", True))
+            ready.wait()
+            return "REJECT" if role == "security" else "APPROVE"
+
+        with patch("local_review.vote", side_effect=respond) as call:
+            votes = collect_votes(panel, "patch", True)
+            self.assertEqual(call.call_count, len(panel))
+            self.assertEqual(list(votes), panel)
+            self.assertEqual(votes["security"], "REJECT")
+            self.assertRaises(ValueError, tally, "CONTRACT", panel, votes)
+        with patch("local_review.vote", side_effect=TimeoutError):
+            self.assertRaises(TimeoutError, collect_votes, panel, "patch", False)
+            self.assertRaises(ValueError, collect_votes, ["security"]*2, "patch", False)
+
     def test_private_failure(self):
         from io import StringIO
         with patch("sys.stdout", new_callable=StringIO) as output:
