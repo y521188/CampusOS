@@ -1,6 +1,6 @@
-import 'package:campusos/bootstrap.dart';
-
 import 'dart:convert';
+
+import 'package:campusos/bootstrap.dart';
 
 import 'package:campusos/external/model_api.dart';
 import 'package:flutter/services.dart';
@@ -28,7 +28,7 @@ void main() {
       sent++;
       expect(call.arguments['key'], 'temporary-receipt');
       expect(call.arguments['body'], contains('hello'));
-      return '{"choices":[{"finish_reason":"stop","message":{"role":"assistant","content":"ok"}}]}';
+      return 'ok';
     });
     expect(await approveModelText(choice, 'cancel'), isNull);
     final send = await approveModelText(choice, 'hello');
@@ -55,16 +55,16 @@ void main() {
         switch (provider) {
           case Provider.openai:
             expect(body['store'], false);
-            return '{"status":"completed","output":[{"type":"message","status":"completed","role":"assistant","content":[{"type":"output_text","text":"ok"}]}]}';
+            return 'ok';
           case Provider.anthropic:
             expect(body['max_tokens'], 2048);
-            return '{"role":"assistant","stop_reason":"end_turn","content":[{"type":"thinking","text":"hidden"},{"type":"text","text":"ok"}]}';
+            return 'ok';
           case Provider.gemini:
             expect(body['contents'][0]['parts'][0]['text'], '题目');
-            return '{"candidates":[{"finishReason":"STOP","content":{"role":"model","parts":[{"text":"ok"}]}}]}';
+            return 'ok';
           default:
             expect(body['messages'][0]['content'], '题目');
-            return '{"choices":[{"finish_reason":"stop","message":{"role":"assistant","content":"ok"}}]}';
+            return 'ok';
         }
       });
       expect(await api.ask('题目'), 'ok');
@@ -74,7 +74,7 @@ void main() {
     var calls = 0;
     messenger.setMockMethodCallHandler(channel, (call) async {
       calls++;
-      return 'internal data';
+      throw PlatformException(code: 'unavailable');
     });
     final api = ModelApi(
       Provider.deepseek,
@@ -103,12 +103,7 @@ void main() {
     expect(calls, 0);
     await expectLater(api.ask('question'), throwsA(ApiFailure.unavailable));
     expect(calls, 1);
-    for (final bad in [
-      '{"choices":[{"message":{"role":"assistant","content":"ok"}}]}',
-      '{"choices":[{"finish_reason":"completed","message":{"role":"assistant","content":"ok"}}]}',
-      '{"choices":[{"finish_reason":"length","message":{"content":"cut"}}]}',
-      '{"error":{},"choices":[{"message":{"content":"ok"}}]}',
-    ]) {
+    for (final bad in ['', ' ', dummy]) {
       messenger.setMockMethodCallHandler(channel, (call) async => bad);
       await expectLater(api.ask('question'), throwsA(ApiFailure.unavailable));
     }

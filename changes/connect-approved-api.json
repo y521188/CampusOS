@@ -4,12 +4,14 @@
   "goal": "将单次模型原文授权接入原生 HTTPS 传输，移除未授权通道",
   "files": [
     "android/app/src/main/kotlin/org/campusos/campusos/MainActivity.kt",
+    "android/app/src/main/kotlin/org/campusos/campusos/ModelText.kt",
     "android/app/src/main/kotlin/org/campusos/campusos/ModelTransport.kt",
     "docs/model-api.md",
     "lib/bootstrap.dart",
     "lib/external/android_host.dart",
     "lib/external/model_api.dart",
-    "test/model_api_test.dart"
+    "test/model_api_test.dart",
+    "test/model_grant_test.dart"
   ],
   "visible": true,
   "sensitive": true,

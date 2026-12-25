@@ -108,53 +108,13 @@ final class ModelApi {
 
   Future<String> _dispatch(String receipt, String body) async {
     try {
-      final response = await AndroidHost.approvedModelPost({
+      final answer = await AndroidHost.approvedModelPost({
         'provider': provider.name,
         'model': model,
         'key': receipt,
         'account': account,
         'body': body,
       }).timeout(const Duration(seconds: 65));
-      final data = jsonDecode(response);
-      if (data is! Map || data['error'] != null) {
-        throw ApiFailure.unavailable;
-      }
-      final complete = switch (provider) {
-        Provider.gemini =>
-          data['candidates'][0]['finishReason'] == 'STOP' &&
-              data['candidates'][0]['content']['role'] == 'model',
-        Provider.anthropic =>
-          data['role'] == 'assistant' &&
-              const ['end_turn', 'stop_sequence'].contains(data['stop_reason']),
-        Provider.openai => data['status'] == 'completed',
-        _ =>
-          data['choices'][0]['finish_reason'] == 'stop' &&
-              data['choices'][0]['message']['role'] == 'assistant',
-      };
-      if (!complete) {
-        throw ApiFailure.unavailable;
-      }
-      final String answer = switch (provider) {
-        Provider.openai => [
-          for (final msg in data['output'])
-            if (msg['type'] == 'message' &&
-                msg['role'] == 'assistant' &&
-                msg['status'] == 'completed')
-              for (final block in msg['content'])
-                if (block['type'] == 'output_text') block['text'] as String,
-        ].join(),
-        Provider.anthropic => [
-          for (final b in data['content'])
-            if (b['type'] == 'text') b['text'] as String,
-        ].join(),
-        Provider.gemini => [
-          for (final segment in data['candidates'][0]['content']['parts'])
-            if ((segment['thought'] == null || segment['thought'] == false) &&
-                segment['text'] is String)
-              segment['text'] as String,
-        ].join(),
-        _ => data['choices'][0]['message']['content'] as String,
-      };
       if (answer.trim().isEmpty || answer.contains(receipt)) {
         throw ApiFailure.unavailable;
       }

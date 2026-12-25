@@ -1,6 +1,5 @@
 package org.campusos.campusos
 
-import org.json.JSONObject
 import io.flutter.plugin.common.MethodChannel
 import java.io.ByteArrayOutputStream
 import java.net.URL
@@ -113,12 +112,7 @@ internal object ModelTransport : ModelConsent.Sender {
                     out.write(buffer, 0, n)
                 }
             }
-            // Never expose an echoed key to the Flutter engine, even when JSON escaped.
-            val raw = out.toString("UTF-8")
-            require(!raw.contains(credential))
-            val response = JSONObject(raw).toString()
-            require(!response.contains(JSONObject.quote(credential).drop(1).dropLast(1)))
-            return response
+            return modelText(provider, out.toString("UTF-8"), credential)
         } finally {
             conn.disconnect()
         }
