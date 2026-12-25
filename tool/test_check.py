@@ -183,6 +183,40 @@ class GateTests(unittest.TestCase):
             self.assertFalse(approved(comment, "owner", "h", "b", "/approve-ui"))
             self.assertFalse(approved(comment, "owner", "h", "old", "/approve-pr"))
 
+    def test_queue_order(self):
+        import merge_queue as q
+        args = ["13=" + "a"*40, "17=" + "b"*40]
+        self.assertEqual(q.plan(args), [(13, "a"*40), (17, "b"*40)])
+        for invalid in [[], ["0=" + "f"*40], ["17=abc"], args*2]:
+            self.assertRaises(ValueError, q.plan, invalid)
+        with tempfile.TemporaryDirectory() as d, patch.object(q, "tip", return_value="base"), \
+                patch.object(q, "git", side_effect=["", "base", d]), \
+                patch.object(q, "process", side_effect=ValueError("stop")) as process:
+            self.assertRaises(ValueError, q.run, args)
+            process.assert_called_once_with(13, "a"*40)
+
+    def test_queue_revision(self):
+        import merge_queue as q
+        commit = dict(parents=[dict(sha="h"), dict(sha="b")], tree=dict(sha="t"))
+        q.synchronized(commit, "h", "b", "t")
+        for params in [("b","h","t"), ("h","old","t"), ("h","b","other")]:
+            self.assertRaises(ValueError, q.synchronized, commit, *params)
+        with patch.object(q, "pull", return_value=dict(head=dict(sha="other"))):
+            self.assertRaises(ValueError, q.current, 1, "h", "b")
+        pr = dict(head=dict(sha="h"), merged=True, merge_commit_sha="m")
+        with patch.object(q, "pull", return_value=pr), patch.object(q, "api", return_value=commit):
+            self.assertRaises(ValueError, q.current, 1, "h", "b")
+            commit["parents"] = [dict(sha="b")]
+            with patch.object(q, "git", return_value="t"):
+                self.assertIsNone(q.current(1, "h", "b"))
+
+    def test_queue_resume(self):
+        import merge_queue as q
+        msg = "/agent-v1 " + signed_text(q.REPO, 7, "h", "b", {}) + " placeholder"
+        with patch.object(q, "api", return_value=[dict(user=dict(login="y521188"), body=msg)]):
+            self.assertTrue(q.already_posted(7, "h", "b"))
+            self.assertFalse(q.already_posted(7, "h", "old"))
+
     def test_auto(self):
         with patch("review.os") as runtime:
             runtime.environ = {}

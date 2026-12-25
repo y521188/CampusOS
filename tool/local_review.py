@@ -65,6 +65,7 @@ def review(number):
         "refs/heads/main", f"refs/pull/{number}/head")
     info = json.loads(subprocess.check_output(["gh","api",f"repos/{REPO}/pulls/{number}"]))
     base, head = info["base"]["sha"], info["head"]["sha"]
+    require(head == os.environ.get("CAMPUS_QUEUE_HEAD", head), "queue head changed")
     require(info["state"] == "open" and info["base"]["ref"] == "main" and not info["draft"],
             "not ready")
     require(git("rev-parse","HEAD").strip() == base, "update trusted main first")
