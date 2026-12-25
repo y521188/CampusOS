@@ -31,10 +31,9 @@ import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.math.roundToInt
 
-/** One local picker selection per preview. No persistent URI grant or file path from Flutter. */
 internal class StudyDocuments(private val host: Activity) {
     private class Job(val id: Int, val reply: MethodChannel.Result) {
-        val request = next.incrementAndGet()
+        val request = 0x32000000 or (next.incrementAndGet() and 0xffffff)
         val signal = CancellationSignal()
         var work: Future<*>? = null
     }
@@ -45,8 +44,7 @@ internal class StudyDocuments(private val host: Activity) {
     private var book: Book? = null
 
     private companion object {
-        // Disjoint from photo and login activity codes. No queued backlog of provider reads.
-        val next = AtomicInteger(0x32000000 + (SystemClock.elapsedRealtime() % 0x00ffffff).toInt())
+        val next = AtomicInteger(SystemClock.elapsedRealtime().toInt())
         val pool = ThreadPoolExecutor(0, 2, 20L, TimeUnit.SECONDS, SynchronousQueue())
         val formats = arrayOf(
             "application/pdf", "text/plain", "text/markdown",

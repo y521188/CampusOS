@@ -10,7 +10,6 @@ import org.xml.sax.Attributes
 import org.xml.sax.InputSource
 import org.xml.sax.helpers.DefaultHandler
 
-/** Local text only. ZIP paths select known XML parts and never become filesystem paths. */
 internal object StudyDocumentText {
     const val maxFile = 12 * 1024 * 1024
     private const val maxText = 600_000
@@ -71,11 +70,10 @@ internal object StudyDocumentText {
                 if (line >= end - 1600) end = line + 1
                 if (text[end - 1].isHighSurrogate()) end--
             }
-            val part = text.substring(start, end).trim()
-            if (part.isNotEmpty()) pages.add(part)
+            pages.add(text.substring(start, end))
             start = end
         }
-        require(pages.isNotEmpty())
+        require(text.isNotBlank())
         return pages
     }
 
@@ -142,9 +140,9 @@ internal object StudyDocumentText {
                 if (++depth > 100 || a.length > 128) throw TooLarge()
                 if (Thread.currentThread().isInterrupted) throw InterruptedException()
                 val tag = q.substringAfter(':')
-                if (part == deck && tag == "sldId") {
+                if (part == deck && depth == 3 && tag == "sldId") {
                     require(ids.size < 1000)
-                    ids.add(requireNotNull(a.getValue("r:id")))
+                    ids.add(a.getValue((0 until a.length).single { a.getQName(it).endsWith(":id") }))
                 }
                 if (part == rels && tag == "Relationship" && a.getValue("TargetMode") != "External") {
                     val target = a.getValue("Target").orEmpty()

@@ -37,12 +37,12 @@ fun main() {
     val ppt=zip(
         "ppt/slides/slide1.xml" to "<p><t>甲</t></p>",
         "ppt/slides/slide10.xml" to "<p><t>乙</t></p>",
-        "ppt/presentation.xml" to "<p xmlns:r='urn:rel'><sldId r:id='b'/><sldId r:id='a'/></p>",
+        "ppt/presentation.xml" to "<p xmlns:q='urn:rel'><sldIdLst><sldId q:id='b'/><sldId q:id='a'/></sldIdLst><ext><section><sldId id='256'/></section></ext></p>",
         "ppt/_rels/presentation.xml.rels" to "<r><Relationship Id='a' Target='slides/slide1.xml'/><Relationship Id='b' Target='slides/slide10.xml'/></r>"
     )
     check(doc.parse(ppt)==("PPTX" to listOf("乙","甲")))
     check(doc.parse(("\uFEFF"+"文字").toByteArray()).second.single()=="文字")
-    val text="中".repeat(4999)+"🎉"+"A".repeat(300)
+    val text="中".repeat(4999)+"🎉  "+"A".repeat(300)+"\t"
     check(doc.parse(text.toByteArray()).second.joinToString("")==text)
     check(runCatching{doc.parse(byteArrayOf(0,1,2))}.isFailure)
     check(runCatching{doc.parse(zip(word to "<!DOCTYPE p><p><t>A</t></p>"))}.isFailure)
