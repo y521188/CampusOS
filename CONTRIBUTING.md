@@ -40,7 +40,9 @@ git config core.hooksPath .githooks
 | --- | --- |
 | docs | 检查清单、分层和格式，核对链接。主线核验身份和补丁 |
 | test | 运行 `python -B tool/test_check.py`、`flutter pub get --enforce-lockfile`、`dart analyze` 和 `flutter test --no-pub`。保留界面本地验收 |
-| full | test 后运行 `flutter build apk --debug --no-pub`。入口、敏感、工程、契约、大改动和非文档主线推送走此档。免评不自动合并 |
+| full | test 后运行 `flutter build apk --debug --no-pub`。原生、资源、构建依赖、工程规则、契约、未知输入和非文档主线推送走此档 |
+
+评审与构建分别判定。纯 Dart 应用与常规测试改动在 PR 走 test，合入主线仍构建 APK。包含模型、登录等敏感逻辑时仍须标记敏感并由安全和后端评审。范围加审、界面验收、签名和自动合并条件不变。纯文档仍按原规则决定是否免评。
 
 提交后运行 `python -B tool/check.py origin/main HEAD`。免评文档仍查敏感信息及 24000 字节上限。同版只评一次，随后查询远程结果。拒绝后修订，主线更新后重跑。
 
