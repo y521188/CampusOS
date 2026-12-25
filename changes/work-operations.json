@@ -1,0 +1,15 @@
+{
+  "feature": "work-operations",
+  "type": "SEC",
+  "goal": "为移动工作区接入单页待办读取、返回原平台与取消控制",
+  "files": [
+    "lib/bootstrap.dart",
+    "lib/external/work_reader.dart",
+    "lib/services/workspace.dart",
+    "test/work_operations_test.dart"
+  ],
+  "visible": false,
+  "sensitive": true,
+  "acceptance": "三平台及U校园两个版本只用固定入口，同一时间仅一次浏览器操作，取消与切换演示后丢弃迟到数据，不自动向模型发送任何待办",
+  "rollback": "回退本次合并提交以移除工作区读取入口"
+}
