@@ -51,7 +51,7 @@ internal object AppUpdates {
                     "resume", "check" -> checkLatest(call.method == "check")
                     "auto" -> {
                         val on = call.arguments as? Boolean ?: return@setMethodCallHandler reply.notImplemented()
-                        prefs.edit().putBoolean("auto", on).apply()
+                        prefs.edit().putBoolean("auto", on).remove("skip").apply()
                         if (!on && automatic) cancel()
                         if (on) autoDownload()
                     }
@@ -98,7 +98,7 @@ internal object AppUpdates {
         val now = System.currentTimeMillis()
         val attempt = prefs.getLong("attempt", 0)
         val fetch = manual || due(now, attempt)
-        if (!fetch && phase != "idle") return autoDownload()
+        if (!fetch && phase != "idle") return
         // Invalidate the former release before any I/O, even if the process dies mid-check.
         if (fetch) prefs.edit().putLong("attempt", now).remove("body").apply()
         phase = "checking"
