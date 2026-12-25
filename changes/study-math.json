@@ -1,0 +1,13 @@
+{
+  "feature": "study-math",
+  "type": "SEC",
+  "goal": "实现只接受有限算术表达式的本机计算工具",
+  "files": [
+    "lib/services/study_math.dart",
+    "test/study_math_test.dart"
+  ],
+  "visible": false,
+  "sensitive": true,
+  "acceptance": "正确处理括号、乘方和一元负号，拒绝非法输入和非有限结果。",
+  "rollback": "先撤回依赖本项的入口，再回退本项修改。"
+}
