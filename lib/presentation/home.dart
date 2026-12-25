@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../contracts/campus.dart' show StudyTask;
 import '../services/workspace.dart';
+import 'about.dart';
 import 'design.dart';
 import 'model_chat.dart';
 import 'work_list.dart';
@@ -86,6 +87,7 @@ class _CampusAppState extends State<CampusApp> {
         theme: theme(Brightness.light, glass(c)),
         darkTheme: theme(Brightness.dark, glass(c)),
         themeMode: value,
+        builder: (_, child) => UpdateHost(child: child!),
         home: Home(widget.workspace, mode),
       ),
     ),

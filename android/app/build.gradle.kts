@@ -10,6 +10,7 @@ android {
     ndkVersion = flutter.ndkVersion
 
     compileOptions {
+        isCoreLibraryDesugaringEnabled = true
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
@@ -49,6 +50,14 @@ flutter {
 }
 
 dependencies {
+    // 4.12.1 (2026-10-22) is the 4.x certificate fix for devices without Play Services.
+    // https://lysine.dev/okhttp/changelogs/changelog_4x/#version-4121
+    implementation("com.squareup.okhttp3:okhttp:4.12.1") {
+        because("Keep the eMudhra intermediate certificate blocklist on AOSP devices")
+    }
+    // jsoup's Android support requires the NIO desugaring specification.
+    coreLibraryDesugaring("com.android.tools:desugar_jdk_libs_nio:2.1.5")
+    implementation("org.jsoup:jsoup:1.24.1")
     implementation("androidx.activity:activity:1.9.3")
     implementation("androidx.exifinterface:exifinterface:1.4.2")
     implementation("com.google.mlkit:text-recognition-chinese:16.0.1")

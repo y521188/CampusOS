@@ -1,0 +1,13 @@
+{
+  "feature": "document-review",
+  "type": "SEC",
+  "goal": "预览文档分页内容，允许修改并选取所需的文字片段",
+  "files": [
+    "lib/presentation/study_documents.dart",
+    "test/study_documents_test.dart"
+  ],
+  "visible": true,
+  "sensitive": true,
+  "acceptance": "切换页面保留编辑，用户明确使用时才返回最多 6000 字，退出不回填。",
+  "rollback": "先撤回入口，再撤回摘录页面和测试。"
+}
