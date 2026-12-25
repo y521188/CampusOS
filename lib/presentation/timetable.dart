@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import 'design.dart';
+import 'period_settings.dart';
 
 const columns = ['课程名称', '教师', '教室', '星期', '开始节次', '结束节次', '开始周', '结束周', '单双周'];
 const days = '一二三四五六日';
@@ -21,7 +22,7 @@ class Course {
         day > 7 ||
         start < 1 ||
         start > end ||
-        end > 20 ||
+        end > maxPeriods ||
         weeks.isEmpty ||
         weeks.any((w) => w < 1 || w > 32) ||
         source < 0 ||
@@ -69,6 +70,8 @@ class Timetable extends StatefulWidget {
 
 class _TimetableState extends State<Timetable> {
   List<Course> courses = [];
+  PeriodPlan plan = const PeriodPlan();
+  int lastSlot(List<Course> list) => list.fold<int>(1, (n, c) => c.end > n ? c.end : n);
   DateTime first = monday(DateTime.now());
   int week = 1;
   int get current => monday(DateTime.now()).difference(first).inDays ~/ 7 + 1;
@@ -87,6 +90,7 @@ class _TimetableState extends State<Timetable> {
         final a = jsonDecode(s);
         first = DateTime.fromMillisecondsSinceEpoch(a[0], isUtc: true);
         courses = [for (final r in a[1]) Course.row(r)];
+        plan = (a.length > 2 ? PeriodPlan.read(a[2]) : const PeriodPlan()).include(lastSlot(courses));
         week = current.clamp(1, 32);
       }
       failed = false;
@@ -96,8 +100,17 @@ class _TimetableState extends State<Timetable> {
     if (mounted) setState(() => busy = false);
   }
 
-  Future<void> save(List<Course> list, DateTime term) async {
-    final s = jsonEncode([term.millisecondsSinceEpoch, list.map((c) => c.data).toList()]);
+  Future<void> configure() async {
+    final next = await Navigator.push<PeriodPlan>(
+      context,
+      MaterialPageRoute(builder: (_) => PeriodSettings(plan, lastSlot(courses))),
+    );
+    if (mounted && next != null) await save(courses, first, next);
+  }
+
+  Future<void> save(List<Course> list, DateTime term, [PeriodPlan? settings]) async {
+    final next = (settings ?? plan).include(lastSlot(list));
+    final s = jsonEncode([term.millisecondsSinceEpoch, list.map((c) => c.data).toList(), next.data]);
     if (await bridge.invokeMethod<bool>('save', s) != true) throw const FormatException();
     if (!mounted) return;
     setState(() {
@@ -106,6 +119,7 @@ class _TimetableState extends State<Timetable> {
         week = current.clamp(1, 32);
       }
       courses = list;
+      plan = next;
     });
   }
 
@@ -180,6 +194,7 @@ class _TimetableState extends State<Timetable> {
       ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('课程已存在')));
       return;
     }
+    final requiredSlots = lastSlot(kept);
     Widget preview(BuildContext ctx, StateSetter update) {
       final rows = ListView(
         shrinkWrap: true,
@@ -193,6 +208,7 @@ class _TimetableState extends State<Timetable> {
                   },
             child: Text('第一周 · ${term.year}/${date(term)}${source == 2 ? "" : "  修改"}'),
           ),
+          if (requiredSlots > plan.count) Text('确认后每天节数将从 ${plan.count} 节增加到 $requiredSlots 节。'),
           if (old > 0) Text('替换原有 $old 条学习通安排，保留其他课程。'),
           if (term != first && courses.isNotEmpty) Text('全表开学日期将变更，已有课程按周次一起移动。', style: TextStyle(color: Theme.of(ctx).colorScheme.error)),
           if (incoming.length != fresh.length) Text('已跳过 ${incoming.length - fresh.length} 条重复安排'),
@@ -260,8 +276,8 @@ class _TimetableState extends State<Timetable> {
   }
 
   Widget grid(List<Course> items, DateTime start) {
-    const h = 54.0;
-    const gutter = SizedBox(width: 26);
+    final h = plan.height;
+    final gutter = SizedBox(width: plan.width);
     final border = BorderSide(color: line(context));
     Widget label(String text, TextStyle style) => Flexible(
       child: Text(text, textAlign: TextAlign.center, overflow: TextOverflow.ellipsis, maxLines: 4, style: style),
@@ -319,13 +335,13 @@ class _TimetableState extends State<Timetable> {
     }
 
     final lines = Table(
-      columnWidths: const {0: FixedColumnWidth(26)},
+      columnWidths: {0: FixedColumnWidth(plan.width)},
       border: TableBorder(horizontalInside: border, verticalInside: border, top: border),
       children: [
-        for (int n = 1; n <= 20; n++)
+        for (int n = 1; n <= plan.count; n++)
           TableRow(
             children: [
-              Container(height: h, alignment: Alignment.center, child: Text('$n')),
+              plan.number(context, n),
               ...List.filled(7, const SizedBox()),
             ],
           ),
@@ -417,7 +433,14 @@ class _TimetableState extends State<Timetable> {
     return Scaffold(
       appBar: AppBar(
         title: const Text('课程表'),
-        actions: [if (courses.isNotEmpty) IconButton(icon: const Icon(Icons.add), tooltip: '添加课程', onPressed: busy ? null : menu)],
+        actions: [
+          IconButton(
+            icon: const Icon(Icons.tune_rounded),
+            tooltip: '作息设置',
+            onPressed: busy || failed ? null : () => run(configure, '作息保存失败，请重试'),
+          ),
+          if (courses.isNotEmpty) IconButton(icon: const Icon(Icons.add), tooltip: '添加课程', onPressed: busy ? null : menu),
+        ],
       ),
       body: SafeArea(child: body()),
     );

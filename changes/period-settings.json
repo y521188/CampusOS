@@ -1,0 +1,14 @@
+{
+  "feature": "period-settings",
+  "type": "SEC",
+  "goal": "自定义每日节数和可选的节次时间显示",
+  "files": [
+    "lib/presentation/period_settings.dart",
+    "lib/presentation/timetable.dart",
+    "test/period_settings_test.dart"
+  ],
+  "visible": true,
+  "sensitive": true,
+  "acceptance": "重开保留时间，关闭显示不清空，课表节数可覆盖所有课程",
+  "rollback": "回退本次合并提交"
+}
