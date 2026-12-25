@@ -84,6 +84,7 @@ Future<String?> runStudyRequest(
   required String model,
   required String question,
   required bool Function() current,
+  required (int, int) Function() revision,
 }) async {
   const channel = MethodChannel('org.campusos/consent');
   final destination = {
@@ -94,8 +95,25 @@ Future<String?> runStudyRequest(
   if (!toolProviders.contains(provider) || !current()) return null;
   Future<Map<String, String>?> request(Map<String, String> args) async {
     if (!current()) return null;
-    final receipt = await channel.invokeMethod<String>('confirmStudy', args);
-    if (receipt == null || receipt.isEmpty || !current()) return null;
+    final before = revision();
+    var left = false;
+    // Native dialogs can briefly take focus. Hiding or pausing the app
+    // revokes this receipt permanently, even after the user returns.
+    final guard = AppLifecycleListener(
+      onHide: () => left = true,
+      onPause: () => left = true,
+      onDetach: () => left = true,
+    );
+    final receipt = await channel
+        .invokeMethod<String>('confirmStudy', args)
+        .whenComplete(guard.dispose);
+    if (receipt == null ||
+        receipt.isEmpty ||
+        left ||
+        !current() ||
+        revision() != before) {
+      return null;
+    }
     final data = await const MethodChannel('org.campusos/approved_model')
         .invokeMapMethod<String, String>('ask', {...args, 'key': receipt})
         .timeout(const Duration(seconds: 65));

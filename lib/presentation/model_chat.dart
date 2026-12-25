@@ -17,7 +17,14 @@ class ModelSession {
     : providers = List.unmodifiable(ids.where(_labels.containsKey).toSet());
   final List<String> providers;
   final Future<ApprovedSend?> Function(ModelChoice, String) requestApproval;
-  ModelChoice? selected;
+  ModelChoice? _selected;
+  int _selection = 0;
+  ModelChoice? get selected => _selected;
+  set selected(ModelChoice? value) {
+    _selection++;
+    _selected = value;
+  }
+
   final _chats = <ModelChoice, _Chats>{};
 }
 
@@ -236,7 +243,24 @@ class _ChatState extends State<_Chat> {
     chats.busy.addListener(refresh);
   }
 
-  void saveDraft() => chats.current.draft = input.text;
+  int _revision = 0;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (ModalRoute.isCurrentOf(context) != true) _revision++;
+  }
+
+  @override
+  void deactivate() {
+    _revision++;
+    super.deactivate();
+  }
+
+  void saveDraft() {
+    if (chats.current.draft != input.text) _revision++;
+    chats.current.draft = input.text;
+  }
 
   void refresh() {
     if (input.text != chats.current.draft) input.text = chats.current.draft;
@@ -399,6 +423,7 @@ class _ChatState extends State<_Chat> {
         model: choice.model,
         question: question,
         current: () => current(thread, question),
+        revision: () => (_revision, widget.session._selection),
       );
       return (answer: answer, error: answer == null ? 'stopped' : null);
     } catch (_) {
