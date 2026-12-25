@@ -68,6 +68,9 @@ void main() {
     );
     await client.save([]);
     await expectLater(reopened.save(chats), throwsA(isA<PlatformException>()));
+    final refresh = reopened.load();
+    await expectLater(reopened.save(chats), throwsStateError);
+    expect(await refresh, isEmpty);
     expect(await create().load(), isEmpty);
   });
 
@@ -141,6 +144,15 @@ void main() {
       await t.pumpAndSettle();
       expect(deleted, isNull);
       expect(revision, 1);
+      fail = true;
+      await t.tap(find.byTooltip('删除对话'));
+      await t.pumpAndSettle();
+      await t.tap(find.text('确认删除'));
+      await t.pumpAndSettle();
+      expect(deleted, isNull);
+      expect(find.text('第二课'), findsOneWidget);
+      expect(revision, 1);
+      fail = false;
       await t.tap(find.byTooltip('删除对话'));
       await t.pumpAndSettle();
       await t.tap(find.text('确认删除'));

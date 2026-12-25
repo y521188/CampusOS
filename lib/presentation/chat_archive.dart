@@ -102,7 +102,6 @@ class LocalArchive {
 
   Future<List<ArchivedChat>> load() => _serial(() async {
     _revision = null;
-    _chats = const [];
     _notes = const [];
     final result = await _invoke('load');
     final bytes = result['data'] as Uint8List?;
@@ -121,8 +120,16 @@ class LocalArchive {
     }
     _revision = result['revision'] as String;
     _notes = notes;
-    return _chats = chats;
+    _replace(chats);
+    return _chats;
   });
+
+  void _replace(List<ArchivedChat> chats) {
+    // A refresh can observe a deletion by a different client.
+    final ids = chats.map((c) => c.id).toSet();
+    _forgotten.addAll(_chats.map((c) => c.id).where((id) => !ids.contains(id)));
+    _chats = List.unmodifiable(chats);
+  }
 
   Future<void> save(List<ArchivedChat> chats) {
     final snapshot = List<ArchivedChat>.unmodifiable(chats);
@@ -157,7 +164,7 @@ class LocalArchive {
     if (data.length > 4 * 1024 * 1024) throw StateError('本模型历史容量已满');
     final result = await _invoke('save', {'revision': _revision, 'data': data});
     _revision = result['revision'] as String;
-    _chats = chats;
+    _replace(chats);
     _notes = List.unmodifiable(notes);
   }
 
@@ -168,7 +175,7 @@ class LocalArchive {
   }) async {
     if (_revision == null) await load();
     if (!context.mounted) return null;
-    final entries = List.of(chats);
+    final entries = chats.where((c) => !_forgotten.contains(c.id)).toList();
     return Navigator.of(context).push<String>(
       MaterialPageRoute(builder: (_) => _Manager(this, entries, onDelete)),
     );
@@ -243,10 +250,10 @@ class _ManagerState extends State<_Manager> {
     if (!mounted || ok != true) return;
     await apply(() async {
       if (chat != null) {
-        await widget.onDelete(chat.id);
-        // Idempotent when the host already persisted the deletion.
+        // Only notify the host after persistence succeeds.
         await store.forget(chat.id);
         entries.remove(chat);
+        await widget.onDelete(chat.id);
       } else {
         await store._serial(
           () => store._write(store._chats, [...store.notes]..remove(note)),
