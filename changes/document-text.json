@@ -1,0 +1,14 @@
+{
+  "feature": "document-text",
+  "type": "SEC",
+  "goal": "本机选择并限量读取 PDF、DOCX、PPTX 和文本",
+  "files": [
+    "android/app/src/main/kotlin/org/campusos/campusos/StudyDocumentText.kt",
+    "android/app/src/main/kotlin/org/campusos/campusos/StudyDocuments.kt",
+    "test/study_document_text_test.dart"
+  ],
+  "visible": true,
+  "sensitive": true,
+  "acceptance": "仅解析用户选择的文件，限制解压和页大小，按页识别 PDF，退出后释放文档。",
+  "rollback": "撤回入口后回退文档读取模块。"
+}

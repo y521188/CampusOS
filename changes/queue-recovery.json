@@ -1,0 +1,16 @@
+{
+  "feature": "queue-recovery",
+  "type": "INFRA",
+  "goal": "恢复中断的串行队列并识别被替换的构建",
+  "files": [
+    "CONTRIBUTING.md",
+    "tool/local_review.py",
+    "tool/merge_queue.py",
+    "tool/queue_io.py",
+    "tool/test_check.py"
+  ],
+  "visible": false,
+  "sensitive": true,
+  "acceptance": "临时读取错误重试，按原清单恢复进度，换版、真实失败和无效同步停止，不盲目重发写请求",
+  "rollback": "停止队列后回退本次合并，保留清单"
+}
