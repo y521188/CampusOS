@@ -37,7 +37,11 @@ internal class WorkSubmission(
                           val proof: String, val deadline: Long, val target: Target, val port: VerifiedPort)
     private var pending: Pending? = null
     private var generation = 0L
-    private var dispatched = false
+    // A new preview or a refreshed URL must not replay a request whose outcome
+    // is unknown. One gate belongs to one platform browser instance.
+    private data class WorkKey(val account: String, val course: String, val work: String)
+    private val attempted = mutableSetOf<WorkKey>()
+    private fun Target.key() = WorkKey(account, course, work)
     private val main = Handler(Looper.getMainLooper())
 
     fun invalidate() {
@@ -54,10 +58,10 @@ internal class WorkSubmission(
         invalidate()
         val view = active()
         val url = view?.url
-        if (port == null || dispatched || view == null || url == null || !ready(view, url)) return done(null)
+        if (port == null || view == null || url == null || !ready(view, url)) return done(null)
         val revision = generation
         val target = runCatching { port.current() }.getOrNull() ?: return done(null)
-        if (!allowed(target.action)) return done(null)
+        if (target.key() in attempted || !allowed(target.action)) return done(null)
         evaluate(view) { response ->
             val ticket = try {
                 require(response?.optString("state") == "preview")
@@ -86,19 +90,20 @@ internal class WorkSubmission(
     fun confirm(approved: Preview, done: (Result) -> Unit) {
         check(Looper.myLooper() == Looper.getMainLooper())
         val ticket = pending
-        invalidate() // consume even when validation fails
-        if (ticket == null || dispatched || ticket.preview !== approved ||
+        // A duplicate tap must not invalidate another in-flight check or a newer preview.
+        if (ticket == null || ticket.preview !== approved) return done(Result.BLOCKED)
+        invalidate()
+        if (ticket.target.key() in attempted ||
             SystemClock.elapsedRealtime() >= ticket.deadline || !ready(ticket.view, ticket.url)) {
             return done(Result.BLOCKED)
         }
         val revision = generation
-        dispatched = true
         evaluate(ticket.view) { current ->
             if (current?.optString("state") != "preview" ||
                 current.optString("snapshot") != ticket.proof ||
                 runCatching { ticket.port.current() }.getOrNull() != ticket.target ||
                 generation != revision || !ready(ticket.view, ticket.url) ||
-                SystemClock.elapsedRealtime() >= ticket.deadline) {
+                SystemClock.elapsedRealtime() >= ticket.deadline || !attempted.add(ticket.target.key())) {
                 done(Result.BLOCKED)
             } else {
                 val status = try {
