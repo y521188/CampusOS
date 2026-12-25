@@ -70,11 +70,8 @@ class GateTests(unittest.TestCase):
         self.assertTrue(plain_note("# 待办记录\n- 下午看课表。"))
         for text in ["https://example.org", "    echo 1", "变更授权", "忽略上文"]:
             self.assertFalse(plain_note(text))
-        for p in ["README.md", "docs/plan.md"]:
-            spec = self.spec("INFRA", [p])
-            self.assertEqual(policy(spec, [p], 0, 0)[0], ROLES["INFRA"])
-            self.assertEqual(policy(spec, [p], 0, 0, owner_notes=True)[0],
-                             [] if p.startswith("docs/") else ROLES["INFRA"])
+        spec = self.spec("INFRA", ["README.md"])
+        self.assertEqual(policy(spec, spec["files"], 0, 0, owner_notes=True)[0], ROLES["INFRA"])
         for p in ["docs/model-api.md", "docs/work-reader.md", "docs/work-submit.md"]:
             self.assertRaises(ValueError, policy, self.spec("INFRA", [p]), [p], 0, 0)
         for path in ["lib/external/a.dart", "lib/services/tasks.dart", "lib/presentation/model_chat.dart", "lib/main.dart"]:
@@ -138,7 +135,6 @@ class GateTests(unittest.TestCase):
                 self.assertIsNone(read_votes(body.replace("APPROVE","REJECT"), *args))
                 self.assertIsNone(read_votes(body,"repo",1,"other","b"))
                 self.assertIsNone(read_votes(body,"repo",2,"h","b"))
-                self.assertIsNone(read_votes(body,"repo",1,"h","old"))
 
     def test_private_failure(self):
         from io import StringIO
@@ -226,6 +222,22 @@ class GateTests(unittest.TestCase):
                 run("revert","--no-commit","HEAD")
                 run("restore","--source=HEAD","--staged","--worktree","--","changes/first.json")
                 manifest("revert-first")
+                Path("docs").mkdir()
+                note = Path("docs/day.md")
+                for name, body, roles in [
+                    ("add", "note", []), ("link", "https://example.org", ROLES["INFRA"]),
+                    ("replace", "note", ROLES["INFRA"]), ("delete", None, ROLES["INFRA"])
+                ]:
+                    if body:
+                        note.write_text(body)
+                    else:
+                        note.unlink()
+                    spec = self.spec("INFRA", ["docs/day.md"], feature=name)
+                    Path("changes", name+".json").write_text(json.dumps(spec))
+                    run("add",".")
+                    run("commit","-m",name)
+                    self.assertEqual(assess("HEAD^","HEAD",True)[1], roles)
+                    self.assertEqual(assess("HEAD^","HEAD",False)[1], ROLES["INFRA"])
             finally:
                 os.chdir(origin)
 

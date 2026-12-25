@@ -27,8 +27,9 @@ jobs:
           set -euo pipefail
           level=full
           if [[ "$BASE" =~ ^[0-9a-f]{40}$ && "$BASE" == "$(git rev-parse HEAD^)" ]] &&
-             git diff --quiet "$BASE" HEAD -- tool .github .githooks AGENTS.md CONTRIBUTING.md; then
-            git show "$BASE:tool/check.py" > "$RUNNER_TEMP/plan.py"
+             git diff --quiet "$BASE" HEAD -- tool .github .githooks AGENTS.md CONTRIBUTING.md &&
+             git show "$BASE:tool/check.py" > "$RUNNER_TEMP/plan.py" &&
+             grep -Fxq 'CI_PLAN_VERSION = 1' "$RUNNER_TEMP/plan.py"; then
             level=$(python3 -IB "$RUNNER_TEMP/plan.py" --plan "$BASE" HEAD)
           fi
           case "$level" in docs|test|full) ;; *) exit 1 ;; esac

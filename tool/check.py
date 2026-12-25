@@ -48,6 +48,7 @@ ROLES = {"UI": [], "BE": ["reviewer"], "SEC": ["security", "reviewer"],
          "CONTRACT": ["architecture", "security", "compatibility"],
          "INFRA": ["architecture", "security"]}
 
+CI_PLAN_VERSION = 1
 PROTECTED = re.compile(
     r"auth|cookie|credential|token|session|portal|secret|login|permission|account|"
     r"password|api[_-]?key|webview|methodchannel|androidhost|model|browser|"
@@ -134,6 +135,12 @@ def plain_note(body):
                           body, re.I) and not PROTECTED.search(body))
 
 
+def note_at(rev, path, mode):
+    obj = rev + ":" + path
+    return (mode.startswith("100644 ") and int(git("cat-file", "-s", obj)) <= 24000
+            and plain_note(git("show", obj)))
+
+
 def assess(base, head, internal=False):
     stats = git("diff", "--no-ext-diff", "--no-renames", "--numstat", "-z", base, head, "--")
     rows = {}
@@ -159,8 +166,8 @@ def assess(base, head, internal=False):
     for path, (plus, minus) in rows.items():
         mode = git("ls-tree", head, "--", path)
         if notes:
-            notes = (mode.startswith("100644 ") and int(git("cat-file", "-s", head + ":" + path)) <= 24000
-                     and plain_note(git("show", head + ":" + path)))
+            old = git("ls-tree", base, "--", path)
+            notes = note_at(head, path, mode) and (not old or note_at(base, path, old))
         require(not mode or mode.startswith(("100644 ", "100755 ")), "links/submodules forbidden")
         if "-" in (plus, minus):
             require(path.startswith("assets/") and path.endswith((".png", ".jpg", ".webp")),
