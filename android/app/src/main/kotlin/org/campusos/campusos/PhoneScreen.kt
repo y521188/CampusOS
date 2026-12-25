@@ -82,8 +82,13 @@ internal class PhoneScreen(private val host: AccessibilityService) {
             require(node.windowId == root.windowId && node.packageName?.toString() == pkg)
             require(!node.isPassword && !node.className.toString().contains("WebView", true))
             if (Build.VERSION.SDK_INT >= 34) require(!node.isAccessibilityDataSensitive)
-            require(!PhoneLabels.blocked(node.contentDescription) && !PhoneLabels.blocked(node.hintText))
-            if (!node.isEditable) require(!PhoneLabels.blocked(node.text))
+            // A ViewPager can keep disabled actions from adjacent, off-screen
+            // tabs in the hierarchy. Do not read their captions. Password,
+            // web and system-sensitive flags above still reject the whole tree.
+            if (node.isVisibleToUser || node.isFocused) {
+                require(!PhoneLabels.blocked(node.contentDescription) && !PhoneLabels.blocked(node.hintText))
+                if (!node.isEditable) require(!PhoneLabels.blocked(node.text))
+            }
             if (node.isVisibleToUser) {
                 stamp(path)
                 stamp(node.className)
