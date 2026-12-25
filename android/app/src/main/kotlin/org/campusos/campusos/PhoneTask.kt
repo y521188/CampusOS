@@ -10,6 +10,8 @@ internal class PhoneTask(
     private val started = now()
     private val history = mutableListOf<String>()
     private var pending: Turn? = null
+    private var sent: Turn? = null
+    private var writing: Choice.Control? = null
     private var stopped = false
     private var app: String? = null
     val count get() = history.size
@@ -17,10 +19,14 @@ internal class PhoneTask(
 
     init {
         require(approved.size in 1..5 && request.question.length in 1..300)
+        require(!privateText.containsMatchIn(request.question))
         require(approved.all { (pkg, name) ->
             pkg.matches(Regex("[a-zA-Z][a-zA-Z0-9_.]{1,180}")) &&
             name.matches(Regex("[\\p{L}\\p{N} ._·()（）-]{1,40}"))
         })
+    }
+    private companion object {
+        val privateText = Regex("密码|口令|验证码|校验码|安全码|密钥|登录|支付|付款|转账|交卷|提交|发消息|password|passcode|otp|bearer|token|cookie|[\\p{N}]{4,}", RegexOption.IGNORE_CASE)
     }
 
     sealed interface Choice {
@@ -36,10 +42,28 @@ internal class PhoneTask(
     fun stop() {
         stopped = true
         pending = null
+        sent = null
+        writing = null
+    }
+
+    // A constructed, borrowed or already dispatched turn cannot spend this task's grant.
+    fun dispatch(turn: Turn): Boolean {
+        if (!live || turn !== pending || sent != null) return false
+        sent = turn
+        return true
+    }
+
+    // The service calls this only from the confirmation button, after showing
+    // the exact text and rechecking the frame. No model reply can grant it.
+    fun confirmText(choice: Choice.Control): Boolean {
+        val allowed = live && writing === choice
+        writing = null
+        if (!allowed) stop()
+        return allowed
     }
 
     fun offer(current: String?, labels: List<String>): Turn? {
-        if (!live || pending != null || count >= 12 || current != app ||
+        if (!live || pending != null || writing != null || count >= 12 || current != app ||
             current == null && labels.isNotEmpty() || labels.size > 80 ||
             labels.toSet().size != labels.size ||
             labels.any { !it.matches(Regex("[\\p{L} ]{1,24}")) }) {
@@ -65,12 +89,13 @@ internal class PhoneTask(
     }
 
     fun take(turn: Turn, answer: String): Choice? {
-        if (!live || turn !== pending) return null
+        if (!live || turn !== pending || sent !== turn) return null
         pending = null
+        sent = null
         if (answer.length > 130) return reject()
         val raw = answer.trim()
-        if (raw == "MANUAL") return Choice.Manual
-        if (raw == "DONE" && app != null) return Choice.Done
+        if (raw == "MANUAL") return Choice.Manual.also { stop() }
+        if (raw == "DONE" && app != null) return Choice.Done.also { stop() }
         if (raw == "BACK" && app != null && history.lastOrNull()?.startsWith("打开") == false) {
             history += "返回"
             return Choice.Back
@@ -91,10 +116,10 @@ internal class PhoneTask(
         if (parts[1] == "TYPE" && text != null && label == "填入文字") {
             if (text.isBlank() || !request.question.contains(text) ||
                 !text.matches(Regex("[\\p{L}\\p{N} ，。,.!?！？_-]+")) ||
-                Regex("[0-9]{4,}").containsMatchIn(text)) return reject()
+                privateText.containsMatchIn(text)) return reject()
         } else if (parts[1] != "TAP" || text != null || label == "填入文字") return reject()
         history += label
-        return Choice.Control(i, text)
+        return Choice.Control(i, text).also { if (text != null) writing = it }
     }
 
     private fun reject(): Nothing? {
