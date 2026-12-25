@@ -1,0 +1,12 @@
+{
+  "feature": "study-network-deps",
+  "type": "INFRA",
+  "goal": "增加网页下载和正文解析所需的安卓依赖",
+  "files": [
+    "android/app/build.gradle.kts"
+  ],
+  "visible": false,
+  "sensitive": true,
+  "acceptance": "用 flutter build apk --debug --no-pub 验证 Android 打包。按 jsoup.org/download 的 Android 指引启用 NIO 脱糖，采用修复 GHSA-pmhh-3w7g-xqp8 后的 jsoup 1.24.1。OkHttp 4.12.1 已在 Android CI 51769506405 构建成功。已比对 https://repo.maven.apache.org/maven2/com/squareup/okhttp3/okhttp/4.12.1/okhttp-4.12.1.jar 与本地解析的 JAR，SHA-256 均为 86706f20171c58167b4acca46a66a4039d6b7927543b5ed944b7311c3cb52de0。",
+  "rollback": "先撤回依赖本项的入口，再回退本项修改。"
+}
