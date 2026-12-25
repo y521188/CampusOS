@@ -25,7 +25,7 @@ internal class UpdateRelease(val version: String, val notes: String, val name: S
                     var bytes = 0L
                     c.inputStream.use { input ->
                         target.outputStream().use { output ->
-                            input.chunks { buffer, n ->
+                            input.chunks(900) { buffer, n ->
                                 bytes += n
                                 require(bytes <= size)
                                 progress((bytes * 100 / size).toInt())
@@ -48,7 +48,7 @@ internal class UpdateRelease(val version: String, val notes: String, val name: S
     fun verify(app: Context, file: File) {
         require(file.length() == size)
         val digest = MessageDigest.getInstance("SHA-256")
-        file.inputStream().use { input -> input.chunks { b, n -> digest.update(b, 0, n) } }
+        file.inputStream().use { input -> input.chunks(120) { b, n -> digest.update(b, 0, n) } }
         require(digest.digest().joinToString("") { "%02x".format(it) } == hash)
         val pm = app.packageManager
         val modern = Build.VERSION.SDK_INT >= 28
@@ -68,9 +68,11 @@ internal class UpdateRelease(val version: String, val notes: String, val name: S
     }
 }
 
-private inline fun InputStream.chunks(read: (ByteArray, Int) -> Unit) {
+private inline fun InputStream.chunks(seconds: Int, read: (ByteArray, Int) -> Unit) {
     val b = ByteArray(65536)
+    val start = System.nanoTime()
     while (true) {
+        check(System.nanoTime() - start < seconds * 1_000_000_000L)
         val n = read(b)
         if (n < 0) return
         read(b, n)
@@ -93,7 +95,7 @@ internal fun latestRelease(): String {
         require(c.responseCode == 200)
         val out = ByteArrayOutputStream()
         c.inputStream.use { input ->
-            input.chunks { b, n ->
+            input.chunks(30) { b, n ->
                 require(out.size() + n <= 512 * 1024)
                 out.write(b, 0, n)
             }

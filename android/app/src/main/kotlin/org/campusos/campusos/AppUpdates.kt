@@ -27,6 +27,7 @@ internal object AppUpdates {
     private var message = ""
     private var progress = 0
     private var automatic = false
+    private var fresh = false
     private var busy = false
     @Volatile private var generation = 0
     private val enabled get() = prefs.getBoolean("auto", true)
@@ -114,6 +115,7 @@ internal object AppUpdates {
             if (!ready) file.delete()
             main.post {
                 busy = false
+                fresh = fetch && !failed
                 release = r
                 phase = when {
                     ready -> "ready"
@@ -122,7 +124,7 @@ internal object AppUpdates {
                     body.isEmpty() -> "empty"
                     else -> "latest"
                 }
-                if (failed) message = "checkFailed"
+                if (failed && (manual || r == null)) message = "checkFailed"
                 emit()
                 if (!failed) autoDownload()
             }
@@ -140,7 +142,7 @@ internal object AppUpdates {
 
     private fun autoDownload() {
         val r = release ?: return
-        if (!busy && phase == "available" && enabled && prefs.getString("skip", null) != r.hash)
+        if (fresh && !busy && phase == "available" && enabled && prefs.getString("skip", null) != r.hash)
             wifi()?.let { download(r, it) }
     }
 
@@ -161,9 +163,10 @@ internal object AppUpdates {
         progress = 0
         emit()
         worker.execute {
-            val tmp = File(dir, "partial")
+            val tmp = File(dir, "part-$id.apk")
             var last = -1
-            val ok = runCatching {
+            val valid = runCatching {
+                check(generation == id && (bound == null || bound == wifi()))
                 dir.mkdirs()
                 r.download(bound, tmp) { value ->
                     check(generation == id)
@@ -173,12 +176,17 @@ internal object AppUpdates {
                         main.post { if (generation == id) { progress = value; emit() } }
                     }
                 }
+                check(generation == id)
                 r.verify(app, tmp)
-                check(generation == id && tmp.renameTo(File(dir, "${r.hash}.apk")))
             }.isSuccess
-            tmp.delete()
             main.post {
-                if (generation != id) return@post
+                // Commit in the same main-thread turn as the state change. Cancel wins until then.
+                if (generation != id) {
+                    tmp.delete()
+                    return@post
+                }
+                val ok = valid && tmp.renameTo(File(dir, "${r.hash}.apk"))
+                if (!ok) tmp.delete()
                 automatic = false
                 busy = false
                 phase = when {
