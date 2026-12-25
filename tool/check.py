@@ -90,20 +90,50 @@ def scope(path):
     return "INFRA"
 
 
-def policy(spec, files, lines, count, sensitive_diff=False, owner_notes=False):
+def pure_service(body):
+    # Only isolated calculations. No access to application imports or I/O.
+    return (not PROTECTED.search(body) and "://" not in body and
+            not re.search(r"\b(import|part|export|external|native|dynamic|Function|print|Zone)\b",
+                          body.replace("import 'dart:math';", "")))
+
+
+def spacing_only(before, after):
+    old, new = before.splitlines(), after.splitlines()
+    if len(old) != len(new) or old == new:
+        return False
+    style = re.compile(r"(\s*(?:padding|margin): (?:const )?EdgeInsets\.all\()([0-9]{1,2})(\),)")
+    for a, b in zip(old, new):
+        if a != b:
+            x, y = style.fullmatch(a), style.fullmatch(b)
+            if not x or not y or x[1] != y[1] or max(int(x[2]), int(y[2])) > 32:
+                return False
+    return True
+
+
+def tier(spec, roles, ui):
+    if spec["sensitive"] or "security" in roles or "scope" in roles:
+        return "L3"
+    if spec["type"] == "BE":
+        return "L2"
+    return "L1" if roles or ui else "L0"
+
+
+def policy(spec, files, lines, count, sensitive_diff=False, owner_notes=False,
+           new_tests=False, pure=(), spacing=False):
     kind = spec["type"]
     require(kind in ROLES, "invalid type")
     require(spec["files"] == sorted(files), "files must list the exact sorted PR paths")
     for key in ("goal", "acceptance", "rollback"):
         require(isinstance(spec[key], str) and 5 <= len(spec[key].strip()) <= 500, key)
     require(type(spec["visible"]) is bool and type(spec["sensitive"]) is bool, "use booleans")
-    scopes = {scope(p) for p in files}
+    scopes = {"BE" if p in pure else scope(p) for p in files}
     groups = scopes - {"TEST", "DOC"}
     ui = "UI" in groups or spec["visible"] or any(p.startswith("android/app/src/") for p in files)
     require(not ui or spec["visible"], "visible changes must set visible=true")
     protected = any(scope(p) in {"UI", "TEST", "DOC"} and (
         p == "lib/main.dart" or
-        PROTECTED.search(p) or re.match(r"android/app/src/main/res/(xml|raw)[/-]", p) or
+        (PROTECTED.search(p) and not (spacing and p == "lib/presentation/model_chat.dart"))
+        or re.match(r"android/app/src/main/res/(xml|raw)[/-]", p) or
         p.startswith("assets/") and p.lower().endswith((".js", ".html", ".wasm"))) for p in files)
     if "SEC" in groups or protected or sensitive_diff:
         require(spec["sensitive"], "sensitive change must set sensitive=true")
@@ -118,7 +148,9 @@ def policy(spec, files, lines, count, sensitive_diff=False, owner_notes=False):
     if (owner_notes and scopes == {"DOC"} and "README.md" not in files
             and not spec["sensitive"] and not spec["visible"]):
         roles = []
-    if kind == "UI" and scopes & {"TEST", "DOC"}:
+    if (new_tests and scopes == {"TEST"} and not spec["sensitive"] and not ui):
+        roles = ["reviewer"]
+    if kind == "UI" and (spacing or scopes & {"TEST", "DOC"}):
         roles = list(ROLES["BE"])
     if lines > 300 or count > 8:
         roles.append("scope")
@@ -172,10 +204,22 @@ def assess(base, head, internal=False):
     require(0 < len(rows) <= 50, "empty or oversized PR")
     production = lines = 0
     notes = internal and all(scope(p) == "DOC" for p in rows)
+    tests = internal and all(scope(p) == "TEST" and p.endswith("_test.dart") for p in rows)
+    pure = set()
+    spacing = False
     for path, (plus, minus) in rows.items():
         mode = git("ls-tree", head, "--", path)
+        old = git("ls-tree", base, "--", path)
+        if tests:
+            tests = not old and mode.startswith("100644 ") and minus == "0"
+        if mode.startswith("100644 ") and (not old or old.startswith("100644 ")):
+            if (re.fullmatch(r"lib/services/pure/[a-z_]+\.dart", path)
+                    and not PROTECTED.search(path) and pure_service(git("show", head + ":" + path))
+                    and (not old or pure_service(git("show", base + ":" + path)))):
+                pure.add(path)
+            if path == "lib/presentation/model_chat.dart" and old:
+                spacing = spacing_only(git("show", base + ":" + path), git("show", head + ":" + path))
         if notes:
-            old = git("ls-tree", base, "--", path)
             notes = note_at(head, path, mode) and (not old or note_at(base, path, old))
         require(not mode or mode.startswith(("100644 ", "100755 ")), "links/submodules forbidden")
         if "-" in (plus, minus):
@@ -189,11 +233,13 @@ def assess(base, head, internal=False):
             return False
         delta = git("diff", "--no-ext-diff", "--no-textconv", "--no-renames", "-U0",
                     base, head, "--", *paths)
+        headers = {"+++ b/lib/presentation/model_chat.dart", "--- a/lib/presentation/model_chat.dart"} if spacing else set()
         return any(PROTECTED.search(s) or dart and "://" in s
-                   for s in delta.splitlines() if s.startswith(("+", "-")))
+                   for s in delta.splitlines() if s.startswith(("+", "-"))
+                   and s not in headers)
     risky = (risky_lines([p for p in rows if scope(p) == "DOC"]) or
              risky_lines([p for p in rows if p.endswith(".dart")], True))
-    roles, ui = policy(spec, rows, lines, production, risky, notes)
+    roles, ui = policy(spec, rows, lines, production, risky, notes, tests, pure, spacing)
     return spec, roles, ui
 
 

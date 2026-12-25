@@ -100,6 +100,39 @@ class GateTests(unittest.TestCase):
             spec = self.spec("SEC", files, sensitive=True, visible=ui)
             self.assertEqual(policy(spec, files, 1, 1), (ROLES["SEC"], ui))
 
+    def test_tiers(self):
+        from check import tier, pure_service, spacing_only
+        for body in ["import 'dart:io';", "Account x;", "external int f();", "login();",
+                     "import '../service.dart';", "String url='https://example.org';"]:
+            self.assertFalse(pure_service(body))
+        self.assertTrue(pure_service("int sum(int x, int y) => x + y;"))
+        style = "padding: const EdgeInsets.all(8),"
+        self.assertTrue(spacing_only(style, style.replace("8", "12")))
+        for bad in ["9", "return true;", style + "\nlogin();", style.replace("8", "88")]:
+            self.assertFalse(spacing_only(style, bad))
+        tests = ["test/a_test.dart"]
+        spec = self.spec("INFRA", tests)
+        self.assertEqual(policy(spec, tests, 0, 0, new_tests=True)[0], ["reviewer"])
+        self.assertEqual(policy(spec, tests, 0, 0)[0], ROLES["INFRA"])
+        self.assertRaises(ValueError, policy, spec, tests, 0, 0, True, new_tests=True)
+        self.assertEqual(tier(spec, [], False), "L0")
+        self.assertEqual(tier(spec, ["reviewer"], False), "L1")
+        self.assertEqual(tier(spec, ROLES["INFRA"], False), "L3")
+        spec = self.spec("BE", ["lib/services/pure/sum.dart"])
+        self.assertEqual(tier(spec, ["reviewer"], False), "L2")
+        self.assertEqual(tier(spec, ["reviewer", "scope"], False), "L3")
+
+    def test_finding(self):
+        from local_review import record
+        from pathlib import Path
+        data = dict(decision="APPROVE", severity="MINOR", code="TEST", reason="add test")
+        with tempfile.TemporaryDirectory() as d, patch("local_review.git", return_value=d):
+            record(2, "h", "b", {"reviewer": decision("reviewer", data)})
+            entry = json.loads(next(Path(d).rglob("*.json")).read_text())
+            self.assertEqual(entry["reviewer"], ["MINOR", "TEST", "add test"])
+        for extra in [dict(decision="REJECT"), dict(severity="MAJOR"), dict(code="OK")]:
+            self.assertRaises(ValueError, decision, "reviewer", dict(data, **extra))
+
     def test_ui(self):
         files = ["lib/presentation/home.dart"]
         self.assertRaises(ValueError, policy, self.spec("UI", files), files, 20, 1)
@@ -181,7 +214,7 @@ class GateTests(unittest.TestCase):
     def test_local_log(self):
         from io import StringIO
         with patch("sys.stdout", new_callable=StringIO) as output:
-            decision("security", {"decision":"REJECT","reason":"private","code":"CI"})
+            decision("security", {"decision":"REJECT","reason":"private","code":"CI","severity":"MAJOR"})
             with patch("sys.argv", ["test","1"]), patch("local_review.review", side_effect=ValueError("private")):
                 self.assertRaises(SystemExit, main)
             self.assertEqual(output.getvalue(), "security REJECT CI\nReview blocked: ValueError\n")
