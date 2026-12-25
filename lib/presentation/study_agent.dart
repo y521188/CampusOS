@@ -104,23 +104,22 @@ Future<String?> runStudyRequest(
       onPause: () => left = true,
       onDetach: () => left = true,
     );
-    final receipt = await channel
-        .invokeMethod<String>('confirmStudy', args)
-        .whenComplete(guard.dispose);
-    if (receipt == null ||
-        receipt.isEmpty ||
-        left ||
-        !current() ||
-        revision() != before) {
-      return null;
+    bool valid() => !left && current() && revision() == before;
+    try {
+      final receipt = await channel.invokeMethod<String>('confirmStudy', args);
+      if (receipt == null || receipt.isEmpty || !valid()) return null;
+      final data = await const MethodChannel('org.campusos/approved_model')
+          .invokeMapMethod<String, String>('ask', {...args, 'key': receipt})
+          .timeout(const Duration(seconds: 65));
+      // A late response must not start a tool or replace a retained draft.
+      if (!valid()) return null;
+      if (data == null || data.values.any((s) => s.contains(receipt))) {
+        throw const FormatException();
+      }
+      return data;
+    } finally {
+      guard.dispose();
     }
-    final data = await const MethodChannel('org.campusos/approved_model')
-        .invokeMapMethod<String, String>('ask', {...args, 'key': receipt})
-        .timeout(const Duration(seconds: 65));
-    if (data == null || data.values.any((s) => s.contains(receipt))) {
-      throw const FormatException();
-    }
-    return data;
   }
 
   final initial = await request({...destination, 'mode': 'plan'});

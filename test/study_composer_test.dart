@@ -89,47 +89,72 @@ void main() {
     expect(calls, 0);
   });
   for (final background in [false, true]) {
-    testWidgets('temporary departure cancels consent, background=$background', (
-      t,
-    ) async {
-      final pending = Completer<String?>();
-      var calls = 0;
-      bus.setMockMethodCallHandler(approval, (_) => pending.future);
-      bus.setMockMethodCallHandler(sender, (_) async {
-        calls++;
-        return {'answer': '无效'};
-      });
-      await start(t);
-      await tap(t, '让 AI 选工具');
-      await t.tap(find.byTooltip('核对发送'));
-      await t.pump();
-      if (background) {
-        for (final stage in [
-          AppLifecycleState.inactive,
-          AppLifecycleState.hidden,
-          AppLifecycleState.paused,
-          AppLifecycleState.hidden,
-          AppLifecycleState.inactive,
-          AppLifecycleState.resumed,
-        ]) {
-          t.binding.handleAppLifecycleStateChanged(stage);
+    for (final phase in ['consent', 'plan', 'result']) {
+      testWidgets(
+        'leaving during $phase cancels tools, background=$background',
+        (t) async {
+          final pending = Completer<void>();
+          final calls = <String>[];
+          bus.setMockMethodCallHandler(approval, (call) async {
+            if (phase == 'consent') await pending.future;
+            return 'receipt';
+          });
+          bus.setMockMethodCallHandler(sender, (call) async {
+            final mode = call.arguments['mode'] as String;
+            calls.add(mode);
+            if (mode == phase) await pending.future;
+            if (mode == 'plan') {
+              return {'name': 'calculate', 'value': '6+2', 'id': 'req'};
+            }
+            return {'answer': '过期回复'};
+          });
+          await start(t);
+          await tap(t, '让 AI 选工具');
+          await t.tap(find.byTooltip('核对发送'));
           await t.pump();
-        }
-      } else {
-        final nav = Navigator.of(t.element(find.byType(TextField)));
-        nav.push(MaterialPageRoute<void>(builder: (_) => const Scaffold()));
-        await t.pump();
-        await t.pump(const Duration(seconds: 1));
-        nav.pop();
-        await t.pump();
-        await t.pump(const Duration(seconds: 1));
-      }
-      await t.pump();
-      pending.complete('stale');
-      await t.pumpAndSettle();
-      expect(calls, 0);
-      expect(find.text('计算一下'), findsOneWidget);
-    });
+          if (phase == 'result') {
+            await t.pump(const Duration(milliseconds: 450));
+            await t.tap(find.text('计算'));
+            await t.pump();
+            await t.pump(const Duration(milliseconds: 450));
+          }
+          final expected = [
+            if (phase != 'consent') 'plan',
+            if (phase == 'result') 'result',
+          ];
+          expect(calls, expected);
+          if (background) {
+            for (final stage in [
+              AppLifecycleState.inactive,
+              AppLifecycleState.hidden,
+              AppLifecycleState.paused,
+              AppLifecycleState.hidden,
+              AppLifecycleState.inactive,
+              AppLifecycleState.resumed,
+            ]) {
+              t.binding.handleAppLifecycleStateChanged(stage);
+              await t.pump();
+            }
+          } else {
+            final nav = Navigator.of(t.element(find.byType(TextField)));
+            nav.push(MaterialPageRoute<void>(builder: (_) => const Scaffold()));
+            await t.pump();
+            await t.pump(const Duration(seconds: 1));
+            nav.pop();
+            await t.pump();
+            await t.pump(const Duration(seconds: 1));
+          }
+          await t.pump();
+          pending.complete();
+          await t.pumpAndSettle();
+          expect(calls, expected);
+          expect(find.text('计算表达式'), findsNothing);
+          expect(find.text('过期回复'), findsNothing);
+          expect(find.textContaining('工具流程已停止'), findsOneWidget);
+          expect(find.text('计算一下'), findsOneWidget);
+        },
+      );
+    }
   }
 
   testWidgets('document adds a reviewed excerpt to the draft only', (t) async {
