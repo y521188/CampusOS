@@ -10,8 +10,11 @@ class MainActivity : FlutterActivity() {
     private var pending: MethodChannel.Result? = null
     private val consent = ModelConsent(this)
     private val dictation = Dictation(this)
+    private val phone = PhoneAccess(this) { PhoneService.current }
 
     override fun cleanUpFlutterEngine(flutterEngine: FlutterEngine) {
+        phone.pause()
+        PhoneService.current?.stop()
         AppUpdates.detach(this)
         super.cleanUpFlutterEngine(flutterEngine)
     }
@@ -22,6 +25,7 @@ class MainActivity : FlutterActivity() {
     }
 
     override fun onPause() {
+        phone.pause()
         AppUpdates.pause(this)
         dictation.pause()
         consent.cancel()
@@ -34,6 +38,7 @@ class MainActivity : FlutterActivity() {
     override fun configureFlutterEngine(engine: FlutterEngine) {
         super.configureFlutterEngine(engine)
         AppUpdates.bind(this, engine.dartExecutor.binaryMessenger)
+        phone.bind(engine.dartExecutor.binaryMessenger)
         dictation.bind(engine.dartExecutor.binaryMessenger)
         consent.bind(engine.dartExecutor.binaryMessenger, ModelTransport)
         MethodChannel(engine.dartExecutor.binaryMessenger, "org.campusos/portal")
