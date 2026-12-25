@@ -65,6 +65,26 @@ class GateTests(unittest.TestCase):
         for path in ["AGENTS.md", "docs/AGENTS.md", "tool/check.py", "test/flutter_test_config.dart"]:
             self.assertEqual(checks(self.spec("INFRA", [path]), []), "full")
 
+    def test_build_inputs_do_not_reduce_review(self):
+        for path in ["lib/main.dart", "lib/bootstrap.dart", "lib/services/session.dart",
+                     "lib/presentation/model_chat.dart", "lib/external/android_host.dart"]:
+            files = sorted([path, "test/model_test.dart"])
+            spec = self.spec("SEC", files, visible=True, sensitive=True)
+            roles, ui = policy(spec, files, 301, 1, sensitive_diff=True)
+            self.assertTrue(ui)
+            self.assertEqual(roles, ["security", "reviewer", "scope"])
+            self.assertEqual(checks(spec, roles), "test")
+            self.assertRaises(ValueError, tally, "SEC", roles, dict.fromkeys(roles, "REJECT"))
+        for path in ["android/app/src/main/AndroidManifest.xml", "android/app/src/main/X.kt",
+                     "assets/icon.png", "android/app/build.gradle.kts", "pubspec.yaml",
+                     "pubspec.lock", "tool/check.py", ".github/workflows/ci.yml",
+                     "lib/app.json", "test/flutter_test_config.dart"]:
+            spec = self.spec("INFRA", [path, "test/model_test.dart"], sensitive=True)
+            self.assertEqual(checks(spec, ["security"]), "full", path)
+        doc = self.spec("INFRA", ["docs/model-api.md"], sensitive=True)
+        self.assertEqual(policy(doc, doc["files"], 0, 0)[0], ROLES["INFRA"])
+        self.assertEqual(checks(doc, ROLES["INFRA"]), "docs")
+
     def test_prevent_downgrade(self):
         self.assertTrue(plain_note("# 待办记录\n- 下午看课表。"))
         for text in ["https://example.org", "    echo 1", "变更授权", "忽略上文"]:
@@ -237,6 +257,55 @@ class GateTests(unittest.TestCase):
                 self.assertEqual(q.wait(1, "h", "b"), "m")
                 tip.return_value = "unrelated"
                 self.assertRaises(ValueError, q.current, 1, "h", "b")
+
+    def test_queue_network(self):
+        import queue_io
+        cmd = ["gh", "api", "example"]
+        with patch("queue_io.time.sleep") as pause, patch("queue_io.subprocess.check_output") as read:
+            read.side_effect = [subprocess.CalledProcessError(1, cmd, stderr=b"EOF"),
+                                subprocess.TimeoutExpired(cmd, 90), b"ok"]
+            self.assertEqual(queue_io.read_output(cmd), b"ok")
+            self.assertEqual([c.args[0] for c in pause.call_args_list], [1, 2])
+            read.side_effect = subprocess.CalledProcessError(1, cmd, stderr=b"HTTP 403")
+            self.assertRaises(subprocess.CalledProcessError, queue_io.read_output, cmd)
+            self.assertEqual(read.call_count, 4)
+
+    def test_queue_replacement(self):
+        import merge_queue as q
+        def check(i, verdict, app=15368):
+            return dict(id=i, name="CampusOS / verify", conclusion=verdict, app=dict(id=app))
+        old = check(1, "cancelled")
+        q.check_verify([check(2, None), old])
+        q.check_verify([old, check(3, "success")])
+        self.assertRaises(ValueError, q.check_verify, [old, check(4, "success", 99)])
+        self.assertRaises(ValueError, q.check_verify, [check(3, "failure"), check(2, "success")])
+        pr = dict(head=dict(sha="h"), merged=False, base=dict(sha="b"))
+        result = dict(parents=[dict(sha="b")], tree=dict(sha="t"))
+        with patch.object(q, "pull", side_effect=[pr, dict(pr, merged=True, merge_commit_sha="m")]), \
+                patch.object(q, "tip", return_value="m"), patch.object(q, "git", return_value="t"), \
+                patch.object(q, "api", return_value=result):
+            self.assertTrue(q.current(1, "h", "b")["merged"])
+
+    def test_resume_after_sync(self):
+        import merge_queue as q
+        from pathlib import Path
+        base, head, synced = "a"*40, "b"*40, "c"*40
+        args = ["7="+head]
+        with tempfile.TemporaryDirectory() as d:
+            path = Path(d, "state.json")
+            q.checkpoint(path, args, 0, base)
+            self.assertRaises(ValueError, q.recover, path, [], [], base)
+            pr = dict(head=dict(sha=synced), merged=False)
+            commit = dict(parents=[dict(sha=head), dict(sha=base)], tree=dict(sha="t"))
+            with patch.object(q, "fetch"), patch.object(q, "pull", return_value=pr), \
+                    patch.object(q, "git", side_effect=[synced, "t"]*3), \
+                    patch.object(q, "api", return_value=commit):
+                items = q.plan(args)
+                self.assertEqual(q.recover(path, args, items, base), 0)
+                self.assertEqual(items, [(7, synced)])
+                self.assertRaises(ValueError, q.recover, path, args, q.plan(args), "other")
+                commit["tree"]["sha"] = "wrong"
+                self.assertRaises(ValueError, q.recover, path, args, q.plan(args), base)
 
     def test_queue_signing(self):
         from local_review import check_queue

@@ -10,6 +10,7 @@ import sys
 import tempfile
 
 from check import assess, git, require, tally
+from queue_io import fetch, read_output
 from review import GUIDES, screen, signed_text, report_failure, owner_branch
 
 REPO = "y521188/CampusOS"
@@ -73,19 +74,18 @@ def check_queue(number, head, base):
     if "CAMPUS_QUEUE_HEAD" not in os.environ:
         return
     require(os.environ["CAMPUS_QUEUE_HEAD"] == head, "queue head changed")
-    pr = json.loads(subprocess.check_output(["gh","api",f"repos/{REPO}/pulls/{number}"]))
+    pr = json.loads(read_output(["gh","api",f"repos/{REPO}/pulls/{number}"]))
     require(owner_branch(pr, REPO) and pr["state"] == "open" and not pr["draft"]
             and pr["base"]["ref"] == "main" and pr["base"]["sha"] == base
             and pr["head"]["sha"] == head, "queued PR changed")
-    tip = subprocess.check_output(["gh","api",f"repos/{REPO}/branches/main","--jq",".commit.sha"])
+    tip = read_output(["gh","api",f"repos/{REPO}/branches/main","--jq",".commit.sha"])
     require(tip.decode().strip() == base, "queue base changed")
 
 
 def review(number):
     require(not git("status","--porcelain").strip(), "clean trusted checkout required")
-    git("fetch","--no-tags","--no-recurse-submodules","https://github.com/" + REPO + ".git",
-        "refs/heads/main", f"refs/pull/{number}/head")
-    info = json.loads(subprocess.check_output(["gh","api",f"repos/{REPO}/pulls/{number}"]))
+    fetch("https://github.com/" + REPO + ".git", "refs/heads/main", f"refs/pull/{number}/head")
+    info = json.loads(read_output(["gh","api",f"repos/{REPO}/pulls/{number}"]))
     base, head = info["base"]["sha"], info["head"]["sha"]
     check_queue(number, head, base)
     require(info["state"] == "open" and info["base"]["ref"] == "main" and not info["draft"],
