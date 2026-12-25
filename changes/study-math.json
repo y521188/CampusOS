@@ -1,0 +1,13 @@
+{
+  "feature": "study-math",
+  "type": "SEC",
+  "goal": "实现只接受有限算术表达式的本机计算工具",
+  "files": [
+    "lib/services/study_math.dart",
+    "test/study_math_test.dart"
+  ],
+  "visible": false,
+  "sensitive": true,
+  "acceptance": "十进制输入按分数精确计算，支持整数次幂、括号和一元负号。拒绝除零、越界中间值和非法表达式，循环小数返回约分后的分数。",
+  "rollback": "先撤回依赖本项的入口，再回退本项修改。"
+}

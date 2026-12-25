@@ -1,0 +1,14 @@
+{
+  "feature": "queue-lookahead",
+  "type": "INFRA",
+  "goal": "在队首评审期间预检下一项并按实际文件树核对复用条件",
+  "files": [
+    "CONTRIBUTING.md",
+    "tool/merge_queue.py",
+    "tool/test_check.py"
+  ],
+  "visible": false,
+  "sensitive": true,
+  "acceptance": "只预检下一项 Git 对象，基线、合并树、头提交或规则变化则重查，不替代签名和 CI",
+  "rollback": "停止队列并回退本次提交，保留清单"
+}
