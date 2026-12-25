@@ -1,0 +1,12 @@
+{
+  "feature": "study-network-deps",
+  "type": "INFRA",
+  "goal": "增加网页下载和正文解析所需的安卓依赖",
+  "files": [
+    "android/app/build.gradle.kts"
+  ],
+  "visible": false,
+  "sensitive": true,
+  "acceptance": "可解析依赖并构建安卓应用。",
+  "rollback": "先撤回依赖本项的入口，再回退本项修改。"
+}

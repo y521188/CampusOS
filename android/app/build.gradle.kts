@@ -49,6 +49,8 @@ flutter {
 }
 
 dependencies {
+    implementation("com.squareup.okhttp3:okhttp:4.12.1")
+    implementation("org.jsoup:jsoup:1.18.3")
     implementation("androidx.activity:activity:1.9.3")
     implementation("androidx.exifinterface:exifinterface:1.4.2")
     implementation("com.google.mlkit:text-recognition-chinese:16.0.1")
