@@ -70,7 +70,7 @@ def signed_text(repo, number, head, base, votes):
     return json.dumps([repo, number, head, base, votes], sort_keys=True, separators=(",", ":"))
 
 
-def read_votes(body, repo, number, head, base, public_key=None):
+def read_votes(body, repo, number, head, base):
     """Only accept a signature for this exact repo, PR and pair of commits."""
     if not body.startswith("/agent-v1 ") or len(body) > 4000:
         return None
@@ -82,8 +82,7 @@ def read_votes(body, repo, number, head, base, public_key=None):
         signature = base64.b64decode(encoded, validate=True)
         with tempfile.TemporaryDirectory() as folder:
             allowed = Path(folder, "signers")
-            key = public_key or os.environ["CAMPUS_REVIEW_KEY"]
-            allowed.write_text("campus " + " ".join(key.split()[:2]) + "\n", encoding="ascii")
+            allowed.write_text("campus " + " ".join(os.environ["CAMPUS_REVIEW_KEY"].split()[:2]) + "\n", encoding="ascii")
             path = Path(folder, "vote.sig")
             path.write_bytes(signature)
             result = subprocess.run(["ssh-keygen", "-Y", "verify", "-f", str(allowed),
@@ -92,22 +91,20 @@ def read_votes(body, repo, number, head, base, public_key=None):
             require(result.returncode == 0, "invalid review signature")
             return values[4]
     except (IndexError, ValueError, TypeError):
-        if public_key is not None:
-            raise
         return None
 
 
-def evidence(root, number, repo, owner, head, base, command, fetch=None, key=None):
+def evidence(root, number, repo, owner, head, base, command):
     confirmed = False
     votes = None
     for page in range(1, 21):
-        items = (fetch or request)(f"{root}/issues/{number}/comments?per_page=100&page={page}")
+        items = request(f"{root}/issues/{number}/comments?per_page=100&page={page}")
         for item in items:
-            if (item.get("user") or {}).get("login") != owner:
+            if item["user"]["login"] != owner:
                 continue
             if command:
                 confirmed |= approved(item, owner, head, base, command)
-            ballot = read_votes(item["body"], repo, number, head, base, key)
+            ballot = read_votes(item["body"], repo, number, head, base)
             if ballot is not None:
                 require(votes is None or votes == ballot, "conflicting ballots: revise PR")
                 votes = ballot
@@ -165,10 +162,8 @@ def run():
             status("pending", f"Waiting for owner {command} HEAD BASE (see Details)")
             return
         diff = git("diff", "--no-ext-diff", "--no-textconv", "--no-renames", base, head, "--")
-        if roles:
+        if roles or spec["type"] == "INFRA":
             screen(diff)
-        else:
-            require(not SECRET.search(diff), "potential sensitive data")
         if roles and votes is None:
             status("pending", "Waiting for local signed agent votes")
             return

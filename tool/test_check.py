@@ -131,14 +131,6 @@ class GateTests(unittest.TestCase):
                 self.assertIsNone(read_votes(body,"repo",1,"other","b"))
                 self.assertIsNone(read_votes(body,"repo",2,"h","b"))
                 self.assertIsNone(read_votes(body,"repo",1,"h","old"))
-            from local_review import existing_votes
-            owner = {"user":{"login":"repo"}, "body":body}
-            with patch("local_review.KEY", Path(key)), patch("local_review.REPO", "repo"), \
-                 patch("local_review.subprocess.check_output", return_value=json.dumps([owner])):
-                self.assertEqual(existing_votes(1, "h", "b"), ballot)
-                self.assertIsNone(existing_votes(1, "h", "changed"))
-            with patch("local_review.KEY", Path(folder, "absent")):
-                self.assertRaises(FileNotFoundError, existing_votes, 1, "h", "b")
 
     def test_private_failure(self):
         from io import StringIO

@@ -7,7 +7,6 @@
     "AGENTS.md",
     "CONTRIBUTING.md",
     "tool/check.py",
-    "tool/local_review.py",
     "tool/review.py",
     "tool/test_check.py"
   ],

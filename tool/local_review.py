@@ -9,7 +9,7 @@ import sys
 import tempfile
 
 from check import assess, git, require, tally
-from review import GUIDES, screen, signed_text, report_failure, evidence
+from review import GUIDES, screen, signed_text, report_failure
 
 REPO = "y521188/CampusOS"
 KEY = Path.home() / ".campusos-review" / "votes_ed25519"
@@ -59,15 +59,6 @@ def vote(role, diff, ui):
         return decision(role, reply)
 
 
-def existing_votes(number, head, base):
-    key = KEY.with_suffix(".pub").read_text(encoding="utf8")
-    require(key.startswith("ssh-ed25519 "), "invalid review key")
-    def get(path):
-        return json.loads(subprocess.check_output(["gh", "api", path]))
-    return evidence("repos/" + REPO, number, REPO, REPO.split("/")[0], head, base,
-                    None, get, key)[1]
-
-
 def review(number):
     require(not git("status","--porcelain").strip(), "clean trusted checkout required")
     git("fetch","--no-tags","--no-recurse-submodules","https://github.com/" + REPO + ".git",
@@ -81,12 +72,6 @@ def review(number):
     spec, roles, ui = assess(base, head)
     if not roles:
         print("No local votes required. See GitHub for owner approval policy.")
-        return
-    prior = existing_votes(number, head, base)
-    if prior is not None:
-        # A rejection requires a new revision.
-        tally(spec["type"], roles, prior)
-        print("Verified prior approval.")
         return
     diff = git("diff","--no-ext-diff","--no-textconv","--no-renames",base,head,"--")
     votes = {role:vote(role, diff, ui) for role in roles}

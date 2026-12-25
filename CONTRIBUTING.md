@@ -42,7 +42,7 @@ git config core.hooksPath .githooks
 | test | 运行 `python -B tool/test_check.py`、`flutter pub get --enforce-lockfile`、`dart analyze` 和 `flutter test --no-pub`。保留界面本地验收 |
 | full | test 后运行 `flutter build apk --debug --no-pub`。入口、敏感、工程、契约、大改动和非文档主线推送走此档。免评不自动合并 |
 
-提交后运行 `python -B tool/check.py origin/main HEAD`。CI 验证合并结果。免评时本地评审不调用模型。同仓库、PR、head 和 base 才能复用已签票。拒绝后须修订并提交。主线更新后重跑。可在独立工作区并行开发。
+提交后运行 `python -B tool/check.py origin/main HEAD`。CI 验证合并结果。免评时本地评审不调用模型。文档仍检查敏感信息及 24000 字节补丁上限。同一版本完成评审后直接查询远程结果，避免重复启动评审。拒绝后须修订并提交。主线更新后重跑。可在独立工作区并行开发。
 
 当仓库变量 OWNER_LOCAL_REVIEW 为 true 时，GitHub 返回的 PR 作者和仓库所有者必须是同一个个人账号，且来源、目标仓库的名称和 ID 都与本仓库一致，才免去线上确认。此规则信任所有者的本仓库分支，无法区分同一账号的操作者或分支后续推送者。不要共享账号或允许外部人员向此类分支推送。关闭或删除开关后，所有者的界面、原生 src 和其他可见变更恢复线上确认。开关变动后需更新待审 PR 触发新检查，已发布的状态不会自动撤销。
 
