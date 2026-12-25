@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import 'design.dart';
+import 'voice_composer.dart';
 
 typedef ModelChoice = ({String provider, String model, String? account});
 typedef ModelReply = ({String? answer, String? error});
@@ -444,28 +445,26 @@ class _ChatState extends State<_Chat> {
                         ),
                       if (busy) const LinearProgressIndicator(),
                       const SizedBox(height: 8),
-                      Row(
-                        children: [
-                          Expanded(
-                            child: TextField(
-                              controller: input,
-                              readOnly: busy,
-                              autocorrect: false,
-                              enableSuggestions: false,
-                              enableIMEPersonalizedLearning: false,
-                              minLines: 1,
-                              maxLines: 3,
-                              decoration: const InputDecoration(
-                                hintText: '输入要发给模型的问题',
-                              ),
-                            ),
+                      VoiceComposer(
+                        controller: input,
+                        enabled: !busy,
+                        field: TextField(
+                          controller: input,
+                          readOnly: busy,
+                          autocorrect: false,
+                          enableSuggestions: false,
+                          enableIMEPersonalizedLearning: false,
+                          minLines: 1,
+                          maxLines: 3,
+                          decoration: const InputDecoration(
+                            hintText: '输入要发给模型的问题',
                           ),
-                          IconButton.filled(
-                            tooltip: '核对发送',
-                            onPressed: busy ? null : send,
-                            icon: const Icon(Icons.arrow_upward),
-                          ),
-                        ],
+                        ),
+                        sendButton: IconButton.filled(
+                          tooltip: '核对发送',
+                          onPressed: busy ? null : send,
+                          icon: const Icon(Icons.arrow_upward),
+                        ),
                       ),
                     ],
                   ),
