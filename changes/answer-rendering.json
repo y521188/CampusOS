@@ -1,0 +1,10 @@
+{
+  "feature": "answer-rendering",
+  "type": "INFRA",
+  "goal": "锁定回答排版依赖并仅允许指定的回答组件导入四个公开入口",
+  "files": ["pubspec.lock", "pubspec.yaml", "tool/check.py", "tool/test_check.py"],
+  "visible": false,
+  "sensitive": true,
+  "acceptance": "依赖锁定可复现。其他界面、服务和未列出的第三方导入继续被拒绝。本次不启用任何界面。",
+  "rollback": "如已接入回答组件先回退该组件，再回退本次工程变更"
+}
