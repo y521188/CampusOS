@@ -51,6 +51,11 @@ def synchronized(commit, head, base, tree):
             and commit["tree"]["sha"] == tree, "unexpected update")
 
 
+def pinned(number, head):
+    pr = pull(number)
+    require(not pr["merged"] and pr["head"]["sha"] == head, "expected open pinned PR")
+
+
 def prepare(number, head, base, directory):
     git("fetch", "--no-tags", "--no-recurse-submodules", URL, f"refs/pull/{number}/head")
     require(git("rev-parse", "FETCH_HEAD").strip() == head, "head changed")
@@ -60,6 +65,7 @@ def prepare(number, head, base, directory):
                    cwd=directory, check=True)
     if git("merge-base", base, head).strip() == base:
         return head
+    pinned(number, head)
     require(tip() == base, "main moved")
     api(f"pulls/{number}/update-branch", "-X", "PUT", "-f", "expected_head_sha=" + head)
     for _ in range(30):
@@ -90,12 +96,13 @@ def current(number, head, base):
     pr = pull(number)
     require(pr["head"]["sha"] == head, "PR changed")
     if pr["merged"]:
+        require(tip() == pr["merge_commit_sha"], "main advanced outside this queue")
         result = api("git/commits/" + pr["merge_commit_sha"])
         require([p["sha"] for p in result["parents"]] == [base]
                 and result["tree"]["sha"] == git("rev-parse", head + "^{tree}").strip(),
                 "unexpected merge result")
-        return None
-    require(pr["base"]["sha"] == base and tip() == base, "main or PR baseline changed")
+    else:
+        require(pr["base"]["sha"] == base and tip() == base, "main or PR baseline changed")
     return pr
 
 
@@ -104,9 +111,9 @@ def wait(number, head, base):
     previous = None
     while time.monotonic() < deadline:
         pr = current(number, head, base)
-        if pr is None:
+        if pr["merged"]:
             print(f"Merged #{number}", flush=True)
-            return
+            return pr["merge_commit_sha"]
         status = pr["mergeable_state"]
         if status != previous:
             print(f"#{number} {status} — waiting for GitHub or owner squash", flush=True)
@@ -123,10 +130,9 @@ def wait(number, head, base):
     raise TimeoutError("merge pending")
 
 
-def process(number, head):
-    pr = pull(number)
-    require(not pr["merged"] and pr["head"]["sha"] == head, "expected open pinned PR")
-    base = tip()
+def process(number, head, base):
+    pinned(number, head)
+    require(tip() == base, "unexpected main")
     print(f"Preparing #{number} on {base}", flush=True)
     git("fetch", "--no-tags", "--no-recurse-submodules", URL, "refs/heads/main")
     require(git("rev-parse", "FETCH_HEAD").strip() == base, "main moved")
@@ -136,17 +142,19 @@ def process(number, head):
         try:
             head = prepare(number, head, base, directory)
             git("fetch", "--no-tags", "--no-recurse-submodules", URL, f"refs/pull/{number}/head")
-            if current(number, head, base) and not already_posted(number, head, base):
+            require(git("rev-parse", "FETCH_HEAD").strip() == head, "head changed")
+            if not current(number, head, base)["merged"] and not already_posted(number, head, base):
                 subprocess.run([sys.executable, "-B", "tool/local_review.py", str(number)],
                                cwd=directory, check=True, env=dict(os.environ, CAMPUS_QUEUE_HEAD=head))
         finally:
             git("worktree", "remove", directory)
-    wait(number, head, base)
+    return wait(number, head, base)
 
 
 def run(args):
     items = plan(args)
-    require(not git("status", "--porcelain") and git("rev-parse", "HEAD").strip() == tip(),
+    base = git("rev-parse", "HEAD").strip()
+    require(not git("status", "--porcelain") and base == tip(),
             "start from clean latest main")
     common = Path(git("rev-parse", "--git-common-dir").strip())
     with (common / "campus-queue.lock").open("a+b") as lock:
@@ -158,7 +166,7 @@ def run(args):
             import fcntl
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         for number, head in items:
-            process(number, head)
+            base = process(number, head, base)
 
 
 if __name__ == "__main__":

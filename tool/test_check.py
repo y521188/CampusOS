@@ -190,10 +190,14 @@ class GateTests(unittest.TestCase):
         for invalid in [[], ["0=" + "f"*40], ["17=abc"], args*2]:
             self.assertRaises(ValueError, q.plan, invalid)
         with tempfile.TemporaryDirectory() as d, patch.object(q, "tip", return_value="base"), \
-                patch.object(q, "git", side_effect=["", "base", d]), \
+                patch.object(q, "git", side_effect=["base", "", d]), \
                 patch.object(q, "process", side_effect=ValueError("stop")) as process:
             self.assertRaises(ValueError, q.run, args)
-            process.assert_called_once_with(13, "a"*40)
+            process.assert_called_once_with(13, "a"*40, "base")
+            q.git.side_effect = ["base", "", d]
+            process.side_effect = ["merged", "next"]
+            q.run(args)
+            process.assert_called_with(17, "b"*40, "merged")
 
     def test_queue_revision(self):
         import merge_queue as q
@@ -204,11 +208,24 @@ class GateTests(unittest.TestCase):
         with patch.object(q, "pull", return_value=dict(head=dict(sha="other"))):
             self.assertRaises(ValueError, q.current, 1, "h", "b")
         pr = dict(head=dict(sha="h"), merged=True, merge_commit_sha="m")
-        with patch.object(q, "pull", return_value=pr), patch.object(q, "api", return_value=commit):
+        with patch.object(q, "pull", return_value=pr), patch.object(q, "api", return_value=commit), \
+                patch.object(q, "tip", return_value="m") as tip:
             self.assertRaises(ValueError, q.current, 1, "h", "b")
             commit["parents"] = [dict(sha="b")]
-            with patch.object(q, "git", return_value="t"):
-                self.assertIsNone(q.current(1, "h", "b"))
+            with patch.object(q, "git", return_value="t"), patch("builtins.print"):
+                self.assertEqual(q.wait(1, "h", "b"), "m")
+                tip.return_value = "unrelated"
+                self.assertRaises(ValueError, q.current, 1, "h", "b")
+
+    def test_queue_signing(self):
+        from local_review import check_queue
+        pr = dict(state="open", draft=False, head=dict(sha="h"), base=dict(ref="main", sha="b"))
+        with patch("local_review.os") as runtime, \
+                patch("local_review.owner_branch", return_value=True), \
+                patch("local_review.subprocess.check_output", side_effect=[json.dumps(pr), b"new"]):
+            runtime.environ = {"CAMPUS_QUEUE_HEAD": "h"}
+            self.assertRaises(ValueError, check_queue, 1, "other", "b")
+            self.assertRaises(ValueError, check_queue, 1, "h", "b")
 
     def test_queue_resume(self):
         import merge_queue as q
