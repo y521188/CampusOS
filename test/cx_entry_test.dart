@@ -1,3 +1,6 @@
+import 'package:campusos/presentation/design.dart';
+import 'package:campusos/contracts/campus.dart' show Campus;
+import 'package:campusos/presentation/work_list.dart';
 import 'package:campusos/presentation/cx_entry.dart';
 import 'package:campusos/presentation/model_chat.dart';
 import 'package:campusos/presentation/pages.dart';
@@ -20,6 +23,35 @@ void main() {
     expect(find.text('读取待办'), findsOneWidget);
     expect(looksLikeCxQuery('学习通今天有哪些作业？'), isTrue);
     expect(looksLikeCxQuery('请帮我讲解这道题目'), isFalse);
+  });
+  testWidgets('opening and leaving the assistant preserves an existing inbox', (
+    t,
+  ) async {
+    final inbox = WorkInbox(
+      (campus, _) async => (
+        state: 'page',
+        tasks: [
+          (id: 'one', campus: campus, title: '已读取的任务', course: '例', due: null),
+        ],
+      ),
+      (_, ai) async => false,
+    );
+    await inbox.read(Campus.chaoxing, false);
+    await t.pumpWidget(
+      WorkScope(
+        notifier: inbox,
+        child: StyleScope(
+          notifier: ValueNotifier(CampusStyle.simple),
+          child: MaterialApp(home: TasksPage(mobileWorkspace())),
+        ),
+      ),
+    );
+    await t.tap(find.text('学习通助手'));
+    await t.pumpAndSettle();
+    await t.pageBack();
+    await t.pumpAndSettle();
+    expect(find.text('已读取的任务'), findsOneWidget);
+    expect(inbox.tasks.single.id, 'one');
   });
   testWidgets('typed query opens tool without sending to model', (t) async {
     var approvals = 0;

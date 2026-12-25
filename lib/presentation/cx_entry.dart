@@ -40,7 +40,6 @@ Future<void> openCx(BuildContext c, {String query = ''}) async {
   final inbox = WorkScope.of(c);
   if (inbox?.busy == true) return;
   FocusScope.of(c).unfocus();
-  inbox?.clear();
   await Navigator.push<void>(
     c,
     MaterialPageRoute(

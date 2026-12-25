@@ -453,8 +453,9 @@ class _ChatState extends State<_Chat> {
           input.text != question ||
           ModelScope.of(context) != widget.session ||
           widget.session.selected != choice ||
-          ModalRoute.isCurrentOf(context) != true)
+          ModalRoute.isCurrentOf(context) != true) {
         return;
+      }
       if (local) {
         await openCx(context, query: question);
         return;
