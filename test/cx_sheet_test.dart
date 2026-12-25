@@ -14,10 +14,11 @@ const js=require('node:fs').readFileSync('android/app/src/main/assets/cx-sheet.j
 const read=(o={})=>{
  const node=innerText=>({innerText,isConnected:true,getClientRects:()=>[1],getAttribute:()=>null,closest:()=>null,
    matches:()=>false,querySelector:()=>null,querySelectorAll:()=>[]});
+ const stem={...node(o.stem||'1. 单选题 示例'),querySelectorAll:()=>o.hidden?[{...node('secret'),hidden:true}]:[]};
  const items=['A','B'].map(l=>({...node(''),matches:s=>s==='div.answerBg'||o.done&&s.startsWith('.checked'),
   getAttribute:()=> 'radio',querySelector:s=>s.startsWith('.checked')?null:node(s.includes('num_option')?l:'内容'+l)}));
- const row={...node(''),matches:q=>q==='.questionLi',querySelector:q=>q.startsWith('.mark_name')?node(o.stem||'1. 单选题 示例'):null,
-   querySelectorAll:q=>q.startsWith('[role=radio')?items:o.img&&q.includes('img')?[{...node(''),getAttribute:k=>k==='alt'?'x²':null}]:[]};
+ const row={...node(''),matches:q=>q==='.questionLi',querySelector:q=>q.startsWith('.mark_name')?stem:null,
+   querySelectorAll:q=>q.startsWith('[role=radio')?items:o.img&&q.includes('img')?[{...node(''),closest:s=>s.includes('.stem')?row:null,getAttribute:k=>k==='alt'?'x²':null}]:[]};
  const document={visibilityState:'visible',title:'作业',body:node(''),
  querySelector:q=>q.startsWith('.work-title')?node('第1次作业'):q.includes('password')&&o.timer?{}:null,
  querySelectorAll:()=>[row]};
@@ -29,7 +30,7 @@ a.equal(read().questions[0].writable,true);
 a.equal(read({done:true}).questions[0].writable,false);
 a.equal(read({img:true}).questions[0].formula,'x²');
 a.equal(read({img:true}).questions[0].writable,false);
-for(const o of [{timer:true},{origin:'http://mooc1.chaoxing.com'},{stem:'学号 123'}])a.equal(read(o),null);
+for(const o of [{hidden:true},{timer:true},{origin:'http://mooc1.chaoxing.com'},{stem:'学号 123'}])a.equal(read(o),null);
 """,
       ]);
       expect(r.exitCode, 0, reason: r.stderr.toString());

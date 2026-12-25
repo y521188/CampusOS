@@ -18,7 +18,16 @@
     return true;
   }
   const nodes=(e,q)=>[...e.querySelectorAll(q)];
-  const text=e=>visible(e)?(e.innerText||'').replace(/\s+/g,' ').trim():'';
+  let partial=false;
+  const excluded='input,textarea,select,script,style,[contenteditable],.student-name,.answer,.mark_answer,.correctAnswer,.studentAnswer';
+  function text(e) {
+    if(!visible(e))return '';
+    if(e.closest(excluded)||nodes(e,'*').some(n=>!visible(n)||n.matches(excluded))){
+      partial=true;
+      return '';
+    }
+    return (e.innerText||'').replace(/\s+/g,' ').trim();
+  }
   const safe=t=>t.length<=1800&&!/https?:|@|cookie|token|bearer|密码|验证码|密钥|学号|身份证|账号|姓名|sk-|\d{11}|\p{Cf}|[\x00-\x1f]/iu.test(t);
   const label=text(document.querySelector('.work-title,.workTitle,.work_name,.workName,.mark_title,.mark_title h2,h1'));
   const title=label||String(document.title||'').trim();
@@ -27,7 +36,7 @@
   const rows=nodes(document,'.questionLi,.TiMu,.question-item,.questionItem,.mark_item')
     .filter(e=>!e.parentElement?.closest('.questionLi,.TiMu,.question-item,.questionItem,.mark_item'));
   if(!rows.length||rows.length>100)return null;
-  let length=0,partial=false;
+  let length=0;
   const questions=[];
   for(let i=0;i<rows.length;i++){
     const row=rows[i];
@@ -37,8 +46,9 @@
     const opts=parts.length?parts:nodes(row,'.Zy_ulTop li,.option-item,.answer_p');
     const options=opts.map(e=>text(e.querySelector('.answer_p,.option-text')||e));
     const formula=nodes(row,'math,[data-latex],.MathJax,.katex,img[alt],img[title]')
-      .filter(visible).map(e=>e.getAttribute('data-latex')||e.getAttribute('alt')||e.getAttribute('title')||
-        e.querySelector('annotation[encoding="application/x-tex"]')?.textContent||text(e)).filter(Boolean).join(' · ');
+      .filter(e=>visible(e)&&!e.closest(excluded)&&e.closest('.mark_name,.Zy_TItle,.question-title,.stem,.answer_p,.option-text,[role=radio],[role=checkbox]'))
+      .map(e=>e.getAttribute('data-latex')||e.getAttribute('alt')||e.getAttribute('title')||
+        text(e)).filter(Boolean).join(' · ');
     const images=nodes(row,'img').filter(visible).length;
     const media=!!images||!!row.querySelector('canvas,svg,audio,video,iframe,math,.MathJax,.katex');
     const hiddenFont=[row,...nodes(row,'span,p,font,div')].some(e=>
