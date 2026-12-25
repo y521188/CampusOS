@@ -70,9 +70,8 @@ def scope(path):
     if path.startswith("android/app/src/"):
         return "SEC"
     if path.startswith("lib/"):
-        if (path.startswith("lib/external/") or PROTECTED.search(path) or
-                path in {"lib/bootstrap.dart", "lib/services/campus_service.dart",
-                         "lib/services/workspace.dart"}):
+        if (path.startswith(("lib/external/", "lib/services/")) or
+                path == "lib/bootstrap.dart" or PROTECTED.search(path)):
             return "SEC"
         return "BE"
     if path.startswith("test/") and path.endswith(".dart") and not path.endswith("/flutter_test_config.dart"):
@@ -94,6 +93,7 @@ def policy(spec, files, lines, count, sensitive_diff=False):
     groups = scopes - {"TEST", "DOC"}
     ui = "UI" in groups or spec["visible"] or any(p.startswith("android/app/src/") for p in files)
     protected = any(scope(p) in {"UI", "TEST", "DOC"} and (
+        p in {"lib/main.dart", "lib/presentation/model_chat.dart", "lib/presentation/work_list.dart"} or
         PROTECTED.search(p) or re.match(r"android/app/src/main/res/(xml|raw)[/-]", p) or
         p.startswith("assets/") and p.lower().endswith((".js", ".html", ".wasm"))) for p in files)
     if "SEC" in groups or protected or sensitive_diff:
@@ -116,8 +116,7 @@ def policy(spec, files, lines, count, sensitive_diff=False):
 
 
 def checks(spec, roles):
-    if (spec["sensitive"] or "scope" in roles or "lib/main.dart" in spec["files"]
-            or spec["type"] in {"SEC", "CONTRACT"}):
+    if spec["sensitive"] or "scope" in roles or spec["type"] in {"SEC", "CONTRACT"}:
         return "full"
     files = spec["files"]
     if all(scope(p) == "DOC" for p in files):

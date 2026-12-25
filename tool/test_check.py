@@ -19,7 +19,7 @@ class GateTests(unittest.TestCase):
         return spec
 
     def test_scope(self):
-        files = ["lib/services/tasks.dart", "test/task_test.dart"]
+        files = ["lib/planning/tasks.dart", "test/task_test.dart"]
         spec = self.spec("BE", files)
         self.assertEqual(policy(spec, files, 300, 8), (["reviewer"], False))
         self.assertRaises(ValueError, policy, spec, files[:-1], 3, 1)
@@ -54,7 +54,6 @@ class GateTests(unittest.TestCase):
             ("UI", ["lib/presentation/home.dart", "test/new.dart"], ["reviewer"], "test"),
             ("UI", ["lib/presentation/design.dart"], [], "test"),
             ("UI", ["assets/icon.png"], [], "full"),
-            ("UI", ["lib/main.dart"], [], "full"),
             ("INFRA", ["docs/sub/AGENTS.override.md"], ROLES["INFRA"], "full"),
             ("CONTRACT", ["lib/contracts/a.dart"], ROLES["CONTRACT"], "full"),
         ]:
@@ -70,9 +69,9 @@ class GateTests(unittest.TestCase):
     def test_prevent_downgrade(self):
         for p in ["docs/model-api.md", "docs/work-reader.md", "docs/work-submit.md"]:
             self.assertRaises(ValueError, policy, self.spec("INFRA", [p]), [p], 0, 0)
-        for path in ["lib/external/a.dart", "lib/services/login.dart", "lib/presentation/model_chat.dart"]:
+        for path in ["lib/external/a.dart", "lib/services/tasks.dart", "lib/presentation/model_chat.dart", "lib/main.dart"]:
             files = ["docs/plan.md", path]
-            ui = "presentation" in path
+            ui = "presentation" in path or path == "lib/main.dart"
             self.assertRaises(ValueError, policy, self.spec("UI" if ui else "BE", files), files, 1, 1)
             spec = self.spec("SEC", files, sensitive=True)
             self.assertEqual(policy(spec, files, 1, 1), (ROLES["SEC"], ui))

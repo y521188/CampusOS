@@ -34,7 +34,7 @@ git config core.hooksPath .githooks
 
 用户可见变更必须标记 visible=true。涉及登录、凭据或授权等敏感改动须使用 SEC 或适用的契约、工程类型，并设 sensitive=true。普通服务和敏感适配器只有同一目标才可合为 SEC。界面、契约和后端分别提 PR。生产代码增删超过 300 行或 8 文件加派范围评审，超过 600 行或 15 文件拆分。测试、文档与 pubspec.lock 单列。含 AI 评审的完整补丁超过 24000 字节须拆分，避免截断。路径检查不能确定业务语义，评审也要判断是否夹带其他功能。
 
-暂存清单和全部文件后执行 `python -B tool/check.py --plan origin/main`。账号服务、装配、外部适配器和原生逻辑走 SEC。敏感界面用 SEC 并保留验收。文件名或 Dart、文档增删行命中敏感规则时须标记 sensitive=true。
+暂存后执行 `python -B tool/check.py --plan origin/main`。服务层、入口、装配、外部适配器和原生逻辑走 SEC。敏感界面保留验收。路径或 Dart、文档增删行命中敏感规则须标记 sensitive=true。
 
 | 输出 | 提交前的验证 |
 | --- | --- |
