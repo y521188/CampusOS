@@ -39,6 +39,15 @@ fun main() {
         val unsafeTask = opened()
         check(unsafeTask.offer("app.a", listOf(unsafeLabel)) == null && !unsafeTask.live)
     }
+    val cx = "com.chaoxing.mobile"
+    val navigation = PhoneTask(request, mapOf(cx to "学习通", "app.b" to "笔记")) { time }
+    check(navigation.take(navigation.issue(null, emptyList()), "OPEN 0") == PhoneTask.Choice.Open(cx))
+    val page = listOf("填入文字", "我的课程")
+    val turnCx = navigation.issue(cx, page)
+    check("填入文字" !in turnCx.model.question && "控件 1 我的课程" in turnCx.model.question)
+    check(navigation.take(turnCx, "TAP 1") == PhoneTask.Choice.Control(1, null))
+    check(navigation.take(navigation.issue(cx, page), "TYPE 0 英语") == null && !navigation.live)
+    check(!navigation.confirmText(PhoneTask.Choice.Control(0, "英语")))
     val run = opened()
     check(run.take(run.issue("app.a", labels), "TAP 0") == PhoneTask.Choice.Control(0,null))
     val write = run.take(run.issue("app.a", labels), "TYPE 1 英语") as PhoneTask.Choice.Control
