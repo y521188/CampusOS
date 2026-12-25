@@ -7,6 +7,9 @@ on:
   workflow_dispatch:
 permissions:
   contents: read
+concurrency:
+  group: verify-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
   verify:
     name: CampusOS / verify
@@ -17,16 +20,39 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 0
-      - run: python3 -B tool/test_check.py
+      - id: plan
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          set -euo pipefail
+          level=full
+          if [[ "$BASE" =~ ^[0-9a-f]{40}$ && "$BASE" == "$(git rev-parse HEAD^)" ]] &&
+             git diff --quiet "$BASE" HEAD -- tool .github .githooks AGENTS.md CONTRIBUTING.md &&
+             git show "$BASE:tool/check.py" > "$RUNNER_TEMP/plan.py" &&
+             grep -Fxq 'CI_PLAN_VERSION = 1' "$RUNNER_TEMP/plan.py"; then
+            level=$(python3 -IB "$RUNNER_TEMP/plan.py" --plan "$BASE" HEAD)
+          fi
+          case "$level" in docs|test|full) ;; *) exit 1 ;; esac
+          if [[ "$GITHUB_EVENT_NAME" == push && "$level" == test ]]; then level=full; fi
+          echo "level=$level" >> "$GITHUB_OUTPUT"
       - run: python3 -B tool/check.py
+      - if: steps.plan.outputs.level != 'docs'
+        run: python3 -B tool/test_check.py
       - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3
+        if: steps.plan.outputs.level == 'full'
         with:
           distribution: temurin
           java-version: '17'
+          cache: gradle
       - uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc
+        if: steps.plan.outputs.level != 'docs'
         with:
           flutter-version: '3.47.9'
-      - run: flutter pub get --enforce-lockfile
-      - run: dart analyze
-      - run: flutter test --no-pub
-      - run: flutter build apk --debug --no-pub
+      - if: steps.plan.outputs.level != 'docs'
+        run: |
+          set -euo pipefail
+          flutter pub get --enforce-lockfile
+          dart analyze
+          flutter test --no-pub
+      - if: steps.plan.outputs.level == 'full'
+        run: flutter build apk --debug --no-pub
