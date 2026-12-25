@@ -1,16 +1,42 @@
 import 'dart:convert';
 
+import 'package:campusos/bootstrap.dart';
+
 import 'package:campusos/external/model_api.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
-  const channel = MethodChannel('org.campusos/model');
+  const channel = MethodChannel('org.campusos/approved_model');
   final messenger =
       TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
   const dummy = 'example-only';
   tearDown(() => messenger.setMockMethodCallHandler(channel, null));
+
+  test('app composition uses only the native one-shot grant', () async {
+    const consent = MethodChannel('org.campusos/consent');
+    const choice = (provider: 'deepseek', model: 'example', account: null);
+    var sent = 0;
+    addTearDown(() => messenger.setMockMethodCallHandler(consent, null));
+    messenger.setMockMethodCallHandler(consent, (call) async {
+      expect(call.method, 'confirmText');
+      expect(call.arguments['model'], choice.model);
+      return call.arguments['question'] == 'hello' ? 'temporary-receipt' : null;
+    });
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      sent++;
+      expect(call.arguments['key'], 'temporary-receipt');
+      expect(call.arguments['body'], contains('hello'));
+      return 'ok';
+    });
+    expect(await approveModelText(choice, 'cancel'), isNull);
+    final send = await approveModelText(choice, 'hello');
+    expect(sent, 0);
+    expect((await send!()).answer, 'ok');
+    expect((await send()).error, 'denied');
+    expect(sent, 1);
+  });
 
   test('four protocols, provider binding and no key in prompts', () async {
     for (final provider in Provider.values) {
@@ -29,16 +55,16 @@ void main() {
         switch (provider) {
           case Provider.openai:
             expect(body['store'], false);
-            return '{"status":"completed","output":[{"type":"message","status":"completed","role":"assistant","content":[{"type":"output_text","text":"ok"}]}]}';
+            return 'ok';
           case Provider.anthropic:
             expect(body['max_tokens'], 2048);
-            return '{"role":"assistant","stop_reason":"end_turn","content":[{"type":"thinking","text":"hidden"},{"type":"text","text":"ok"}]}';
+            return 'ok';
           case Provider.gemini:
             expect(body['contents'][0]['parts'][0]['text'], '题目');
-            return '{"candidates":[{"finishReason":"STOP","content":{"role":"model","parts":[{"text":"ok"}]}}]}';
+            return 'ok';
           default:
             expect(body['messages'][0]['content'], '题目');
-            return '{"choices":[{"finish_reason":"stop","message":{"role":"assistant","content":"ok"}}]}';
+            return 'ok';
         }
       });
       expect(await api.ask('题目'), 'ok');
@@ -48,7 +74,7 @@ void main() {
     var calls = 0;
     messenger.setMockMethodCallHandler(channel, (call) async {
       calls++;
-      return 'internal data';
+      throw PlatformException(code: 'unavailable');
     });
     final api = ModelApi(
       Provider.deepseek,
@@ -77,12 +103,7 @@ void main() {
     expect(calls, 0);
     await expectLater(api.ask('question'), throwsA(ApiFailure.unavailable));
     expect(calls, 1);
-    for (final bad in [
-      '{"choices":[{"message":{"role":"assistant","content":"ok"}}]}',
-      '{"choices":[{"finish_reason":"completed","message":{"role":"assistant","content":"ok"}}]}',
-      '{"choices":[{"finish_reason":"length","message":{"content":"cut"}}]}',
-      '{"error":{},"choices":[{"message":{"content":"ok"}}]}',
-    ]) {
+    for (final bad in ['', ' ', dummy]) {
       messenger.setMockMethodCallHandler(channel, (call) async => bad);
       await expectLater(api.ask('question'), throwsA(ApiFailure.unavailable));
     }
