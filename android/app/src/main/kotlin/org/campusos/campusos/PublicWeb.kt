@@ -18,6 +18,9 @@ import org.jsoup.Jsoup
 
 internal object PublicWeb {
     const val MAX_BYTES = 1_048_576
+    // Keyless GET tier listed at https://agents.circle.com/services/you-com .
+    // The separate paid /v1/search API requires authentication. Never switch to it.
+    private const val YOU_PUBLIC = "https://api.you.com/v1/agents/search?count=6"
     private val privateData = Regex(
         """(?i)(?:passw(?:or)?d|pwd|密钥|密码|学号|验证码|token|cookie|auth(?:orization)?|session(?:[_-]?id)?|sid|sig(?:nature)?|credential|(?:api|access|secret)[_-]?key|\bkey|secret|\bcode)\s*[:=：]|bearer\s+|sk-[a-z0-9_-]{10,}|1[3-9]\d{9}|\S+@\S+\.\S+"""
     )
@@ -43,7 +46,7 @@ internal object PublicWeb {
             !privateData.containsMatchIn(input) && "://" !in input && !Regex("%[0-9a-fA-F]{2}").containsMatchIn(input))
         val base = when (mode) {
             "duck" -> "https://html.duckduckgo.com/html/"
-            "you" -> "https://api.you.com/v1/agents/search?count=6"
+            "you" -> YOU_PUBLIC
             else -> throw IllegalArgumentException()
         }
         return base.toHttpUrl().newBuilder().addQueryParameter(if (mode == "duck") "q" else "query", input).build()
@@ -85,12 +88,11 @@ internal object PublicWeb {
             else target == destination(mode, requireNotNull(target.queryParameter(if (mode == "duck") "q" else "query"))))
         var url = target
         repeat(3) {
-            require(page(url.toString()) == url || mode != "read")
             val call = client.newCall(Request.Builder().url(url)
                 .header("User-Agent","CampusOS/1.0 (Android; research assistant)").build())
             started(call)
             call.execute().use { response ->
-                if (response.code == 429) throw IOException("limited")
+                if (response.code == 429 || mode == "you" && response.code in setOf(401,403)) throw IOException("limited")
                 if (response.isRedirect && mode == "read" && it < 2) {
                     val next = response.header("Location")?.let { value -> url.resolve(value) }
                     url = requireNotNull(next?.let { link -> page(link.toString()) })

@@ -48,8 +48,13 @@ fun main() {
     check(PublicWeb.parse("duck",search,hit+hit).single()["text"]=="摘录")
     check(PublicWeb.parse("duck",search,hit.replace("//duckduckgo.com","")).single()["url"]=="https://example.org/")
     check(PublicWeb.parse("read",page,"字".repeat(13999)+"🌍",true).single()["text"]!!.length==13999)
+    val publicSearch = PublicWeb.destination("you","calculus & limits")
+    check(publicSearch.host=="api.you.com" && publicSearch.encodedPath=="/v1/agents/search")
+    check(publicSearch.queryParameterNames==setOf("query","count"))
+    check(publicSearch.queryParameter("query")=="calculus & limits")
+    check(publicSearch.queryParameter("count")=="6")
     val you="""{"results":{"web":[{"url":"https://example.org/","title":"示例","snippets":["资料"]}]}}"""
-    check(PublicWeb.parse("you",search,you).single()["text"]=="资料")
+    check(PublicWeb.parse("you",publicSearch,you).single()["text"]=="资料")
 }
 ''');
       final out = '${temp.path}/out';
