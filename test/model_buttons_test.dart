@@ -52,7 +52,7 @@ void main() {
       await t.pageBack();
       await t.pumpAndSettle();
       await tap(t, '模型对话');
-      expect(find.text('示例回答'), findsNothing);
+      expect(find.text('示例回答'), findsNWidgets(2));
     },
   );
 

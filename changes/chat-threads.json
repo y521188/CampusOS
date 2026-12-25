@@ -1,0 +1,10 @@
+{
+  "feature": "chat-threads",
+  "type": "SEC",
+  "goal": "在模型对话中创建和切换本次运行内的会话，分别保留草稿与问答",
+  "files": ["lib/presentation/model_chat.dart", "test/chat_threads_test.dart", "test/model_buttons_test.dart"],
+  "visible": true,
+  "sensitive": true,
+  "acceptance": "新对话不携带旧内容，返回后可按模型恢复草稿，切换时无串话，只核对并发送当前输入",
+  "rollback": "回退本次合并提交，恢复退出页面即清空的单页对话"
+}
