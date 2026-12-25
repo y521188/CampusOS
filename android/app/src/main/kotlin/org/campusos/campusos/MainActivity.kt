@@ -17,6 +17,7 @@ class MainActivity : FlutterActivity() {
     }
 
     override fun onPause() {
+        AppUpdates.pause(this)
         dictation.pause()
         consent.cancel()
         super.onPause()

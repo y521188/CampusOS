@@ -7,7 +7,6 @@ import android.os.ParcelFileDescriptor
 import android.provider.OpenableColumns.*
 import java.io.File
 
-// Non-exported. Only the installer receives a temporary read grant for one digest.
 class UpdateProvider : ContentProvider() {
     override fun onCreate() = true
     override fun getType(uri: Uri) = "application/vnd.android.package-archive"

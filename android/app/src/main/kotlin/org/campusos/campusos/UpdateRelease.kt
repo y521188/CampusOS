@@ -1,13 +1,11 @@
 package org.campusos.campusos
 
 import android.content.Context
-import android.content.pm.PackageManager
+import android.content.pm.*
 import android.net.Network
 import android.os.Build
 import org.json.JSONObject
-import java.io.File
-import java.io.InputStream
-import java.io.ByteArrayOutputStream
+import java.io.*
 import java.net.URL
 import java.security.MessageDigest
 import javax.net.ssl.HttpsURLConnection
@@ -16,11 +14,19 @@ private const val repo = "y521188/CampusOS"
 
 internal class UpdateRelease(val version: String, val notes: String, val name: String,
                              val tag: String, val size: Long, val hash: String) {
+    @Volatile private var active: HttpsURLConnection? = null
+
+    fun abort() {
+        active?.let { Thread { it.disconnect() }.start() }
+    }
+
     fun download(wifi: Network?, target: File, progress: (Int) -> Unit) {
         var url = URL("https://github.com/$repo/releases/download/$tag/$name")
         repeat(4) {
             val c = connect(url, wifi)
+            active = c
             try {
+                progress(0)
                 if (c.responseCode == 200) {
                     var bytes = 0L
                     c.inputStream.use { input ->
@@ -39,7 +45,7 @@ internal class UpdateRelease(val version: String, val notes: String, val name: S
                 require(c.responseCode in listOf(301, 302, 303, 307, 308))
                 url = URL(c.getHeaderField("Location"))
                 require(trustedAsset(url))
-            } finally { c.disconnect() }
+            } finally { active = null; c.disconnect() }
         }
         error("redirects")
     }
@@ -56,15 +62,10 @@ internal class UpdateRelease(val version: String, val notes: String, val name: S
         val installed = pm.getPackageInfo(app.packageName, flags)
         val apk = requireNotNull(pm.getPackageArchiveInfo(file.path, flags))
         require(apk.packageName == app.packageName && apk.versionName == version)
-        if (modern) {
-            require(apk.longVersionCode > installed.longVersionCode)
-            val signers = installed.signingInfo?.apkContentsSigners
-            require(!signers.isNullOrEmpty() && signers.toSet() == apk.signingInfo?.apkContentsSigners?.toSet())
-        } else {
-            require(apk.versionCode > installed.versionCode)
-            val signers = installed.signatures
-            require(!signers.isNullOrEmpty() && signers.toSet() == apk.signatures?.toSet())
-        }
+        fun PackageInfo.code() = if (modern) longVersionCode else versionCode.toLong()
+        fun PackageInfo.signers() = (if (modern) signingInfo?.apkContentsSigners else signatures)?.toSet()
+        val signers = installed.signers()
+        require(apk.code() > installed.code() && !signers.isNullOrEmpty() && apk.signers() == signers)
     }
 }
 

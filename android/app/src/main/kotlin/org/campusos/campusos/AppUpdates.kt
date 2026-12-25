@@ -1,8 +1,7 @@
 package org.campusos.campusos
 
 import android.app.Activity
-import android.content.Context
-import android.content.Intent
+import android.content.*
 import android.net.*
 import android.os.*
 import android.provider.Settings
@@ -11,7 +10,7 @@ import io.flutter.plugin.common.MethodChannel
 import java.io.File
 import java.util.concurrent.Executors
 
-// One owner on the main thread, one serial worker for network, files and package inspection.
+// Flutter sends resume on foreground and the displayed hash for user actions.
 internal object AppUpdates {
     private val main = Handler(Looper.getMainLooper())
     private val worker = Executors.newSingleThreadExecutor()
@@ -65,7 +64,7 @@ internal object AppUpdates {
                                 cancel()
                             }
                             "download" -> if (!busy && phase != "ready") download(r, null)
-                            "install" -> if (!busy && phase == "ready" && activity.hasWindowFocus())
+                            "install" -> if (phase == "ready" && activity.hasWindowFocus())
                                 install(activity, r)
                             else -> return@setMethodCallHandler reply.notImplemented()
                         }
@@ -74,6 +73,10 @@ internal object AppUpdates {
                 reply.success(state())
             }
         }
+    }
+
+    fun pause(activity: Activity) {
+        if (host == activity && phase == "verifying") generation++
     }
 
     fun detach(activity: Activity) {
@@ -96,35 +99,34 @@ internal object AppUpdates {
         val attempt = prefs.getLong("attempt", 0)
         val fetch = manual || due(now, attempt)
         if (!fetch && phase != "idle") return autoDownload()
-        if (fetch) prefs.edit().putLong("attempt", now).apply()
+        // Invalidate the former release before any I/O, even if the process dies mid-check.
+        if (fetch) prefs.edit().putLong("attempt", now).remove("body").apply()
         phase = "checking"
         message = ""
+        emit()
         worker.execute {
-            val cached = prefs.getString("body", null)
-            var success = prefs.getLong("success", 0)
-            val body = if (!fetch) cached else try {
-                latestRelease().also {
-                    parseRelease(it, current)
-                    success = now
-                    prefs.edit().putString("body", it).putLong("success", now).apply()
-                }
-            } catch (_: Exception) { success = 0; cached }
-            val r = runCatching { body?.let { parseRelease(it, current) } }.getOrNull()
+            val result = runCatching {
+                val body = if (fetch) latestRelease() else requireNotNull(prefs.getString("body", null))
+                val found = parseRelease(body, current)
+                if (fetch) prefs.edit().putString("body", body).apply()
+                body to found
+            }.getOrNull()
+            val r = result?.second
             val file = File(dir, "${r?.hash}.apk")
-            dir.listFiles()?.filter { it != file }?.forEach { it.delete() }
+            if (result != null) dir.listFiles()?.filter { it != file }?.forEach { it.delete() }
             val ready = r != null && file.isFile && runCatching { r.verify(app, file) }.isSuccess
             if (!ready) file.delete()
             main.post {
-                checked = if (fetch || success == attempt) success else 0
+                checked = if (result == null) 0L else if (fetch) now else attempt
                 release = r
                 phase = when {
                     ready -> "ready"
                     r != null -> "available"
-                    body == null -> "idle"
-                    body.isEmpty() -> "empty"
+                    result == null -> "idle"
+                    result.first.isEmpty() -> "empty"
                     else -> "latest"
                 }
-                if (checked == 0L) message = "checkFailed"
+                if (result == null) message = "checkFailed"
                 emit()
                 autoDownload()
             }
@@ -142,13 +144,14 @@ internal object AppUpdates {
 
     private fun autoDownload() {
         val r = release ?: return
-        if (phase != "available" || !enabled || checked == 0L || prefs.getString("skip", null) == r.hash) return
+        if (phase != "available" || !enabled || prefs.getString("skip", null) == r.hash) return
         val net = wifi() ?: return
         if (due(System.currentTimeMillis(), checked)) checkLatest(false) else download(r, net)
     }
 
     private fun cancel() {
         generation++
+        release?.abort()
         automatic = false
         phase = "available"
         message = ""
@@ -179,7 +182,6 @@ internal object AppUpdates {
                 r.verify(app, tmp)
             }.isSuccess
             main.post {
-                // Publish atomically with the state transition.
                 if (generation != id) {
                     tmp.delete()
                     return@post
@@ -199,6 +201,7 @@ internal object AppUpdates {
     }
 
     private fun install(activity: Activity, r: UpdateRelease) {
+        val id = generation
         phase = "verifying"
         message = ""
         worker.execute {
@@ -207,7 +210,7 @@ internal object AppUpdates {
             if (!ok) file.delete()
             main.post {
                 phase = if (ok) "ready" else "failed"
-                if (ok && activity == host && activity.hasWindowFocus() && !activity.isFinishing) {
+                if (ok && id == generation && activity == host && activity.hasWindowFocus() && !activity.isFinishing) {
                     try {
                         if (Build.VERSION.SDK_INT >= 26 && !app.packageManager.canRequestPackageInstalls()) {
                             message = "permission"
