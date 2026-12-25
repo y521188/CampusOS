@@ -31,6 +31,13 @@ def architecture(path, source):
             continue
         if layer == "presentation" and (uri.startswith("package:flutter/") or uri == "dart:ui"):
             continue
+        if path == "lib/presentation/answer_body.dart" and uri in {
+            "package:markdown/markdown.dart",
+            "package:val_highlight/languages/all.dart",
+            "package:val_highlight_flutter/val_highlight_flutter.dart",
+            "package:val_latex_flutter/val_latex_flutter.dart",
+        }:
+            continue
         if path == "lib/external/android_host.dart" and uri == "package:flutter/services.dart":
             continue
         require(":" not in uri or uri.startswith("package:campusos/"), "external import: " + uri)

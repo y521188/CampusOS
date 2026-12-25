@@ -287,6 +287,19 @@ class GateTests(unittest.TestCase):
             finally:
                 os.chdir(origin)
 
+    def test_answer_imports(self):
+        renderer = "lib/presentation/answer_body.dart"
+        for uri in ["package:markdown/markdown.dart", "package:val_highlight/languages/all.dart",
+                    "package:val_highlight_flutter/val_highlight_flutter.dart",
+                    "package:val_latex_flutter/val_latex_flutter.dart"]:
+            source = f"import '{uri}' as renderer;"
+            architecture(renderer, source)
+            for path in ["lib/presentation/home.dart", "lib/services/answer_body.dart"]:
+                self.assertRaises(ValueError, architecture, path, source)
+        for uri in ["package:markdown/src/ast.dart", "package:http/http.dart",
+                    "dart:io", "../external/android_host.dart"]:
+            self.assertRaises(ValueError, architecture, renderer, f"import '{uri}';")
+
     def test_layers(self):
         for uri in ["../external/x.dart", "dart:io", "package:campusos/data/x.dart"]:
             self.assertRaises(ValueError, architecture, "lib/planning/x.dart", f"import '{uri}';")
