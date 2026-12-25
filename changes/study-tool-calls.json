@@ -1,0 +1,13 @@
+{
+  "feature": "study-tool-calls",
+  "type": "SEC",
+  "goal": "校验模型返回的学习工具名称、调用编号和单项参数",
+  "files": [
+    "android/app/src/main/kotlin/org/campusos/campusos/StudyTools.kt",
+    "test/study_protocol_test.dart"
+  ],
+  "visible": true,
+  "sensitive": true,
+  "acceptance": "仅规划轮允许一项已声明工具调用。拒绝未知工具、超长参数、额外参数和多项调用。此模块不执行工具。",
+  "rollback": "先撤回协议接入，再回退提议校验与测试。"
+}
