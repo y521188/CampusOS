@@ -1,0 +1,10 @@
+{
+  "feature": "serial-merge-queue",
+  "type": "INFRA",
+  "goal": "只对明确列出的本仓库所有者 PR 串行同步、签名评审并等待受保护的合并",
+  "files": ["CONTRIBUTING.md", "tool/local_review.py", "tool/merge_queue.py", "tool/test_check.py"],
+  "visible": false,
+  "sensitive": true,
+  "acceptance": "核对作者、版本、同步结果和合并树，冲突、拒绝或换版停止，不代批且不扩大自动合并权限",
+  "rollback": "停止本地队列并回退本次合并，保留清单"
+}
