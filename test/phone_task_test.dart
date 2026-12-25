@@ -35,6 +35,10 @@ fun main() {
         return task
     }
     val labels = listOf("课程", "填入文字")
+    for (unsafeLabel in listOf("支付","提交","提交作业","发送","Confirm","Delete","私人内容","登录")) {
+        val unsafeTask = opened()
+        check(unsafeTask.offer("app.a", listOf(unsafeLabel)) == null && !unsafeTask.live)
+    }
     val run = opened()
     check(run.take(run.issue("app.a", labels), "TAP 0") == PhoneTask.Choice.Control(0,null))
     val write = run.take(run.issue("app.a", labels), "TYPE 1 英语") as PhoneTask.Choice.Control

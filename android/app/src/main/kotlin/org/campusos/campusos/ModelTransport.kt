@@ -11,7 +11,9 @@ import java.util.concurrent.atomic.AtomicReference
 
 // Only callable from the trusted Flutter engine. No JavaScript interface.
 internal object ModelTransport : ModelConsent.Sender {
-    private val busy = AtomicBoolean()
+    // Each worker owns one slot. Cancelling retires only that worker, so its
+    // finally block cannot unlock a newer request.
+    private val busy = AtomicReference<Any?>()
     private val chat = mapOf(
         "deepseek" to "api.deepseek.com",
         "qwen" to "dashscope.aliyuncs.com/compatible-mode/v1",
@@ -39,7 +41,8 @@ internal object ModelTransport : ModelConsent.Sender {
     }
 
     fun cancellable(args: Map<*, *>, credential: String, reply: MethodChannel.Result): () -> Unit {
-        if (!busy.compareAndSet(false, true)) {
+        val slot = Any()
+        if (!busy.compareAndSet(null, slot)) {
             reply.error("busy", null, null)
             return {}
         }
@@ -51,13 +54,14 @@ internal object ModelTransport : ModelConsent.Sender {
             if (text == null) reply.error("unavailable", null, null) else reply.success(text)
         }
         val timeout = Runnable {
+            busy.compareAndSet(slot, null)
             complete(null)
             Thread { active.get()?.disconnect() }.start()
         }
         main.postDelayed(timeout, 60000)
         Thread {
             val answer = try { request(args, credential, active, done) } catch (_: Exception) { null }
-                finally { busy.set(false) } // never overlap an aborting connection
+                finally { busy.compareAndSet(slot, null) }
             main.post {
                 main.removeCallbacks(timeout)
                 complete(answer)
@@ -65,7 +69,10 @@ internal object ModelTransport : ModelConsent.Sender {
         }.start()
         return {
             main.removeCallbacks(timeout)
-            if (done.compareAndSet(false, true)) Thread { active.get()?.disconnect() }.start()
+            if (done.compareAndSet(false, true)) {
+                busy.compareAndSet(slot, null)
+                Thread { active.get()?.disconnect() }.start()
+            }
         }
     }
 
@@ -110,7 +117,7 @@ internal object ModelTransport : ModelConsent.Sender {
                 "gemini" -> conn.setRequestProperty("x-goog-api-key", credential)
                 else -> conn.setRequestProperty("Authorization", "Bearer $credential")
             }
-            conn.outputStream.use { it.write(body) }
+            conn.outputStream.use { require(!done.get()); it.write(body) }
             require(conn.responseCode == 200)
             val out = ByteArrayOutputStream()
             conn.inputStream.use { input ->

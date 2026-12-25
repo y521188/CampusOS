@@ -26,6 +26,18 @@ internal class PhoneTask(
         })
     }
     private companion object {
+        // Separate from Android discovery. No arbitrary button or free-form
+        // screen text can become a model option, even if a reader regresses.
+        val supported = setOf(
+            "首页","我的","我","发现","工作台","课程","我的课程","课程表","课表","作业","我的作业","待办",
+            "学习","学习任务","学习空间","资源","文件","文档","书架","收藏夹","笔记","目录","章节",
+            "课程列表","课程详情","任务","任务列表","日历","今天","本周","上周","下周","下个月","上个月",
+            "搜索","查找","筛选","分类","更多","展开","收起","上一页","下一页","全部","列表","详情",
+            "时钟","世界时钟","秒表","计时器","闹钟","天气","城市","本地","最近","主页","浏览","图书馆",
+            "Home","Library","Browse","Search","Courses","Files","Today","Next","Previous","Calendar",
+            "Clock","Alarm","Stopwatch","Timer","World clock","Recent","Recents","Explore","Tasks",
+            "向上滚动","向下滚动","填入文字"
+        )
         val privateText = Regex("密码|口令|验证码|校验码|安全码|密钥|登录|支付|付款|转账|交卷|提交|发消息|password|passcode|otp|bearer|token|cookie|[\\p{N}]{4,}", RegexOption.IGNORE_CASE)
     }
 
@@ -37,7 +49,10 @@ internal class PhoneTask(
         data object Manual : Choice
     }
 
-    class Turn(val model: ModelGrant.Request, val targets: List<String>)
+    class Turn(val model: ModelGrant.Request, targets: List<String>) {
+        private val options = targets.toList()
+        fun label(index: Int) = options.getOrNull(index)
+    }
 
     fun stop() {
         stopped = true
@@ -66,7 +81,7 @@ internal class PhoneTask(
         if (!live || pending != null || writing != null || count >= 12 || current != app ||
             current == null && labels.isNotEmpty() || labels.size > 80 ||
             labels.toSet().size != labels.size ||
-            labels.any { !it.matches(Regex("[\\p{L} ]{1,24}")) }) {
+            labels.any { it !in supported }) {
             stop()
             return null
         }
@@ -111,7 +126,7 @@ internal class PhoneTask(
             history += "打开 $pkg"
             return Choice.Open(pkg)
         }
-        val label = turn.targets.getOrNull(i) ?: return reject()
+        val label = turn.label(i)?.takeIf { it in supported } ?: return reject()
         if (app == null) return reject()
         if (parts[1] == "TYPE" && text != null && label == "填入文字") {
             if (text.isBlank() || !request.question.contains(text) ||
