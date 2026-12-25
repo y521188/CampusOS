@@ -1,0 +1,13 @@
+{
+  "feature": "cx-guard",
+  "type": "SEC",
+  "goal": "在原生手机任务中禁止向学习通输入文字",
+  "files": [
+    "android/app/src/main/kotlin/org/campusos/campusos/PhoneTask.kt",
+    "test/phone_task_test.dart"
+  ],
+  "visible": true,
+  "sensitive": true,
+  "acceptance": "只向模型展示导航控件，保留控件原索引，拒绝学习通文字输入并立即停止，其他应用保持原有确认机制",
+  "rollback": "先撤下依赖此项的入口，再回退本次合并提交"
+}

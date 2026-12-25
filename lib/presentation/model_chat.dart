@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../services/study_context.dart';
 import 'chat_archive.dart';
 import 'design.dart';
+import 'study_agent.dart';
 import 'voice_composer.dart';
 
 typedef ModelChoice = ({String provider, String model, String? account});
@@ -18,7 +19,14 @@ class ModelSession {
     : providers = List.unmodifiable(ids.where(_labels.containsKey).toSet());
   final List<String> providers;
   final Future<ApprovedSend?> Function(ModelChoice, String) requestApproval;
-  ModelChoice? selected;
+  ModelChoice? _selected;
+  int _selection = 0;
+  ModelChoice? get selected => _selected;
+  set selected(ModelChoice? value) {
+    _selection++;
+    _selected = value;
+  }
+
   final _chats = <ModelChoice, _Chats>{};
 }
 
@@ -54,6 +62,7 @@ class _Conversation {
   );
 
   String draft = '';
+  bool tools = false;
   String? error;
 
   bool get empty => history.isEmpty && draft.trim().isEmpty;
@@ -311,7 +320,24 @@ class _ChatState extends State<_Chat> {
     chats.busy.addListener(refresh);
   }
 
-  void saveDraft() => chats.current.draft = input.text;
+  int _revision = 0;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (ModalRoute.isCurrentOf(context) != true) _revision++;
+  }
+
+  @override
+  void deactivate() {
+    _revision++;
+    super.deactivate();
+  }
+
+  void saveDraft() {
+    if (chats.current.draft != input.text) _revision++;
+    chats.current.draft = input.text;
+  }
 
   void refresh() {
     if (input.text != chats.current.draft) input.text = chats.current.draft;
@@ -434,6 +460,44 @@ class _ChatState extends State<_Chat> {
     if (mounted && next != null) switchChat(next);
   }
 
+  bool current(_Conversation thread, String question) =>
+      mounted &&
+      ModalRoute.of(context)?.isCurrent == true &&
+      ModelScope.of(context) == widget.session &&
+      widget.session.selected == choice &&
+      chats.current == thread &&
+      input.text == question;
+
+  Future<void> addStudy() async {
+    if (busy) return;
+    FocusScope.of(context).unfocus();
+    final thread = chats.current;
+    final before = input.text;
+    final action = await studyActions(
+      context,
+      supportsTools(choice.provider, choice.account),
+      thread.tools,
+    );
+    if (!mounted || action == null || busy || !current(thread, before)) return;
+    if (action == StudyAction.tools) {
+      setState(() => thread.tools = !thread.tools);
+      return;
+    }
+    final excerpt = await studyExcerpt(context, action);
+    if (!mounted || excerpt == null || busy || !current(thread, before)) return;
+    insertExcerpt(excerpt);
+  }
+
+  void insertExcerpt(String excerpt) {
+    final before = input.text;
+    final next = before.isEmpty ? '$excerpt\n' : '$before\n\n$excerpt\n';
+    input.value = TextEditingValue(
+      text: next,
+      selection: TextSelection.collapsed(offset: next.length),
+    );
+    setState(() => error = next.length > 8000 ? '草稿超过 8000 字，请精简后发送。' : null);
+  }
+
   Future<void> send() async {
     final question = input.text;
     if (busy || question.trim().isEmpty) return;
@@ -447,6 +511,10 @@ class _ChatState extends State<_Chat> {
     final thread = chats.current;
     thread.error = null;
     chats.busy.value = true;
+    if (thread.tools) {
+      thread.tools = false;
+      return finish(thread, question, await useTool(thread, question));
+    }
     ModelReply reply;
     try {
       final sendApproved = await widget.session.requestApproval(
@@ -467,6 +535,32 @@ class _ChatState extends State<_Chat> {
     } catch (_) {
       reply = (answer: null, error: 'unavailable');
     }
+    return finish(thread, question, reply);
+  }
+
+  Future<ModelReply> useTool(_Conversation thread, String question) async {
+    try {
+      final answer = await runStudyRequest(
+        context,
+        provider: choice.provider,
+        model: choice.model,
+        account: choice.account,
+        question: question,
+        current: () => current(thread, question),
+        revision: () => (_revision, widget.session._selection),
+        draft: insertExcerpt,
+      );
+      return (answer: answer, error: answer == null ? 'stopped' : null);
+    } catch (_) {
+      return (answer: null, error: 'toolFailed');
+    }
+  }
+
+  Future<void> finish(
+    _Conversation thread,
+    String question,
+    ModelReply reply,
+  ) async {
     if (reply.answer case final text?) {
       thread.history.insert(0, (question: question, answer: text));
       thread.draft = '';
@@ -474,6 +568,8 @@ class _ChatState extends State<_Chat> {
     } else {
       thread.error = switch (reply.error) {
         'denied' => '已取消或未授权，未发送。',
+        'toolFailed' => '工具请求失败。请检查网络、模型的工具支持和资料内容，草稿已保留。',
+        'stopped' => '工具流程已停止，草稿已保留。已发出的请求无法撤回。',
         'invalid' => '请检查模型名和问题，移除敏感内容。',
         _ => '暂时无法获取回复，未自动重试。',
       };
@@ -582,20 +678,44 @@ class _ChatState extends State<_Chat> {
                         ),
                       if (busy) const LinearProgressIndicator(),
                       const SizedBox(height: 8),
+                      if (chats.current.tools)
+                        Align(
+                          alignment: Alignment.centerLeft,
+                          child: InputChip(
+                            avatar: const Icon(Icons.build_outlined, size: 16),
+                            label: const Text('本轮工具 · 不带记忆'),
+                            onDeleted: busy
+                                ? null
+                                : () => setState(
+                                    () => chats.current.tools = false,
+                                  ),
+                          ),
+                        ),
                       VoiceComposer(
                         controller: input,
                         enabled: !busy,
-                        field: TextField(
-                          controller: input,
-                          readOnly: busy,
-                          autocorrect: false,
-                          enableSuggestions: false,
-                          enableIMEPersonalizedLearning: false,
-                          minLines: 1,
-                          maxLines: 3,
-                          decoration: const InputDecoration(
-                            hintText: '输入要发给模型的问题',
-                          ),
+                        field: Row(
+                          children: [
+                            IconButton(
+                              tooltip: '添加资料或工具',
+                              onPressed: busy ? null : addStudy,
+                              icon: const Icon(Icons.add_circle_outline),
+                            ),
+                            Expanded(
+                              child: TextField(
+                                controller: input,
+                                readOnly: busy,
+                                autocorrect: false,
+                                enableSuggestions: false,
+                                enableIMEPersonalizedLearning: false,
+                                minLines: 1,
+                                maxLines: 3,
+                                decoration: const InputDecoration(
+                                  hintText: '输入要发给模型的问题',
+                                ),
+                              ),
+                            ),
+                          ],
                         ),
                         sendButton: IconButton.filled(
                           tooltip: '核对发送',
