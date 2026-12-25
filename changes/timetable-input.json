@@ -1,0 +1,16 @@
+{
+  "feature": "timetable-input",
+  "type": "SEC",
+  "goal": "在设备端读取学习通周课表和本地明细表并保存课表",
+  "files": [
+    "android/app/src/main/kotlin/org/campusos/campusos/Lessons.kt",
+    "android/app/src/main/kotlin/org/campusos/campusos/LoginActivity.kt",
+    "android/app/src/main/kotlin/org/campusos/campusos/MainActivity.kt",
+    "android/app/src/main/kotlin/org/campusos/campusos/Timetable.kt",
+    "android/app/src/main/kotlin/org/campusos/campusos/WeekSheet.kt"
+  ],
+  "visible": true,
+  "sensitive": true,
+  "acceptance": "隔离会话核对后按周只读获取，取消不写入，表格读取不执行公式",
+  "rollback": "回退本次合并提交"
+}

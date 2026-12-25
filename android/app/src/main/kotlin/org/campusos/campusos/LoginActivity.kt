@@ -21,7 +21,7 @@ abstract class LoginActivity(private val profile: String) : Activity() {
     companion object { private var configured = false }
     private var loaded: String? = null
     private var collecting = false
-    private var epoch = 0
+    @Volatile private var epoch = 0
     private var browser: WebView? = null
     internal val workSubmission = WorkSubmission(profile, { if (isDestroyed || isFinishing) null else browser }) { allowed(it) != null }
     private val panel by lazy {
@@ -55,6 +55,7 @@ abstract class LoginActivity(private val profile: String) : Activity() {
         return url.buildUpon().scheme("https").build().toString().takeIf { allowed(it) != null }
     }
 
+    private val week by lazy { profile == "chaoxing" && intent.getBooleanExtra("week", false) }
     private val reading by lazy { intent.getBooleanExtra("readPage", false) }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
@@ -86,7 +87,30 @@ abstract class LoginActivity(private val profile: String) : Activity() {
         val domain = TextView(this).apply { textSize = 14f; setTextColor(Color.DKGRAY) }
         header.addView(Button(this).apply { text = "返回"; setOnClickListener { returnPage() } })
         header.addView(domain, LinearLayout.LayoutParams(0, -2, 1f))
-        header.addView(panel.button)
+        if (!week) header.addView(panel.button)
+        else header.addView(Button(this).apply {
+            text = "读取课表"
+            filterTouchesWhenObscured = true
+            setOnClickListener {
+                val web = browser ?: return@setOnClickListener
+                if (collecting || loaded == null || web.url != Lessons.page ||
+                    !web.isShown || !hasWindowFocus()) return@setOnClickListener
+                val generation = epoch
+                collecting = true
+                isEnabled = false
+                text = "读取中…"
+                Thread {
+                    val payload = runCatching { Lessons.read { generation == epoch } }.getOrNull()
+                    runOnUiThread {
+                        if (isDestroyed || isFinishing) return@runOnUiThread
+                        if (generation == epoch && web.url == Lessons.page && hasWindowFocus()) {
+                            setResult(RESULT_OK, Intent().putExtra("lessons", payload))
+                        } else setResult(RESULT_CANCELED)
+                        finish()
+                    }
+                }.start()
+            }
+        })
         column.addView(header)
         WebView.setWebContentsDebuggingEnabled(false)
         val web = WebView(this)
@@ -155,7 +179,7 @@ abstract class LoginActivity(private val profile: String) : Activity() {
             override fun onPageFinished(view: WebView, url: String) {
                 if (!isFinishing && !collecting && allowed(url) != null && view.url == url) {
                     loaded = allowed(url)
-                    setResult(RESULT_OK)
+                    if (!week) setResult(RESULT_OK)
                 }
             }
             override fun onReceivedHttpError(view: WebView, request: WebResourceRequest, response: WebResourceResponse) {
@@ -182,6 +206,11 @@ abstract class LoginActivity(private val profile: String) : Activity() {
 
     // Login returns only a fixed state. No cookie extraction, script bridge or background scan.
     private fun returnPage() {
+        if (week) {
+            epoch++
+            setResult(RESULT_CANCELED)
+            return finish()
+        }
         val web = browser
         val origin = web?.url
         if (collecting) return

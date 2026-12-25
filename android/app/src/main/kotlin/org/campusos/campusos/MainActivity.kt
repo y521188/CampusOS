@@ -8,6 +8,7 @@ import io.flutter.plugin.common.MethodChannel
 
 class MainActivity : FlutterActivity() {
     private val archive by lazy { ChatArchive(this) }
+    private val timetable = Timetable(this)
     private val documents = StudyDocuments(this)
     private var pending: MethodChannel.Result? = null
     private val consent = ModelConsent(this)
@@ -16,6 +17,7 @@ class MainActivity : FlutterActivity() {
     override fun cleanUpFlutterEngine(flutterEngine: FlutterEngine) {
         archive.close()
         documents.close()
+        timetable.close()
         AppUpdates.detach(this)
         research?.close()
         research = null
@@ -42,6 +44,7 @@ class MainActivity : FlutterActivity() {
     override fun configureFlutterEngine(engine: FlutterEngine) {
         super.configureFlutterEngine(engine)
         archive.bind(engine.dartExecutor.binaryMessenger)
+        timetable.bind(engine.dartExecutor.binaryMessenger)
         documents.bind(engine.dartExecutor.binaryMessenger)
         AppUpdates.bind(this, engine.dartExecutor.binaryMessenger)
         dictation.bind(engine.dartExecutor.binaryMessenger)
@@ -91,6 +94,7 @@ class MainActivity : FlutterActivity() {
 
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
+        timetable.result(requestCode, resultCode, data)
         if (documents.result(requestCode, resultCode, data)) return
         if (requestCode == loginCode) {
             val reply = pending
