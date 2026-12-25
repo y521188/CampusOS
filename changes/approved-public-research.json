@@ -1,0 +1,15 @@
+{
+  "feature": "approved-public-research",
+  "type": "SEC",
+  "goal": "在 Android 核对后搜索公开网页或读取公开 HTTPS 页面并返回有来源的摘录",
+  "files": [
+    "android/app/src/main/kotlin/org/campusos/campusos/MainActivity.kt",
+    "android/app/src/main/kotlin/org/campusos/campusos/PublicResearch.kt",
+    "android/app/src/main/kotlin/org/campusos/campusos/PublicWeb.kt",
+    "test/public_web_test.dart"
+  ],
+  "visible": true,
+  "sensitive": true,
+  "acceptance": "仅请求用户选定的搜索站点或公开网页，拒绝本地网络、凭据、跨域跳转和超限响应，取消后丢弃迟到的结果。",
+  "rollback": "移除对话入口后撤回联网通道和请求实现。"
+}
