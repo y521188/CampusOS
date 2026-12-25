@@ -4,7 +4,6 @@ import android.app.Activity
 import android.app.AlertDialog
 import android.content.Context
 import android.content.Intent
-import android.content.pm.ApplicationInfo
 import android.net.Uri
 import android.os.Build
 import android.provider.Settings
@@ -23,23 +22,17 @@ internal data class PhoneApp(val pkg: String, val name: String, val uid: Int, va
     fun valid(context: Context): Boolean = resolve(context, pkg) == this
 
     companion object {
-        private val denied = Regex(
-            "browser|webview|chrome|firefox|opera|edge|bank|wallet|pay|auth|password|keychain|install|" +
-            "launcher|settings|systemui|inputmethod|keyboard|permission|messaging|dialer|contacts|vpn",
-            RegexOption.IGNORE_CASE
-        )
-        private val launcher = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
-
         @Suppress("DEPRECATION")
         fun resolve(context: Context, pkg: String): PhoneApp? = runCatching {
-            if (pkg == context.packageName || denied.containsMatchIn(pkg)) return null
+            if (pkg !in PhonePackages || pkg == context.packageName) return null
             val pm = context.packageManager
             val info = pm.getPackageInfo(pkg, 0)
             val app = info.applicationInfo ?: return null
-            if (!app.enabled || app.uid < 10000 ||
-                app.flags and ApplicationInfo.FLAG_SYSTEM != 0 &&
-                pkg !in setOf("com.android.deskclock","com.android.calendar","com.android.calculator2",
-                    "com.google.android.deskclock","com.google.android.calendar","com.google.android.calculator")) return null
+            if (info.packageName != pkg || !app.enabled || app.uid < 10000) return null
+            val launcher = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER).setPackage(pkg)
+            if (pm.queryIntentActivities(launcher, 0).none {
+                    it.activityInfo.packageName == pkg && it.activityInfo.exported
+                }) return null
             val web = Intent(Intent.ACTION_VIEW, Uri.parse("https://example.org/"))
                 .addCategory(Intent.CATEGORY_BROWSABLE).setPackage(pkg)
             if (pm.queryIntentActivities(web, 0).isNotEmpty()) return null
@@ -49,9 +42,7 @@ internal data class PhoneApp(val pkg: String, val name: String, val uid: Int, va
             PhoneApp(pkg, name, app.uid, info.lastUpdateTime)
         }.getOrNull()
 
-        @Suppress("DEPRECATION")
-        fun list(context: Context) = context.packageManager.queryIntentActivities(launcher, 0)
-            .map { it.activityInfo.packageName }.distinct().mapNotNull { resolve(context, it) }
+        fun list(context: Context) = PhonePackages.candidates().mapNotNull { resolve(context, it) }
             .sortedBy { it.name }.associateBy { it.pkg }
     }
 }
