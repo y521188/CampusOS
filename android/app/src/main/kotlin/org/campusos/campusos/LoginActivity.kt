@@ -19,6 +19,8 @@ class MoocLogin : LoginActivity("mooc")
 // Each non-exported activity runs in its own process and WebView data directory.
 abstract class LoginActivity(private val profile: String) : Activity() {
     companion object { private var configured = false }
+    private val assistant by lazy {profile=="chaoxing" && intent.hasExtra("cx")}
+    private var study: CxStudy? = null
     private var loaded: String? = null
     private var collecting = false
     private var epoch = 0
@@ -65,13 +67,16 @@ abstract class LoginActivity(private val profile: String) : Activity() {
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
         window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
-        val entry = intent.getStringExtra("url") ?: return finish()
-        if (android.os.Build.VERSION.SDK_INT < 28 || allowed(entry) == null) return finish()
+        if (android.os.Build.VERSION.SDK_INT < 28 || assistant && state!=null) return finish()
         try {
             if (!configured) {
                 WebView.setDataDirectorySuffix(profile)
                 configured = true
             }
+            if (profile=="chaoxing" && !assistant) CxStudy.forget()
+            val entry = (if(assistant) CxStudy.start(intent) else intent.getStringExtra("url"))
+                ?: return finish()
+            if(allowed(entry)==null)return finish()
             display(entry)
         } catch (_: Exception) { finish() }
     }
@@ -84,13 +89,31 @@ abstract class LoginActivity(private val profile: String) : Activity() {
         }
         val header = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
         val domain = TextView(this).apply { textSize = 14f; setTextColor(Color.DKGRAY) }
-        header.addView(Button(this).apply { text = "返回"; setOnClickListener { returnPage() } })
+        header.addView(Button(this).apply { text = if(assistant) "取消" else "返回"
+            setOnClickListener { if(assistant) finish() else returnPage() } })
         header.addView(domain, LinearLayout.LayoutParams(0, -2, 1f))
-        header.addView(panel.button)
+        if(!assistant)header.addView(panel.button)
         column.addView(header)
         WebView.setWebContentsDebuggingEnabled(false)
         val web = WebView(this)
         browser = web
+        if(assistant) {
+            study=CxStudy(this,web,{
+                val host=web.url?.let(::allowed)
+                host!=null && host==loaded && !isFinishing && !isDestroyed
+            },CxImages::recognize)
+            header.addView(study!!.action)
+            val hint=when(intent.getStringExtra("cx")){
+                "sheet" -> "打开普通作业后读取题目。图片仅在本机识别。"
+                "draft" -> "先核对账号、作业和草稿。请手动勾选，完成后点「复核选项」。"
+                else -> "打开课程或待办列表，收录后返回助手。"
+            }
+            column.addView(TextView(this).apply {
+                text=hint
+                setPadding(24,8,24,16)
+                setTextColor(Color.DKGRAY)
+            })
+        }
         column.addView(web, LinearLayout.LayoutParams(-1, 0, 1f))
         setContentView(column)
         val title = intent.getStringExtra("title")
@@ -98,7 +121,7 @@ abstract class LoginActivity(private val profile: String) : Activity() {
         showHost(allowed(entry)!!)
         web.settings.apply {
             // Use the desktop MOOC login with the installed WebView major version.
-            if (!reading && profile == "mooc") {
+            if (assistant || !reading && profile == "mooc") {
                 Regex("""Chrome/\d+""").find(userAgentString)?.value?.let { chrome ->
                     userAgentString = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 " +
                         "(KHTML, like Gecko) $chrome.0.0.0 Safari/537.36"
@@ -141,6 +164,7 @@ abstract class LoginActivity(private val profile: String) : Activity() {
             }
             override fun onPageStarted(view: WebView, url: String, icon: Bitmap?) {
                 epoch++
+                study?.cancel()
                 loaded = null
                 val host = allowed(url) ?: return blocked()
                 panel.cancel()
@@ -150,12 +174,12 @@ abstract class LoginActivity(private val profile: String) : Activity() {
             // The MOOC home can keep loading secondary resources long after login
             // controls are visible. This early signal is for fixed hints only.
             override fun onPageCommitVisible(view: WebView, url: String) {
-                if (!reading && !isFinishing && !collecting && view.url == url) loaded = allowed(url)
+                if (!reading && !assistant && !isFinishing && !collecting && view.url == url) loaded = allowed(url)
             }
             override fun onPageFinished(view: WebView, url: String) {
                 if (!isFinishing && !collecting && allowed(url) != null && view.url == url) {
                     loaded = allowed(url)
-                    setResult(RESULT_OK)
+                    if(!assistant)setResult(RESULT_OK)
                 }
             }
             override fun onReceivedHttpError(view: WebView, request: WebResourceRequest, response: WebResourceResponse) {
@@ -177,7 +201,7 @@ abstract class LoginActivity(private val profile: String) : Activity() {
 
     @Deprecated("System back returns a hint only, never work data")
     override fun onBackPressed() {
-        if (reading) finish() else returnPage()
+        if (assistant || reading) finish() else returnPage()
     }
 
     // Login returns only a fixed state. No cookie extraction, script bridge or background scan.
@@ -228,11 +252,14 @@ abstract class LoginActivity(private val profile: String) : Activity() {
         epoch++
         panel.cancel()
         if (browser != null) CookieManager.getInstance().flush()
+        study?.cancel()
         super.onPause()
     }
 
     override fun onDestroy() {
         panel.cancel()
+        study?.cancel()
+        study=null
         browser?.apply {
             stopLoading()
             (parent as? LinearLayout)?.removeView(this)
