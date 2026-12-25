@@ -18,7 +18,7 @@ void main() {
       expect(call.arguments, {'mode': 'sheet'});
       return jsonEncode({
         'kind': 'sheet',
-        'title': '练习',
+        'title': calls < 3 ? '练习' : '练习二',
         'partial': false,
         'ticket': 'a' * 36,
         'questions': [
@@ -53,7 +53,7 @@ void main() {
     await t.pumpWidget(
       ModelScope(
         session: session,
-        child: const MaterialApp(home: CxPaper()),
+        child: const MaterialApp(home: CxPaper(expected: '练习')),
       ),
     );
     await t.pumpAndSettle();
@@ -74,5 +74,20 @@ void main() {
     await t.tap(find.text('取消'));
     await t.pumpAndSettle();
     expect(calls, 1);
+    await t.drag(find.byType(ListView), const Offset(0, 900));
+    await t.pumpAndSettle();
+    await t.enterText(find.byType(TextField), '仅属于第一次读取的材料');
+    await t.tap(find.byTooltip('重新打开原网页'));
+    await t.pumpAndSettle();
+    expect(
+      t.widget<TextField>(find.byType(TextField)).controller!.text,
+      isEmpty,
+    );
+    await t.tap(find.byTooltip('重新打开原网页'));
+    await t.pumpAndSettle();
+    expect(find.textContaining('与所选待办标题不同'), findsOneWidget);
+    expect(find.text('例题1'), findsNothing);
+    expect(find.text('核对草稿 0 题'), findsNothing);
+    expect(sent, 1);
   });
 }
