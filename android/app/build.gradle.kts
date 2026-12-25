@@ -49,7 +49,11 @@ flutter {
 }
 
 dependencies {
-    implementation("com.squareup.okhttp3:okhttp:4.12.1")
+    // 4.12.1 (2026-10-22) is the 4.x certificate fix for devices without Play Services.
+    // https://lysine.dev/okhttp/changelogs/changelog_4x/#version-4121
+    implementation("com.squareup.okhttp3:okhttp:4.12.1") {
+        because("Keep the eMudhra intermediate certificate blocklist on AOSP devices")
+    }
     implementation("org.jsoup:jsoup:1.18.3")
     implementation("androidx.activity:activity:1.9.3")
     implementation("androidx.exifinterface:exifinterface:1.4.2")
