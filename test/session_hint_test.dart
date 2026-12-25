@@ -63,13 +63,13 @@ void main() {
       r"""
 const assert = require('node:assert/strict');
 const js = require('node:fs').readFileSync('android/app/src/main/assets/session-hint.js','utf8');
-function read(hostname, labels, selectors, hidden=false) {
+function read(hostname, labels, selectors, hidden=false, overrides={}) {
  const el = str => ({innerText:str,hidden,getClientRects:()=>[1],getAttribute:()=>null,
    get value(){throw Error('unexpected input access')}});
  const document={querySelectorAll:s=>s.startsWith('a,button')?labels.map(el):
     selectors.some(x=>s.includes(x))?[el('private')]:[],
     get cookie(){throw Error('unexpected cookie access')}};
- const location={hostname,protocol:'https:',pathname:'/space/index'};
+ const location={hostname,protocol:'https:',pathname:'/space/index',...overrides};
  const getComputedStyle=()=>({visibility:'visible',opacity:'1'});
  return eval(js);
 }
@@ -88,6 +88,10 @@ assert.equal(read('u.unipus.cn',['我的班级'],['.user-info']),'observed');
 assert.equal(read('www.icourse163.org',['我的学习'],['.avatar']),'observed');
 assert.equal(read('i.mooc.chaoxing.com',['课程'],['iframe']),'observed');
 assert.equal(read('www.icourse163.org.other',['退出登录'],[]),'unknown');
+assert.equal(read('www.icourse163.org.other',['登录'],[]),'unknown');
+assert.equal(read('u.unipus.cn',['登录'],[],false,{port:'8080'}),'unknown');
+assert.equal(read('i.chaoxing.com',['退出登录'],[],false,{protocol:'http:'}),'unknown');
+assert.equal(read('i.mooc.chaoxing.com',['课程'],['iframe'],false,{pathname:'/space/index-old'}),'unknown');
 """,
     ]);
     expect(r.exitCode, 0, reason: r.stderr.toString());

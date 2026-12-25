@@ -47,9 +47,10 @@ abstract class LoginActivity(private val profile: String) : Activity() {
     // Some legacy Chaoxing redirects still name a public HTTP landing page.
     // Never issue an HTTP request or rewrite arbitrary links or credentials.
     private fun landing(request: WebResourceRequest): String? {
-        if (profile != "chaoxing" || request.method != "GET") return null
+        if (reading || profile != "chaoxing" || request.method != "GET") return null
         val url = request.url
-        if (url.scheme != "http" || url.encodedAuthority !in setOf("i.chaoxing.com", "i.mooc.chaoxing.com") ||
+        if (url.scheme != "http" || url.encodedQuery != null || url.encodedFragment != null ||
+            url.encodedAuthority !in setOf("i.chaoxing.com", "i.mooc.chaoxing.com") ||
             url.encodedPath !in setOf("", "/", "/space", "/space/", "/space/index", "/space/index.shtml")) return null
         return url.buildUpon().scheme("https").build().toString().takeIf { allowed(it) != null }
     }
@@ -97,7 +98,7 @@ abstract class LoginActivity(private val profile: String) : Activity() {
         showHost(allowed(entry)!!)
         web.settings.apply {
             // Use the desktop MOOC login with the installed WebView major version.
-            if (profile == "mooc") {
+            if (!reading && profile == "mooc") {
                 Regex("""Chrome/\d+""").find(userAgentString)?.value?.let { chrome ->
                     userAgentString = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 " +
                         "(KHTML, like Gecko) $chrome.0.0.0 Safari/537.36"
@@ -149,10 +150,10 @@ abstract class LoginActivity(private val profile: String) : Activity() {
             // The MOOC home can keep loading secondary resources long after login
             // controls are visible. This early signal is for fixed hints only.
             override fun onPageCommitVisible(view: WebView, url: String) {
-                if (!reading && !isFinishing && view.url == url) loaded = allowed(url)
+                if (!reading && !isFinishing && !collecting && view.url == url) loaded = allowed(url)
             }
             override fun onPageFinished(view: WebView, url: String) {
-                if (!isFinishing && allowed(url) != null && view.url == url) {
+                if (!isFinishing && !collecting && allowed(url) != null && view.url == url) {
                     loaded = allowed(url)
                     setResult(RESULT_OK)
                 }
@@ -201,7 +202,8 @@ abstract class LoginActivity(private val profile: String) : Activity() {
             web.evaluateJavascript(script) { raw ->
                 web.removeCallbacks(timeout)
                 if (isDestroyed || isFinishing) return@evaluateJavascript
-                if (generation == epoch && loaded != null && web.url == origin && web.isShown && hasWindowFocus() &&
+                if (generation == epoch && loaded != null && allowed(origin) == loaded &&
+                    web.url == origin && web.isShown && hasWindowFocus() &&
                     raw != null) {
                     if (reading && raw.length <= 49152 && raw.startsWith("{")) {
                         setResult(RESULT_OK, Intent().putExtra("page", raw))

@@ -1,7 +1,10 @@
 // Navigation evidence only. Never serialize text, form values, URLs or account identifiers.
 (() => {
   const host = location.hostname;
-  if (location.protocol !== 'https:') return 'unknown';
+  if (location.protocol !== 'https:' || (location.port && location.port !== '443') ||
+      !['passport2.chaoxing.com','i.chaoxing.com','i.mooc.chaoxing.com','mooc1.chaoxing.com',
+        'mooc1-1.chaoxing.com','mooc2-ans.chaoxing.com','u.unipus.cn','uai.unipus.cn',
+        'sso.unipus.cn','www.icourse163.org'].includes(host)) return 'unknown';
   const visible = el => {
     if (!el.getClientRects().length) return false;
     for (let p = el; p; p = p.parentElement) {
@@ -28,7 +31,7 @@
     case 'mooc1-1.chaoxing.com':
     case 'mooc2-ans.chaoxing.com':
       if (logout || has('li[onclick*="goTask"],a[href*="stucourse"],a[href*="studentcourse"]') ||
-          (host === 'i.mooc.chaoxing.com' && /^\/space\/index/.test(location.pathname) &&
+          (host === 'i.mooc.chaoxing.com' && /^\/space\/index(?:\.shtml)?\/?$/.test(location.pathname) &&
            label(/^课程$/) && has('iframe'))) return 'observed';
       break;
     case 'u.unipus.cn':
