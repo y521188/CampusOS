@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../contracts/campus.dart' show Campus, SessionHint, StudyTask;
 import '../services/workspace.dart';
+import 'about.dart';
 import 'design.dart';
 import 'model_chat.dart';
 import 'work_list.dart';
@@ -303,6 +304,7 @@ class Preferences extends StatelessWidget {
               MaterialPageRoute(builder: (_) => ModelSettings(session)),
             ),
           ),
+        const AboutEntry(),
         Text('对话和演示记录仅保留在本次运行中。', style: TextStyle(color: muted(c))),
       ],
     ),

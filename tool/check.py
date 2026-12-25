@@ -90,20 +90,64 @@ def scope(path):
     return "INFRA"
 
 
-def policy(spec, files, lines, count, sensitive_diff=False, owner_notes=False):
+def pure_service(body):
+    # Numeric expression functions only. Even identifiers must be parameters.
+    num = r"(?:int|double|num)"
+    arg = num + r" [a-z][a-zA-Z]*"
+    for line in body.strip().split("\n"):
+        m = re.fullmatch(num + r" [a-z][a-zA-Z]*\(("+arg+r"(?:, "+arg+r")*)\) => ([a-zA-Z0-9 +*/%().-]+);", line)
+        if not m or ".." in line or "//" in line or "/*" in line:
+            return False
+        names = [x.split()[1] for x in m[1].split(", ")]
+        if not set(re.findall("[a-zA-Z]+", m[2])) <= set(names):
+            return False
+    return True
+
+
+def ordinary_test(body):
+    imports = r"import 'package:(?:flutter_test/flutter_test|campusos/(?:planning|services/pure)/[a-z_]+)\.dart';"
+    rest = re.sub(imports, "", body)
+    return (body.isascii() and "package:flutter_test/flutter_test.dart" in body
+            and not re.search(r"import|export|part|external|native|binding|channel|platform|network|asset|file|socket|http|process|isolate|zone|override|ignore|skip|@|\\", rest, re.I))
+
+
+def spacing_only(before, after):
+    old, new = before.splitlines(), after.splitlines()
+    if len(old) != len(new) or old == new:
+        return False
+    style = re.compile(r"(\s*(?:padding|margin): (?:const )?EdgeInsets\.all\()([0-9]{1,2})(\),)")
+    for a, b in zip(old, new):
+        if a != b:
+            x, y = style.fullmatch(a), style.fullmatch(b)
+            if not x or not y or x[1] != y[1] or max(int(x[2]), int(y[2])) > 32:
+                return False
+    return True
+
+
+def tier(spec, roles, ui):
+    if spec["sensitive"] or "security" in roles or "scope" in roles:
+        return "L3"
+    if spec["type"] == "BE":
+        return "L2"
+    return "L1" if roles or ui else "L0"
+
+
+def policy(spec, files, lines, count, sensitive_diff=False, owner_notes=False,
+           new_tests=False, pure=(), spacing=False):
     kind = spec["type"]
     require(kind in ROLES, "invalid type")
     require(spec["files"] == sorted(files), "files must list the exact sorted PR paths")
     for key in ("goal", "acceptance", "rollback"):
         require(isinstance(spec[key], str) and 5 <= len(spec[key].strip()) <= 500, key)
     require(type(spec["visible"]) is bool and type(spec["sensitive"]) is bool, "use booleans")
-    scopes = {scope(p) for p in files}
+    scopes = {"BE" if p in pure else scope(p) for p in files}
     groups = scopes - {"TEST", "DOC"}
     ui = "UI" in groups or spec["visible"] or any(p.startswith("android/app/src/") for p in files)
     require(not ui or spec["visible"], "visible changes must set visible=true")
     protected = any(scope(p) in {"UI", "TEST", "DOC"} and (
         p == "lib/main.dart" or
-        PROTECTED.search(p) or re.match(r"android/app/src/main/res/(xml|raw)[/-]", p) or
+        (PROTECTED.search(p) and not (spacing and p == "lib/presentation/model_chat.dart"))
+        or re.match(r"android/app/src/main/res/(xml|raw)[/-]", p) or
         p.startswith("assets/") and p.lower().endswith((".js", ".html", ".wasm"))) for p in files)
     if "SEC" in groups or protected or sensitive_diff:
         require(spec["sensitive"], "sensitive change must set sensitive=true")
@@ -118,7 +162,9 @@ def policy(spec, files, lines, count, sensitive_diff=False, owner_notes=False):
     if (owner_notes and scopes == {"DOC"} and "README.md" not in files
             and not spec["sensitive"] and not spec["visible"]):
         roles = []
-    if kind == "UI" and scopes & {"TEST", "DOC"}:
+    if (new_tests and scopes == {"TEST"} and not spec["sensitive"] and not ui):
+        roles = ["reviewer"]
+    if kind == "UI" and (spacing or scopes & {"TEST", "DOC"}):
         roles = list(ROLES["BE"])
     if lines > 300 or count > 8:
         roles.append("scope")
@@ -172,10 +218,23 @@ def assess(base, head, internal=False):
     require(0 < len(rows) <= 50, "empty or oversized PR")
     production = lines = 0
     notes = internal and all(scope(p) == "DOC" for p in rows)
+    tests = internal and all(scope(p) == "TEST" and re.fullmatch(r"test/[a-z_]+_test\.dart", p) for p in rows)
+    pure = set()
+    spacing = False
     for path, (plus, minus) in rows.items():
         mode = git("ls-tree", head, "--", path)
+        old = git("ls-tree", base, "--", path)
+        if tests:
+            tests = (not old and mode.startswith("100644 ") and minus == "0"
+                     and ordinary_test(git("show", head + ":" + path)))
+        if mode.startswith("100644 ") and (not old or old.startswith("100644 ")):
+            if (re.fullmatch(r"lib/services/pure/[a-z_]+\.dart", path)
+                    and not PROTECTED.search(path) and pure_service(git("show", head + ":" + path))
+                    and (not old or pure_service(git("show", base + ":" + path)))):
+                pure.add(path)
+            if len(rows) == 1 and path == "lib/presentation/model_chat.dart" and old:
+                spacing = spacing_only(git("show", base + ":" + path), git("show", head + ":" + path))
         if notes:
-            old = git("ls-tree", base, "--", path)
             notes = note_at(head, path, mode) and (not old or note_at(base, path, old))
         require(not mode or mode.startswith(("100644 ", "100755 ")), "links/submodules forbidden")
         if "-" in (plus, minus):
@@ -189,11 +248,15 @@ def assess(base, head, internal=False):
             return False
         delta = git("diff", "--no-ext-diff", "--no-textconv", "--no-renames", "-U0",
                     base, head, "--", *paths)
+        headers = {"+++ b/lib/presentation/model_chat.dart", "--- a/lib/presentation/model_chat.dart"} if spacing else set()
         return any(PROTECTED.search(s) or dart and "://" in s
-                   for s in delta.splitlines() if s.startswith(("+", "-")))
+                   for s in delta.split("\n") if s.startswith(("+", "-"))
+                   and s not in headers)
     risky = (risky_lines([p for p in rows if scope(p) == "DOC"]) or
              risky_lines([p for p in rows if p.endswith(".dart")], True))
-    roles, ui = policy(spec, rows, lines, production, risky, notes)
+    roles, ui = policy(spec, rows, lines, production, risky, notes, tests, pure, spacing)
+    if not internal and (spacing or pure) and "security" not in roles:
+        roles.append("security")
     return spec, roles, ui
 
 

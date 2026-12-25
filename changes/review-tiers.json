@@ -1,0 +1,17 @@
+{
+  "feature": "review-tiers",
+  "type": "INFRA",
+  "goal": "按实测差异分配评审与阻塞级别并明确开发交付责任",
+  "files": [
+    "AGENTS.md",
+    "CONTRIBUTING.md",
+    "tool/check.py",
+    "tool/local_review.py",
+    "tool/review.py",
+    "tool/test_check.py"
+  ],
+  "visible": false,
+  "sensitive": true,
+  "acceptance": "普通新测试和纯计算单审，敏感改动保留安全评审，严重程度矛盾不签票",
+  "rollback": "回退此工程规则合并并保留历史清单"
+}

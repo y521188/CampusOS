@@ -1,0 +1,18 @@
+{
+  "feature": "about-updates",
+  "type": "SEC",
+  "goal": "设置的关于页提供软件更新和自动下载开关",
+  "files": [
+    "assets/review/about-dark.png",
+    "assets/review/about-light.png",
+    "assets/review/update-dark.png",
+    "lib/presentation/about.dart",
+    "lib/presentation/home.dart",
+    "lib/presentation/pages.dart",
+    "test/about_updates_test.dart"
+  ],
+  "visible": true,
+  "sensitive": true,
+  "acceptance": "关于页显示版本及红点，软件更新可检查、取消、重试，可关闭的下载完成提示只在点选时发起安装",
+  "rollback": "回退本次合并提交"
+}

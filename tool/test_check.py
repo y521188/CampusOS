@@ -100,6 +100,42 @@ class GateTests(unittest.TestCase):
             spec = self.spec("SEC", files, sensitive=True, visible=ui)
             self.assertEqual(policy(spec, files, 1, 1), (ROLES["SEC"], ui))
 
+    def test_tiers(self):
+        from check import tier, pure_service, spacing_only, ordinary_test
+        test = "import 'package:flutter_test/flutter_test.dart';\nvoid main() {}"
+        self.assertTrue(ordinary_test(test))
+        self.assertFalse(ordinary_test(test + "import 'dart:ffi';"))
+        for body in ["void mutate(List<int> x) => x.clear();", "import 'dart:io';", "Account x;", "external int f();", "login();",
+                     "import '../service.dart';", "String url='https://example.org';"]:
+            self.assertFalse(pure_service(body))
+        self.assertTrue(pure_service("int sum(int x, int y) => x + y;"))
+        style = "padding: const EdgeInsets.all(8),"
+        self.assertTrue(spacing_only(style, style.replace("8", "12")))
+        for bad in ["9", "return true;", style + "\nlogin();", style.replace("8", "88")]:
+            self.assertFalse(spacing_only(style, bad))
+        tests = ["test/a_test.dart"]
+        spec = self.spec("INFRA", tests)
+        self.assertEqual(policy(spec, tests, 0, 0, new_tests=True)[0], ["reviewer"])
+        self.assertEqual(policy(spec, tests, 0, 0)[0], ROLES["INFRA"])
+        self.assertRaises(ValueError, policy, spec, tests, 0, 0, True, new_tests=True)
+        self.assertEqual(tier(spec, [], False), "L0")
+        self.assertEqual(tier(spec, ["reviewer"], False), "L1")
+        self.assertEqual(tier(spec, ROLES["INFRA"], False), "L3")
+        spec = self.spec("BE", ["lib/services/pure/sum.dart"])
+        self.assertEqual(tier(spec, ["reviewer"], False), "L2")
+        self.assertEqual(tier(spec, ["reviewer", "scope"], False), "L3")
+
+    def test_finding(self):
+        from local_review import record
+        from pathlib import Path
+        data = dict(decision="APPROVE", severity="MINOR", code="TEST", reason="add test", line=2)
+        with tempfile.TemporaryDirectory() as d, patch("local_review.git", return_value=d):
+            record(2, "h", "b", {"reviewer": decision("reviewer", data)})
+            entry = json.loads(next(Path(d).rglob("*.json")).read_text())
+            self.assertEqual(entry["reviewer"], ["MINOR", "TEST", 2])
+        for extra in [dict(decision="REJECT"), dict(severity="MAJOR"), dict(code="OK")]:
+            self.assertRaises(ValueError, decision, "reviewer", dict(data, **extra))
+
     def test_ui(self):
         files = ["lib/presentation/home.dart"]
         self.assertRaises(ValueError, policy, self.spec("UI", files), files, 20, 1)
@@ -181,7 +217,7 @@ class GateTests(unittest.TestCase):
     def test_local_log(self):
         from io import StringIO
         with patch("sys.stdout", new_callable=StringIO) as output:
-            decision("security", {"decision":"REJECT","reason":"private","code":"CI"})
+            decision("security", {"decision":"REJECT","reason":"private","code":"CI","severity":"MAJOR","line":0})
             with patch("sys.argv", ["test","1"]), patch("local_review.review", side_effect=ValueError("private")):
                 self.assertRaises(SystemExit, main)
             self.assertEqual(output.getvalue(), "security REJECT CI\nReview blocked: ValueError\n")
@@ -348,6 +384,60 @@ class GateTests(unittest.TestCase):
             self.assertTrue(q.already_posted(7, "h", "b"))
             self.assertFalse(q.already_posted(7, "h", "old"))
 
+    def test_delivery_limits(self):
+        import deliver as d
+        def allow(kind, roles, ui=False, accepted=None, ancestor="b"):
+            with patch.object(d, "git", side_effect=["tree", ancestor]), \
+                    patch.object(d, "assess", return_value=(self.spec(kind, []), roles, ui)):
+                return d.permit("b", "h", accepted)
+        self.assertEqual(allow("INFRA", []), "tree")
+        self.assertEqual(allow("UI", [], True, "b"), "tree")
+        self.assertEqual(allow("BE", ["reviewer"]), "tree")
+        self.assertRaises(ValueError, allow, "UI", [], True)
+        self.assertRaises(ValueError, allow, "UI", [], True, "b", "old")
+        self.assertRaises(ValueError, allow, "SEC", ROLES["SEC"])
+        self.assertRaises(ValueError, allow, "INFRA", ROLES["INFRA"])
+        self.assertRaises(ValueError, allow, "BE", ["reviewer", "scope"])
+
+    def test_delivery_protections(self):
+        import deliver as d
+        checks = [dict(app_id=15368, context="CampusOS / "+name) for name in ("signed review","verify")]
+        rules = dict(enforce_admins=dict(enabled=True), required_status_checks=dict(strict=True, checks=checks))
+        with patch.object(d.q, "api", side_effect=[dict(value="true"), rules]*2):
+            d.protection()
+            checks[0]["app_id"] = 0
+            self.assertRaises(ValueError, d.protection)
+        with patch.object(d, "protection"), patch.object(d.q, "tip", return_value="b"), \
+                patch.object(d.q, "current", return_value=dict(merged=False, auto_merge=None,
+                             mergeable_state="clean")), patch.object(d.q, "api", return_value=dict(merged=True)) as api:
+            d.finish(1, "h", "b")
+            self.assertIn("sha=h", api.call_args.args)
+            self.assertIn("merge_method=squash", api.call_args.args)
+
+    def test_prediction(self):
+        import predict as d
+        h, b = "1"*40, "2"*40
+        pr = dict(body="<!-- campus-after 2="+h+" -->", base=dict(sha=b), number=3, head=dict(sha=b))
+        with patch.object(d.q, "pinned") as pinned, patch.object(d, "assess") as check, \
+                patch.object(d, "git", side_effect=[b,"",h,"tree","first","",b,"pair","result"]) as git:
+            check.return_value = self.spec("BE", []), ["reviewer"], False
+            self.assertEqual(d.predict(dict(pull_request=pr)), "result")
+            self.assertEqual(pinned.call_count, 2)
+            self.assertEqual(git.call_args_list[7].args, ("merge-tree","--write-tree","first",b))
+
+    def test_delivery_ci(self):
+        import deliver as d
+        sha = "a"*40
+        run = dict(head_sha=sha, head_branch="main", event="push", id=1,
+                   status="completed", conclusion="success")
+        with patch.object(d.time, "sleep"), patch.object(d.q, "api") as api, \
+                patch.object(d.subprocess, "run") as dispatch:
+            api.side_effect = [dict(workflow_runs=[dict(run, head_sha="b")]),
+                               dict(workflow_runs=[run]), dict(workflow_runs=[run, dict(run,id=2,conclusion="failure")])]
+            d.verify(sha, started=True)
+            self.assertRaises(ValueError, d.verify, sha)
+            dispatch.assert_not_called()
+
     def test_auto(self):
         with patch("review.os") as runtime:
             runtime.environ = {}
@@ -382,6 +472,14 @@ class GateTests(unittest.TestCase):
                 run("revert","--no-commit","HEAD")
                 run("restore","--source=HEAD","--staged","--worktree","--","changes/first.json")
                 manifest("revert-first")
+                Path("test").mkdir()
+                file = "test/add_test.dart"
+                Path(file).write_text("import 'package:flutter_test/flutter_test.dart';\nvoid main() {}")
+                Path("changes/tests.json").write_text(json.dumps(self.spec("INFRA", [file], feature="tests")))
+                run("add",".")
+                run("commit","-m","tests")
+                self.assertEqual(assess("HEAD^","HEAD",True)[1], ["reviewer"])
+                self.assertEqual(assess("HEAD^","HEAD",False)[1], ROLES["INFRA"])
                 Path("docs").mkdir()
                 note = Path("docs/day.md")
                 for name, body, roles in [
