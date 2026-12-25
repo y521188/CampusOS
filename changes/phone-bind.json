@@ -1,0 +1,13 @@
+{
+  "feature": "phone-bind",
+  "type": "SEC",
+  "goal": "提供限定本次手机任务的应用选择和原生确认窗口",
+  "files": [
+    "android/app/src/main/AndroidManifest.xml",
+    "android/app/src/main/kotlin/org/campusos/campusos/PhoneAccess.kt"
+  ],
+  "visible": true,
+  "sensitive": true,
+  "acceptance": "选择已安装可启动应用，过滤系统及敏感应用，核对任务和模型，取消或后台切换不授权，仅原生端使用本次密钥",
+  "rollback": "先撤销依赖此项的接入，再按仓库流程回退本次合并提交。"
+}
