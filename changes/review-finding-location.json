@@ -1,0 +1,14 @@
+{
+  "feature": "review-finding-location",
+  "type": "INFRA",
+  "goal": "让阻塞评审给出有效补丁位置及仅本地保存的原因",
+  "files": [
+    "CONTRIBUTING.md",
+    "tool/local_review.py",
+    "tool/test_check.py"
+  ],
+  "visible": false,
+  "sensitive": true,
+  "acceptance": "验证拒绝不能提交无效位置、空泛短语和敏感样例，签名载荷仍只包含票决",
+  "rollback": "回退本次审核机和测试变更，旧票据不受影响"
+}
