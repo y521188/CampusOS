@@ -11,6 +11,11 @@ class MainActivity : FlutterActivity() {
     private val consent = ModelConsent(this)
     private val dictation = Dictation(this)
 
+    override fun cleanUpFlutterEngine(flutterEngine: FlutterEngine) {
+        AppUpdates.detach(this)
+        super.cleanUpFlutterEngine(flutterEngine)
+    }
+
     override fun onPause() {
         dictation.pause()
         consent.cancel()
@@ -22,6 +27,7 @@ class MainActivity : FlutterActivity() {
 
     override fun configureFlutterEngine(engine: FlutterEngine) {
         super.configureFlutterEngine(engine)
+        AppUpdates.bind(this, engine.dartExecutor.binaryMessenger)
         dictation.bind(engine.dartExecutor.binaryMessenger)
         consent.bind(engine.dartExecutor.binaryMessenger, ModelTransport)
         MethodChannel(engine.dartExecutor.binaryMessenger, "org.campusos/portal")

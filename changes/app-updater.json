@@ -1,0 +1,18 @@
+{
+  "feature": "app-updater",
+  "type": "SEC",
+  "goal": "Android 仅检查本仓库正式版，校验更新包并由系统确认安装",
+  "files": [
+    "android/app/src/main/AndroidManifest.xml",
+    "android/app/src/main/kotlin/org/campusos/campusos/AppUpdates.kt",
+    "android/app/src/main/kotlin/org/campusos/campusos/MainActivity.kt",
+    "android/app/src/main/kotlin/org/campusos/campusos/UpdateProvider.kt",
+    "android/app/src/main/kotlin/org/campusos/campusos/UpdateRelease.kt",
+    "android/app/src/main/kotlin/org/campusos/campusos/UpdateRules.kt",
+    "test/update_rules_test.dart"
+  ],
+  "visible": true,
+  "sensitive": true,
+  "acceptance": "节流检查，自动下载只走 Wi-Fi，拒绝摘要、签名、包名或版本异常的安装包",
+  "rollback": "回退本次合并提交"
+}
