@@ -4,6 +4,7 @@ import '../contracts/campus.dart' show Campus, SessionHint, StudyTask;
 import '../services/workspace.dart';
 import 'design.dart';
 import 'model_chat.dart';
+import 'work_list.dart';
 
 class Platforms extends StatefulWidget {
   const Platforms(this.data, {super.key});
@@ -15,9 +16,15 @@ class Platforms extends StatefulWidget {
 class _PlatformsState extends State<Platforms> {
   Campus? opening;
   Future<void> open(Campus campus) async {
+    final inbox = WorkScope.of(context);
+    if (opening != null || inbox?.busy == true) return;
+    inbox?.clear();
     setState(() => opening = campus);
-    await widget.data.connect(campus);
-    if (mounted) setState(() => opening = null);
+    try {
+      await widget.data.connect(campus);
+    } finally {
+      if (mounted) setState(() => opening = null);
+    }
   }
 
   @override
@@ -58,10 +65,18 @@ class _PlatformsState extends State<Platforms> {
             ),
           ),
         Text(
-          '当前仅支持打开登录页，尚不能验证登录状态或同步作业。需要 Android 9 或以上版本。',
+          WorkScope.of(c) == null
+              ? '当前仅支持打开登录页，尚不能验证登录状态或同步作业。需要 Android 9 或以上版本。'
+              : '网页登录与读取作业分开进行。返回不代表已登录。需要 Android 9 或以上版本。',
           style: TextStyle(fontSize: 13, color: muted(c), height: 1.6),
         ),
         const SizedBox(height: 24),
+        if (!widget.data.preview &&
+            WorkScope.of(c) != null &&
+            opening == null) ...[
+          const WorkList(),
+          const SizedBox(height: 12),
+        ],
         OutlinedButton(
           onPressed: () => Navigator.pop(c),
           child: const Text('返回对话'),
@@ -120,7 +135,12 @@ class _TasksPageState extends State<TasksPage> {
   Widget build(BuildContext c) => Scaffold(
     appBar: AppBar(title: Text(widget.data.preview ? '作业中心 · 演示' : '作业中心')),
     body: !widget.data.preview
-        ? const Center(child: Text('暂未同步作业'))
+        ? WorkScope.of(c) == null
+              ? const Center(child: Text('暂未同步作业'))
+              : ListView(
+                  padding: const EdgeInsets.all(pageInset),
+                  children: const [WorkList()],
+                )
         : ListView(
             padding: const EdgeInsets.all(16),
             children: [

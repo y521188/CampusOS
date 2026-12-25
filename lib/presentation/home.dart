@@ -4,6 +4,7 @@ import '../contracts/campus.dart' show StudyTask;
 import '../services/workspace.dart';
 import 'design.dart';
 import 'model_chat.dart';
+import 'work_list.dart';
 import 'pages.dart';
 
 class CampusApp extends StatefulWidget {
@@ -265,40 +266,46 @@ class _HomeState extends State<Home> {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Container(
-              width: 112,
-              height: 112,
-              alignment: Alignment.center,
-              decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                gradient: !glass(c)
-                    ? null
-                    : RadialGradient(
-                        colors: [
-                          accent(c).withValues(alpha: .16),
-                          accent(c).withValues(alpha: 0),
-                        ],
-                      ),
+            if (WorkScope.of(c)?.source != null)
+              WorkList(onAll: () => page(TasksPage(data)))
+            else ...[
+              Container(
+                width: 112,
+                height: 112,
+                alignment: Alignment.center,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  gradient: !glass(c)
+                      ? null
+                      : RadialGradient(
+                          colors: [
+                            accent(c).withValues(alpha: .16),
+                            accent(c).withValues(alpha: 0),
+                          ],
+                        ),
+                ),
+                child: const Mark(72),
               ),
-              child: const Mark(72),
-            ),
-            const SizedBox(height: 12),
-            Text(
-              '欢迎来到 CampusOS',
-              textAlign: TextAlign.center,
-              style: TextStyle(
-                fontWeight: FontWeight.w700,
-                fontSize: 23,
-                color: ink(c),
-                letterSpacing: -.6,
+              const SizedBox(height: 12),
+              Text(
+                '欢迎来到 CampusOS',
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  fontWeight: FontWeight.w700,
+                  fontSize: 23,
+                  color: ink(c),
+                  letterSpacing: -.6,
+                ),
               ),
-            ),
-            const SizedBox(height: 12),
-            Text(
-              '用演示作业，试试整理待办和提问。\n目前仅能打开平台登录页，暂不支持同步。',
-              textAlign: TextAlign.center,
-              style: TextStyle(color: muted(c), fontSize: 14, height: 1.75),
-            ),
+              const SizedBox(height: 12),
+              Text(
+                WorkScope.of(c) == null
+                    ? '用演示作业，试试整理待办和提问。\n目前仅能打开平台登录页，暂不支持同步。'
+                    : '连接平台后，可在作业中心读取当前页待办。\n也可以先体验演示作业。',
+                textAlign: TextAlign.center,
+                style: TextStyle(color: muted(c), fontSize: 14, height: 1.75),
+              ),
+            ],
             const SizedBox(height: 30),
             FilledButton(
               style: FilledButton.styleFrom(minimumSize: const Size(224, 52)),

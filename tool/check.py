@@ -48,6 +48,15 @@ ROLES = {"UI": [], "BE": ["reviewer"], "SEC": ["security", "reviewer"],
          "CONTRACT": ["architecture", "security", "compatibility"],
          "INFRA": ["architecture", "security"]}
 
+CI_PLAN_VERSION = 1
+PROTECTED = re.compile(
+    r"auth|cookie|credential|token|session|portal|secret|login|permission|account|"
+    r"password|api[_-]?key|webview|methodchannel|androidhost|model|browser|"
+    r"consent|grant|submit|submission|work[_-]?(reader|writer|panel|list)|"
+    r"transport|draftsync|syncdraft|writeanswer|fillanswer|回填|交卷|验证码|"
+    r"javascript|dart:io|Process\.|登录|密码|密钥|授权|凭据|提交作业|"
+    r"审批|审核|签名|凭证|权限|安全|策略|指令|approv|\breview|security|policy|instruction", re.I)
+
 
 def git(*args):
     return subprocess.check_output(["git", *args]).decode("utf8")
@@ -62,41 +71,78 @@ def scope(path):
     if path.startswith("android/app/src/"):
         return "SEC"
     if path.startswith("lib/"):
-        if path.startswith("lib/external/") or re.search(
-                r"auth|cookie|credential|token|session|portal|secret|login|permission|account", path, re.I):
+        if (path.startswith(("lib/external/", "lib/services/")) or
+                path == "lib/bootstrap.dart" or PROTECTED.search(path)):
             return "SEC"
         return "BE"
-    if path.startswith("test/") and path.endswith(".dart"):
+    if path.startswith("test/") and path.endswith(".dart") and not path.endswith("/flutter_test_config.dart"):
         return "TEST"
-    if path.startswith("docs/") and path.endswith(".md") or path == "README.md":
+    if path == "README.md" or (re.fullmatch(r"docs/[\w-]+\.md", path) and
+            not re.search(r"agent|claude|gemini|skill|instruction", path, re.I)):
         return "DOC"
     return "INFRA"
 
 
-def policy(spec, files, lines, count):
+def policy(spec, files, lines, count, sensitive_diff=False, owner_notes=False):
     kind = spec["type"]
     require(kind in ROLES, "invalid type")
     require(spec["files"] == sorted(files), "files must list the exact sorted PR paths")
     for key in ("goal", "acceptance", "rollback"):
         require(isinstance(spec[key], str) and 5 <= len(spec[key].strip()) <= 500, key)
     require(type(spec["visible"]) is bool and type(spec["sensitive"]) is bool, "use booleans")
-    groups = {scope(p) for p in files} - {"TEST", "DOC"}
+    scopes = {scope(p) for p in files}
+    groups = scopes - {"TEST", "DOC"}
+    ui = "UI" in groups or spec["visible"] or any(p.startswith("android/app/src/") for p in files)
+    require(not ui or spec["visible"], "visible changes must set visible=true")
+    protected = any(scope(p) in {"UI", "TEST", "DOC"} and (
+        p == "lib/main.dart" or
+        PROTECTED.search(p) or re.match(r"android/app/src/main/res/(xml|raw)[/-]", p) or
+        p.startswith("assets/") and p.lower().endswith((".js", ".html", ".wasm"))) for p in files)
+    if "SEC" in groups or protected or sensitive_diff:
+        require(spec["sensitive"], "sensitive change must set sensitive=true")
     if groups == {"SEC", "BE"}:
         groups.remove("BE")
-    if groups == {"BE"} and spec["sensitive"]:
+    if groups in ({"BE"}, {"UI"}) and spec["sensitive"]:
         groups = {"SEC"}
     require(groups == {kind} or (not groups and kind == "INFRA"), "split unrelated scopes")
     require(not spec["sensitive"] or kind in ("SEC", "CONTRACT", "INFRA"), "security review required")
     require(lines <= 600 and count <= 15, "split PR: >600 lines or >15 production files")
     roles = list(ROLES[kind])
+    if (owner_notes and scopes == {"DOC"} and "README.md" not in files
+            and not spec["sensitive"] and not spec["visible"]):
+        roles = []
+    if kind == "UI" and scopes & {"TEST", "DOC"}:
+        roles = list(ROLES["BE"])
     if lines > 300 or count > 8:
         roles.append("scope")
-    ui = kind == "UI" or spec["visible"] or any(
-        p.startswith("android/app/src/") for p in files)
     return roles, ui
 
 
-def assess(base, head):
+def checks(spec, roles):
+    if spec["sensitive"] or "scope" in roles or spec["type"] in {"SEC", "CONTRACT"}:
+        return "full"
+    files = spec["files"]
+    if all(scope(p) == "DOC" for p in files):
+        return "docs"
+    if all(scope(p) in {"DOC", "TEST"} or
+           p.startswith("lib/") and p.endswith(".dart") for p in files):
+        return "test"
+    return "full"
+
+
+def plain_note(body):
+    return (bool(re.fullmatch(r"[\w #*.,!?()，。！？、：；“”（）·—\r\n-]+", body)) and
+            not re.search(r"(?m)^(    )|ignore|override|execute|shell|curl|忽略|执行|环境变量|命令",
+                          body, re.I) and not PROTECTED.search(body))
+
+
+def note_at(rev, path, mode):
+    obj = rev + ":" + path
+    return (mode.startswith("100644 ") and int(git("cat-file", "-s", obj)) <= 24000
+            and plain_note(git("show", obj)))
+
+
+def assess(base, head, internal=False):
     stats = git("diff", "--no-ext-diff", "--no-renames", "--numstat", "-z", base, head, "--")
     rows = {}
     for entry in stats.split("\0"):
@@ -117,8 +163,12 @@ def assess(base, head):
     rows.pop(manifest)
     require(0 < len(rows) <= 50, "empty or oversized PR")
     production = lines = 0
+    notes = internal and all(scope(p) == "DOC" for p in rows)
     for path, (plus, minus) in rows.items():
         mode = git("ls-tree", head, "--", path)
+        if notes:
+            old = git("ls-tree", base, "--", path)
+            notes = note_at(head, path, mode) and (not old or note_at(base, path, old))
         require(not mode or mode.startswith(("100644 ", "100755 ")), "links/submodules forbidden")
         if "-" in (plus, minus):
             require(path.startswith("assets/") and path.endswith((".png", ".jpg", ".webp")),
@@ -126,7 +176,16 @@ def assess(base, head):
         if scope(path) not in ("TEST", "DOC") and path != "pubspec.lock":
             production += 1
             lines += 0 if plus == "-" else int(plus) + int(minus)
-    roles, ui = policy(spec, rows, lines, production)
+    def risky_lines(paths, dart=False):
+        if not paths:
+            return False
+        delta = git("diff", "--no-ext-diff", "--no-textconv", "--no-renames", "-U0",
+                    base, head, "--", *paths)
+        return any(PROTECTED.search(s) or dart and "://" in s
+                   for s in delta.splitlines() if s.startswith(("+", "-")))
+    risky = (risky_lines([p for p in rows if scope(p) == "DOC"]) or
+             risky_lines([p for p in rows if p.endswith(".dart")], True))
+    roles, ui = policy(spec, rows, lines, production, risky, notes)
     return spec, roles, ui
 
 
@@ -148,7 +207,15 @@ def tally(kind, roles, votes):
 
 
 if __name__ == "__main__":
-    if len(sys.argv) == 3:
+    if sys.argv[1:2] == ["--plan"]:
+        base = sys.argv[2]
+        head = sys.argv[3] if len(sys.argv) == 4 else git("write-tree").strip()
+        spec, roles, _ = assess(base, head)
+        level = checks(spec, roles)
+        if level == "docs":
+            git("diff", "--check", base, head, "--")
+        print(level)
+    elif len(sys.argv) == 3:
         base, head = sys.argv[1:]
         print(assess(base, head))
     else:
