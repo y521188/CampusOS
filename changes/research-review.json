@@ -1,0 +1,13 @@
+{
+  "feature": "research-review",
+  "type": "SEC",
+  "goal": "提供手动或工具建议的联网搜索、查看来源、编辑摘录页面",
+  "files": [
+    "lib/presentation/web_research.dart",
+    "test/web_research_test.dart"
+  ],
+  "visible": true,
+  "sensitive": true,
+  "acceptance": "建议仅预填，逐次核对，不自动切换服务或发送摘录。返回前保留标题、来源域名供校对。",
+  "rollback": "先撤回调用入口，再移除本页面和测试。"
+}
