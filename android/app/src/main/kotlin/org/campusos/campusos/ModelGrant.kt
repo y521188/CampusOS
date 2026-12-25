@@ -4,18 +4,19 @@ import java.util.UUID
 
 // The UI thread owns one short-lived grant. Only a random receipt crosses the bridge.
 internal class ModelGrant(private val now: () -> Long) {
-    private class Ticket(val id: String, val created: Long, val request: Request, val key: String)
+    class Study(val input: Map<String, String>, val body: String, val notice: String)
+    private class Ticket(val id: String, val created: Long, val request: Request, val key: String, val study: Study?)
     private var active: Ticket? = null
 
     fun revoke() { active = null }
 
-    fun approve(request: Request, secret: String): String? {
+    fun approve(request: Request, secret: String, study: Study? = null): String? {
         revoke()
         if (!secret.matches(Regex("[!-~]{8,1024}")) ||
             listOf(request.question, request.model, request.account.orEmpty(),
-                request.body, request.provider).any { it.contains(secret) }) return null
+                request.body, request.provider, study?.body.orEmpty(), study?.notice.orEmpty()).any { it.contains(secret) }) return null
         val id = UUID.randomUUID().toString()
-        active = Ticket(id, now(), request, secret)
+        active = Ticket(id, now(), request, secret, study)
         return id
     }
 
@@ -27,9 +28,15 @@ internal class ModelGrant(private val now: () -> Long) {
         val r = ticket.request
         if (now() - ticket.created !in 0L..4999L || args["key"] != ticket.id ||
             args["provider"] != r.provider || args["model"] != r.model ||
-            args["account"] != r.account || args["body"] != r.body) return false
-        send(mapOf("provider" to r.provider, "model" to r.model,
-            "account" to r.account, "body" to r.body), ticket.key)
+            args["account"] != r.account) return false
+        val study = ticket.study
+        if (study == null) {
+            if (args["body"] != r.body || args.containsKey("mode")) return false
+        } else if (args != study.input + ("key" to ticket.id)) return false
+        val verified = mutableMapOf("provider" to r.provider, "model" to r.model,
+            "account" to r.account, "body" to (study?.body ?: r.body))
+        if (study != null) verified["mode"] = study.input.getValue("mode")
+        send(verified, ticket.key)
         return true
     }
 
