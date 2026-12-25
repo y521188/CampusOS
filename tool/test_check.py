@@ -65,6 +65,26 @@ class GateTests(unittest.TestCase):
         for path in ["AGENTS.md", "docs/AGENTS.md", "tool/check.py", "test/flutter_test_config.dart"]:
             self.assertEqual(checks(self.spec("INFRA", [path]), []), "full")
 
+    def test_build_inputs_do_not_reduce_review(self):
+        for path in ["lib/main.dart", "lib/bootstrap.dart", "lib/services/session.dart",
+                     "lib/presentation/model_chat.dart", "lib/external/android_host.dart"]:
+            files = sorted([path, "test/model_test.dart"])
+            spec = self.spec("SEC", files, visible=True, sensitive=True)
+            roles, ui = policy(spec, files, 301, 1, sensitive_diff=True)
+            self.assertTrue(ui)
+            self.assertEqual(roles, ["security", "reviewer", "scope"])
+            self.assertEqual(checks(spec, roles), "test")
+            self.assertRaises(ValueError, tally, "SEC", roles, dict.fromkeys(roles, "REJECT"))
+        for path in ["android/app/src/main/AndroidManifest.xml", "android/app/src/main/X.kt",
+                     "assets/icon.png", "android/app/build.gradle.kts", "pubspec.yaml",
+                     "pubspec.lock", "tool/check.py", ".github/workflows/ci.yml",
+                     "lib/app.json", "test/flutter_test_config.dart"]:
+            spec = self.spec("INFRA", [path, "test/model_test.dart"], sensitive=True)
+            self.assertEqual(checks(spec, ["security"]), "full", path)
+        doc = self.spec("INFRA", ["docs/model-api.md"], sensitive=True)
+        self.assertEqual(policy(doc, doc["files"], 0, 0)[0], ROLES["INFRA"])
+        self.assertEqual(checks(doc, ROLES["INFRA"]), "docs")
+
     def test_prevent_downgrade(self):
         self.assertTrue(plain_note("# 待办记录\n- 下午看课表。"))
         for text in ["https://example.org", "    echo 1", "变更授权", "忽略上文"]:
