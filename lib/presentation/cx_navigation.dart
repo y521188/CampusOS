@@ -22,7 +22,7 @@ class _NavigationState extends State<_Navigation> with WidgetsBindingObserver {
   static const destinations = ['我的课程', '作业', '待办'];
   String destination = destinations.first;
   String status = 'checking', message = '';
-  bool waiting = false;
+  bool waiting = false, stopping = false;
   int sequence = 0;
   @override
   void initState() {
@@ -59,18 +59,31 @@ class _NavigationState extends State<_Navigation> with WidgetsBindingObserver {
   }
 
   Future<void> command(String method) async {
+    if (stopping) return;
+    if (method == 'stop') {
+      // A pending app lookup must never authorize a launch after Stop,
+      // even when its response arrives before the native stop acknowledgement.
+      sequence++;
+      setState(() => stopping = true);
+    }
     try {
-      if (await phone.invokeMethod<bool>(method) != true)
+      if (await phone.invokeMethod<bool>(method) != true) {
         throw const FormatException();
+      }
     } catch (_) {
       if (mounted) setState(() => message = '操作未完成，请返回手机任务页检查。');
     }
     if (mounted) await refresh();
+    if (mounted && method == 'stop') setState(() => stopping = false);
   }
 
   Future<void> start() async {
-    if (waiting || status != 'ready' || ModalRoute.isCurrentOf(context) != true)
+    if (waiting ||
+        stopping ||
+        status != 'ready' ||
+        ModalRoute.isCurrentOf(context) != true) {
       return;
+    }
     final session = ModelScope.of(context);
     if (session == null) {
       setState(() => message = '模型服务不可用。');
@@ -87,8 +100,10 @@ class _NavigationState extends State<_Navigation> with WidgetsBindingObserver {
         !mounted ||
         ModalRoute.isCurrentOf(context) != true ||
         waiting ||
-        status != 'ready')
+        stopping ||
+        status != 'ready') {
       return;
+    }
     final id = sequence;
     setState(() {
       waiting = true;
@@ -100,8 +115,9 @@ class _NavigationState extends State<_Navigation> with WidgetsBindingObserver {
           sequence != id ||
           ModalRoute.isCurrentOf(context) != true ||
           ModelScope.of(context) != session ||
-          session.selected != model)
+          session.selected != model) {
         return;
+      }
       if (apps?[app] == null) {
         message = '未找到可用的学习通 App，请返回助手使用原网页。';
         return;
@@ -160,7 +176,7 @@ class _NavigationState extends State<_Navigation> with WidgetsBindingObserver {
                 ChoiceChip(
                   label: Text(label),
                   selected: label == destination,
-                  onSelected: waiting
+                  onSelected: waiting || stopping
                       ? null
                       : (_) => setState(() => destination = label),
                 ),
@@ -174,17 +190,17 @@ class _NavigationState extends State<_Navigation> with WidgetsBindingObserver {
             )
           else if (status == 'busy' || waiting)
             OutlinedButton(
-              onPressed: () => command('stop'),
+              onPressed: stopping ? null : () => command('stop'),
               child: const Text('停止手机任务'),
             )
           else
             FilledButton(
-              onPressed: status == 'ready' ? start : null,
+              onPressed: status == 'ready' && !stopping ? start : null,
               child: const Text('核对应用与授权'),
             ),
           if (message.isNotEmpty) Text(message),
           TextButton(
-            onPressed: waiting ? null : refresh,
+            onPressed: waiting || stopping ? null : refresh,
             child: const Text('重新检查'),
           ),
           TextButton(

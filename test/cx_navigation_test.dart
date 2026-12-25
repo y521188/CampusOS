@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -10,18 +12,24 @@ void main() {
     final bus = t.binding.defaultBinaryMessenger;
     var installed = false, starts = 0, stops = 0;
     var status = 'busy';
+    var delayed = false;
+    final pendingApps = Completer<Map<String, String>>();
+    final pendingStop = Completer<bool>();
     bus.setMockMethodCallHandler(channel, (call) async {
       if (call.method == 'status') return status;
       if (call.method == 'stop') {
         status = 'ready';
         stops++;
+        if (delayed) return pendingStop.future;
         return true;
       }
-      if (call.method == 'apps')
+      if (call.method == 'apps' && delayed) return pendingApps.future;
+      if (call.method == 'apps') {
         return {
           'other.app': '学习通',
           if (installed) 'com.chaoxing.mobile': '学习通',
         };
+      }
       expect(call.method, 'start');
       expect(call.arguments['apps'], ['com.chaoxing.mobile']);
       expect(call.arguments['question'], contains('「待办」'));
@@ -63,5 +71,16 @@ void main() {
     await tap('核对应用与授权');
     expect(starts, 1);
     expect(find.text('已取消授权。'), findsOneWidget);
+    delayed = true;
+    await tap('核对应用与授权');
+    await tap('停止手机任务');
+    expect(stops, 2);
+    pendingApps.complete({'com.chaoxing.mobile': '学习通'});
+    await t.pumpAndSettle();
+    expect(starts, 1);
+    pendingStop.complete(true);
+    await t.pumpAndSettle();
+    expect(starts, 1);
+    expect(find.text('核对应用与授权'), findsOneWidget);
   });
 }
