@@ -10,7 +10,7 @@ import io.flutter.plugin.common.MethodChannel
 import java.io.File
 import java.util.concurrent.Executors
 
-// Flutter sends resume on foreground and the displayed hash for user actions.
+// lib/presentation/about.dart subscribes to state and echoes the displayed hash for actions.
 internal object AppUpdates {
     private val main = Handler(Looper.getMainLooper())
     private val worker = Executors.newSingleThreadExecutor()
@@ -48,7 +48,8 @@ internal object AppUpdates {
             ch.setMethodCallHandler { call, reply ->
                 val r = release
                 when (call.method) {
-                    "resume", "check" -> checkLatest(call.method == "check")
+                    "resume" -> Unit // Snapshot for Dart.
+                    "check" -> checkLatest(true)
                     "auto" -> {
                         val on = call.arguments as? Boolean ?: return@setMethodCallHandler reply.notImplemented()
                         prefs.edit().putBoolean("auto", on).remove("skip").apply()
@@ -75,6 +76,10 @@ internal object AppUpdates {
         }
     }
 
+    fun resume(activity: Activity) {
+        if (host == activity) checkLatest(false)
+    }
+
     fun pause(activity: Activity) {
         if (host == activity && phase == "verifying") generation++
     }
@@ -99,7 +104,7 @@ internal object AppUpdates {
         val attempt = prefs.getLong("attempt", 0)
         val fetch = manual || due(now, attempt)
         if (!fetch && phase != "idle") return
-        // Invalidate the former release before any I/O, even if the process dies mid-check.
+        // Invalidate before I/O.
         if (fetch) prefs.edit().putLong("attempt", now).remove("body").apply()
         phase = "checking"
         message = ""
@@ -117,7 +122,7 @@ internal object AppUpdates {
             val ready = r != null && file.isFile && runCatching { r.verify(app, file) }.isSuccess
             if (!ready) file.delete()
             main.post {
-                checked = if (result == null) 0L else if (fetch) now else attempt
+                checked = if (fetch) now else attempt
                 release = r
                 phase = when {
                     ready -> "ready"

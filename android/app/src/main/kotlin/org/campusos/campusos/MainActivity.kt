@@ -16,6 +16,11 @@ class MainActivity : FlutterActivity() {
         super.cleanUpFlutterEngine(flutterEngine)
     }
 
+    override fun onResume() {
+        super.onResume()
+        AppUpdates.resume(this)
+    }
+
     override fun onPause() {
         AppUpdates.pause(this)
         dictation.pause()

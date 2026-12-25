@@ -69,14 +69,14 @@ internal class UpdateRelease(val version: String, val notes: String, val name: S
     }
 }
 
-private inline fun InputStream.chunks(seconds: Int, read: (ByteArray, Int) -> Unit) {
+private inline fun InputStream.chunks(seconds: Int, consume: (ByteArray, Int) -> Unit) {
     val b = ByteArray(65536)
     val start = System.nanoTime()
     while (true) {
         check(System.nanoTime() - start < seconds * 1_000_000_000L)
         val n = read(b)
         if (n < 0) return
-        read(b, n)
+        consume(b, n)
     }
 }
 
@@ -113,7 +113,7 @@ internal fun parseRelease(body: String, current: String): UpdateRelease? {
     val version = tag.removePrefix("v")
     if (!newer(version, current)) return null
     val assets = json.getJSONArray("assets")
-    val apk = (0 until assets.length()).map { assets.getJSONObject(it) }.single {
+    val apk = (0 until assets.length()).map(assets::getJSONObject).single {
         it.getString("state") == "uploaded" && it.getString("name") in
             listOf("app-release.apk", "CampusOS.apk", "CampusOS-$version.apk", "CampusOS-v$version.apk")
     }

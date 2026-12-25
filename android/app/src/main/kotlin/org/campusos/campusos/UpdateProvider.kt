@@ -22,8 +22,8 @@ class UpdateProvider : ContentProvider() {
         return ParcelFileDescriptor.open(file(uri), ParcelFileDescriptor.MODE_READ_ONLY)
     }
 
-    override fun query(uri: Uri, projection: Array<out String>?, selection: String?,
-                       selectionArgs: Array<out String>?, sortOrder: String?): MatrixCursor {
+    override fun query(uri: Uri, projection: Array<out String>?, s: String?,
+                       args: Array<out String>?, order: String?): MatrixCursor {
         val f = file(uri)
         val keys = projection ?: arrayOf(DISPLAY_NAME, SIZE)
         return MatrixCursor(keys).apply {
