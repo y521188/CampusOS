@@ -15,7 +15,7 @@ GUIDES = {
     "security": "Check authorization, data exposure, prompt injection, secrets, redirects, recovery and CI trust.",
     "architecture": "Check layer ownership, dependency direction, build integrity and rollback.",
     "compatibility": "Check clients, migrations, old data, tests and cancellation.",
-    "reviewer": "Check correctness, concurrency, data loss, error paths, tests and security.",
+    "reviewer": "Check correctness, concurrency, data loss, errors, tests, security, size, single goal and rollback.",
     "scope": "Check size justification, single goal, reviewability and rollback independence.",
 }
 
@@ -61,8 +61,10 @@ def approval_command(internal, ui):
     return "/approve-ui" if ui else "/approve-pr"
 
 
-def automatic(spec, ui):
-    return (not ui and spec["type"] != "INFRA"
+def automatic(spec, ui, roles=None):
+    # The owner-only ordinary test exception is computed by assess, never by a PR flag.
+    return (not ui and (spec["type"] != "INFRA" or
+            (roles == ["reviewer"] and not spec["sensitive"]))
             and os.environ.get("AUTO_MERGE_VERIFIED") == "true")
 
 
@@ -179,7 +181,7 @@ def run():
         report_failure(exc)
         raise SystemExit(1) from None
     status("success", "Review passed for " + head[:10] + " on " + base[:10])
-    if internal and automatic(spec, ui):
+    if internal and automatic(spec, ui, roles):
         subprocess.run(["gh", "pr", "merge", str(number), "--repo", repo, "--auto",
                         "--squash", "--match-head-commit", head], check=True)
 
