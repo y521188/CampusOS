@@ -9,7 +9,7 @@ import sys
 import tempfile
 
 from check import assess, git, require, tally
-from review import GUIDES, screen, signed_text, report_failure
+from review import GUIDES, screen, signed_text, report_failure, owner_branch
 
 REPO = "y521188/CampusOS"
 KEY = Path.home() / ".campusos-review" / "votes_ed25519"
@@ -69,7 +69,7 @@ def review(number):
             "not ready")
     require(git("rev-parse","HEAD").strip() == base, "update trusted main first")
     git("merge-base","--is-ancestor",base,head)
-    spec, roles, ui = assess(base, head)
+    spec, roles, ui = assess(base, head, owner_branch(info, REPO))
     if not roles:
         print("No local votes required. See GitHub for owner approval policy.")
         return
