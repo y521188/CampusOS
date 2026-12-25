@@ -19,10 +19,10 @@ typedef WorkActions = ({
 /// Live page data is returned only to its caller. It never becomes demo data
 /// or context for Tutor, even when the platform reports a login hint.
 final class Workspace {
-  Workspace(this._accounts, this._demo, {this._work});
+  Workspace(this._accounts, this._demo, [this._work]);
   final WorkActions? _work;
   bool _browserBusy = false;
-  bool _enteringDemo = false;
+  Object? _enteringDemo;
   int _revision = 0;
   bool get supportsWork => _work != null;
   final AccountService _accounts;
@@ -37,10 +37,12 @@ final class Workspace {
   List<StudyTask> get tasks => _samples ?? const [];
 
   Future<void> connect(Campus campus) async {
-    if (_browserBusy) return;
+    if (_browserBusy || _enteringDemo != null) return;
+    final revision = _revision;
     _browserBusy = true;
     try {
-      hints[campus] = await _accounts.open(campus);
+      final hint = await _accounts.open(campus);
+      if (_revision == revision) hints[campus] = hint;
     } finally {
       _browserBusy = false;
     }
@@ -60,7 +62,7 @@ final class Workspace {
     if (work == null ||
         _browserBusy ||
         preview ||
-        _enteringDemo ||
+        _enteringDemo != null ||
         (ai && campus != Campus.unipus)) {
       return failed;
     }
@@ -105,19 +107,25 @@ final class Workspace {
 
   Future<void> startDemo() async {
     if (!_demo.demo) throw StateError('Demo only');
-    if (_enteringDemo) return;
+    if (preview || _enteringDemo != null) return;
     cancelWork();
-    _enteringDemo = true;
+    final entry = Object();
+    _enteringDemo = entry;
     try {
-      _samples = await _demo.tasks();
+      final samples = await _demo.tasks();
+      if (!identical(_enteringDemo, entry)) return;
+      _samples = samples;
+      current = _paused ?? current;
+      _paused = null;
     } finally {
-      _enteringDemo = false;
+      if (identical(_enteringDemo, entry)) _enteringDemo = null;
     }
-    current = _paused ?? current;
-    _paused = null;
   }
 
   void leaveDemo() {
+    _enteringDemo = null;
+    if (!preview) return;
+    cancelWork();
     _samples = null;
     _paused = current;
     current = Thread();

@@ -169,26 +169,46 @@ void main() {
     },
   );
 
+  test(
+    'leaving before demo loads cannot restore it or lose a later entry',
+    () async {
+      final workspace = mobileWorkspace();
+      final pending = workspace.startDemo();
+      workspace.leaveDemo();
+      await pending;
+      expect(workspace.preview, isFalse);
+      expect(workspace.tasks, isEmpty);
+      final previous = workspace.startDemo();
+      workspace.leaveDemo();
+      final current = workspace.startDemo();
+      await Future.wait([previous, current]);
+      expect(workspace.preview, isTrue);
+      expect(workspace.tasks, isNotEmpty);
+    },
+  );
+
+  test('a previous browser cannot update hints after changing mode', () async {
+    final pending = Completer<String>();
+    bus.setMockMethodCallHandler(portal, (call) => pending.future);
+    final workspace = mobileWorkspace();
+    final login = workspace.connect(Campus.chaoxing);
+    await workspace.startDemo();
+    workspace.leaveDemo();
+    pending.complete('closed');
+    await login;
+    expect(workspace.hints, isEmpty);
+  });
+
   test('invalid injected tasks cannot move between platforms', () async {
-    final workspace = Workspace(
-      androidAccounts(),
-      demoStudy(),
-      work: (
-        read: (_, _) async => (
-          state: 'page',
-          tasks: [
-            (
-              id: '1',
-              title: '其他平台',
-              campus: Campus.mooc,
-              course: '',
-              due: null,
-            ),
-          ],
-        ),
-        visit: (_, _) async => false,
+    final workspace = Workspace(androidAccounts(), demoStudy(), (
+      read: (_, _) async => (
+        state: 'page',
+        tasks: [
+          (id: '1', title: '其他平台', campus: Campus.mooc, course: '', due: null),
+        ],
       ),
-    );
+      visit: (_, _) async => false,
+    ));
     final page = await workspace.readWork(Campus.unipus, true);
     expect(page.state, 'unavailable');
     expect(page.tasks, isEmpty);

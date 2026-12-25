@@ -21,17 +21,13 @@ Future<String> appearance([String? choice]) => AndroidHost.theme(choice);
 Workspace mobileWorkspace() {
   final start = DateTime.now();
   final reader = WorkReader();
-  return Workspace(
-    androidAccounts(),
-    demoStudy(clock: () => start),
-    work: (
-      read: (campus, ai) async {
-        final page = await reader.read(campus, uai: ai);
-        return (state: page.state.name, tasks: page.tasks);
-      },
-      visit: (campus, ai) => reader.visit(campus, uai: ai),
-    ),
-  );
+  return Workspace(androidAccounts(), demoStudy(clock: () => start), (
+    read: (campus, ai) async {
+      final page = await reader.read(campus, uai: ai);
+      return (state: page.state.name, tasks: page.tasks);
+    },
+    visit: (campus, ai) => reader.visit(campus, uai: ai),
+  ));
 }
 
 List<String> modelProviders() => Provider.values.map((p) => p.name).toList();
