@@ -1,0 +1,14 @@
+{
+  "feature": "timetable-view",
+  "type": "SEC",
+  "goal": "在课表页预览导入或手填课程并按教学周展示",
+  "files": [
+    "lib/presentation/pages.dart",
+    "lib/presentation/timetable.dart",
+    "test/timetable_test.dart"
+  ],
+  "visible": true,
+  "sensitive": true,
+  "acceptance": "识别重复和冲突，确认后保存，保留手填课程和既有演示模式",
+  "rollback": "回退本次合并提交"
+}

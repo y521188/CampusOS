@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../contracts/campus.dart' show Campus, SessionHint, StudyTask;
 import '../services/workspace.dart';
 import 'about.dart';
+import 'timetable.dart';
 import 'design.dart';
 import 'model_chat.dart';
 import 'work_list.dart';
@@ -181,9 +182,9 @@ class WeekPage extends StatelessWidget {
     final now = DateTime.now();
     final monday = DateTime(now.year, now.month, now.day - now.weekday + 1);
     return Scaffold(
-      appBar: AppBar(title: Text(data.preview ? '课程表 · 演示' : '课程表')),
+      appBar: data.preview ? AppBar(title: const Text('课程表 · 演示')) : null,
       body: !data.preview
-          ? const Center(child: Text('暂未连接课表'))
+          ? const Timetable()
           : ListView(
               padding: const EdgeInsets.all(pageInset),
               children: [
