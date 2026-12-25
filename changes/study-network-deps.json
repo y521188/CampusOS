@@ -7,6 +7,6 @@
   ],
   "visible": false,
   "sensitive": true,
-  "acceptance": "运行 flutter build apk --debug --no-pub。确认 debugRuntimeClasspath 解析 OkHttp 4.12.1 与 jsoup 1.18.3。Maven Central 的 okhttp-4.12.1.jar 与本地解析的 JAR 已比对，SHA-256 均为 86706f20171c58167b4acca46a66a4039d6b7927543b5ed944b7311c3cb52de0。",
+  "acceptance": "Android CI 在提交 3247b49 上已通过 https://github.com/y521188/CampusOS/actions/runs/51769506405/job/160043249592 。在 android 目录执行 ./gradlew :app:dependencies --configuration debugRuntimeClasspath，核对 OkHttp 4.12.1 和 jsoup 1.18.3，随后在根目录运行 flutter build apk --debug --no-pub。已比对实际解析的 okhttp JAR 与 https://repo.maven.apache.org/maven2/com/squareup/okhttp3/okhttp/4.12.1/okhttp-4.12.1.jar ，SHA-256 均为 86706f20171c58167b4acca46a66a4039d6b7927543b5ed944b7311c3cb52de0。",
   "rollback": "先撤回依赖本项的入口，再回退本项修改。"
 }
