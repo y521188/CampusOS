@@ -67,6 +67,9 @@ fun main() {
   check(preview!=null)
   var result:WorkSubmission.Result?=null
   gate.confirm(preview!!){result=it}
+  // Replaying a click while the second snapshot is pending cannot cancel
+  // the first request or dispatch another one.
+  gate.confirm(preview!!){check(it==WorkSubmission.Result.BLOCKED)}
   when(test){
    "wronguser"->active=target.copy(account="someone")
    "expired"->SystemClock.ms+=61000
@@ -78,6 +81,23 @@ fun main() {
   check(result==when(test){"ok"->WorkSubmission.Result.REQUESTED;"unknown"->WorkSubmission.Result.UNKNOWN;else->WorkSubmission.Result.BLOCKED})
   gate.confirm(preview!!){check(it==WorkSubmission.Result.BLOCKED)}
   check(sent==if(test=="ok"||test=="unknown")1 else 0)
+  if(sent==1){
+   active=target.copy(action=target.action+"?new=1")
+   var rejected=false
+   gate.prepare(port){rejected=it==null}
+   check(rejected && sent==1)
+   active=target.copy(work="next")
+   var next:WorkSubmission.Preview?=null
+   gate.prepare(port){next=it}
+   val nextProof=JSONObject(proof.toString()).put("ids",listOf("me","course","next"))
+   val nextRaw=JSONObject().put("state","preview").put("snapshot",nextProof.toString()).toString()
+   web.callback(nextRaw)
+   check(next!=null && sent==1)
+   gate.confirm(preview!!){check(it==WorkSubmission.Result.BLOCKED)}
+   gate.confirm(next!!){result=it}
+   web.callback(nextRaw)
+   check(sent==2)
+  }
  }
  println("9 native confirmation cases passed")
 }
