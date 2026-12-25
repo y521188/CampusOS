@@ -8,10 +8,11 @@ import android.os.Bundle
 import android.os.PowerManager
 import android.view.accessibility.AccessibilityNodeInfo as Node
 import android.view.accessibility.AccessibilityWindowInfo as Window
+import java.security.MessageDigest
 
 /** One observation holds no Android objects or free-form page contents. */
 internal data class PhoneFrame(
-    val app: String, val window: Int, val targets: List<Target>
+    val app: String, val window: Int, val targets: List<Target>, val revision: List<Byte>
 ) {
     data class Target(val caption: String, val action: Int, val path: String, val bounds: String)
 }
@@ -38,7 +39,9 @@ internal class PhoneScreen(private val host: AccessibilityService) {
             if (current != expected || foreground() != expected.app) return@inspect false
             val target = current.targets.getOrNull(index) ?: return@inspect false
             val node = nodes[index]
-            if (!node.refresh() || !node.isVisibleToUser || !node.isEnabled || node.isPassword ||
+            if (!node.refresh() || !node.isVisibleToUser || !node.isEnabled || node.isPassword || node.isCheckable ||
+                Build.VERSION.SDK_INT >= 34 && node.isAccessibilityDataSensitive ||
+                PhoneLabels.blocked(node.contentDescription) || PhoneLabels.blocked(node.hintText) ||
                 node.windowId != expected.window || node.packageName?.toString() != expected.app ||
                 bounds(node) != target.bounds || node.actionList.none { it.id == target.action }) return@inspect false
             if (target.action == Node.ACTION_SET_TEXT) {
@@ -48,9 +51,11 @@ internal class PhoneScreen(private val host: AccessibilityService) {
                     putCharSequence(Node.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, value)
                 })
             } else {
-                if (value != null || node.isEditable) return@inspect false
+                if (value != null || node.isEditable || PhoneLabels.blocked(node.text)) return@inspect false
                 if (target.action == Node.ACTION_CLICK &&
-                    PhoneLabels.navigation(node.text, node.contentDescription) != target.caption) return@inspect false
+                    (!node.isClickable || node.isLongClickable ||
+                    PhoneLabels.navigation(node.text, node.contentDescription) != target.caption)) return@inspect false
+                if (target.action != Node.ACTION_CLICK && !node.isScrollable) return@inspect false
                 node.performAction(target.action)
             }
         } == true
@@ -61,6 +66,14 @@ internal class PhoneScreen(private val host: AccessibilityService) {
     private fun <T> inspect(pkg: String, use: (PhoneFrame, List<Node>) -> T): T? = runCatching {
         if (Build.VERSION.SDK_INT < 30 || pkg == host.packageName || foreground() != pkg) return null
         val root = host.rootInActiveWindow ?: return null
+        // Local-only page identity. A recycled row can keep its label, path and bounds
+        // while the document underneath changes. Neither labels outside the fixed
+        // vocabulary nor this digest are sent to the model.
+        val revision = MessageDigest.getInstance("SHA-256")
+        fun stamp(value: Any?) {
+            val data = value?.toString().orEmpty()
+            revision.update("${data.length}:$data".toByteArray())
+        }
         val targets = mutableListOf<PhoneFrame.Target>()
         val nodes = mutableListOf<Node>()
         var visited = 0
@@ -71,6 +84,20 @@ internal class PhoneScreen(private val host: AccessibilityService) {
             if (Build.VERSION.SDK_INT >= 34) require(!node.isAccessibilityDataSensitive)
             require(!PhoneLabels.blocked(node.contentDescription) && !PhoneLabels.blocked(node.hintText))
             if (!node.isEditable) require(!PhoneLabels.blocked(node.text))
+            if (node.isVisibleToUser) {
+                stamp(path)
+                stamp(node.className)
+                stamp(bounds(node))
+                stamp(node.isEnabled)
+                stamp(node.isSelected)
+                stamp(node.isChecked)
+                stamp(node.isEditable)
+                stamp(node.hintText)
+                if (!node.isEditable) {
+                    stamp(node.text)
+                    stamp(node.contentDescription)
+                }
+            }
             fun add(caption: String, action: Int) {
                 if (node.actionList.none { it.id == action }) return
                 targets += PhoneFrame.Target(caption, action, path, bounds(node))
@@ -94,6 +121,7 @@ internal class PhoneScreen(private val host: AccessibilityService) {
         visit(root, "", 0)
         val unique = targets.indices.filter { i -> targets.count { it.caption == targets[i].caption } == 1 }
         if (foreground() != pkg) return null
-        use(PhoneFrame(pkg, root.windowId, unique.map { targets[it] }), unique.map { nodes[it] })
+        val frame = PhoneFrame(pkg, root.windowId, unique.map { targets[it] }, revision.digest().toList())
+        use(frame, unique.map { nodes[it] })
     }.getOrNull()
 }
