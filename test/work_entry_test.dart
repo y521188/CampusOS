@@ -64,6 +64,43 @@ void main() {
     expect(find.text('读取作业'), findsOneWidget);
   });
 
+  testWidgets('a retained outer inbox cannot follow a new workspace', (
+    t,
+  ) async {
+    var reads = 0;
+    final shared = WorkInbox((campus, ai) async {
+      reads++;
+      return (
+        state: 'page',
+        tasks: [
+          (id: 'one', campus: campus, title: '之前的任务', course: '测试', due: null),
+        ],
+      );
+    }, (_, ai) async => false);
+    addTearDown(shared.dispose);
+    WorkScope appWithReader() => WorkScope(
+      notifier: shared,
+      child: CampusApp(workspace: mobileWorkspace()),
+    );
+    WorkInbox current() => WorkScope.of(t.element(find.byType(Home)))!;
+    await t.pumpWidget(appWithReader());
+    expect(current(), same(shared));
+    await shared.read(Campus.chaoxing, false);
+    await t.pumpAndSettle();
+    await menu(t, '作业中心');
+    expect(find.text('之前的任务'), findsOneWidget);
+    await t.pumpWidget(appWithReader());
+    await t.pumpAndSettle();
+    expect(current(), isNot(same(shared)));
+    expect(current().source, isNull);
+    expect(current().tasks, isEmpty);
+    expect(find.text('之前的任务'), findsNothing);
+    expect(find.text('读取作业'), findsNothing);
+    expect(reads, 1);
+    expect(shared.tasks, hasLength(1));
+    expect(t.takeException(), isNull);
+  });
+
   testWidgets('replacing the workspace invalidates a pending page read', (
     t,
   ) async {

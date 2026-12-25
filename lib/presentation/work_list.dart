@@ -17,6 +17,10 @@ class WorkScope extends InheritedNotifier<WorkInbox> {
 class WorkInbox extends ChangeNotifier {
   WorkInbox(this._read, this._visit, {this.onCancel});
   final VoidCallback? onCancel;
+  Object? _binding;
+  bool bindOnce(Object scope) =>
+      !_disposed && identical(_binding ??= scope, scope);
+
   final ReadPage _read;
   final VisitSite _visit;
   Campus? source;
