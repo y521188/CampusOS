@@ -36,7 +36,9 @@ class GateTests(unittest.TestCase):
         files = ["lib/data/x.dart"]
         spec = self.spec("BE", files)
         for lines, count in [(301, 1), (1, 9)]:
-            self.assertIn("scope", policy(spec, files, lines, count)[0])
+            self.assertEqual(policy(spec, files, lines, count)[0], ["reviewer"])
+            infra = self.spec("INFRA", ["tool/a.py"])
+            self.assertIn("scope", policy(infra, infra["files"], lines, count)[0])
         for lines, count in [(601, 1), (1, 16)]:
             self.assertRaises(ValueError, policy, spec, files, lines, count)
 
@@ -72,7 +74,7 @@ class GateTests(unittest.TestCase):
             spec = self.spec("SEC", files, visible=True, sensitive=True)
             roles, ui = policy(spec, files, 301, 1, sensitive_diff=True)
             self.assertTrue(ui)
-            self.assertEqual(roles, ["security", "reviewer", "scope"])
+            self.assertEqual(roles, ["security", "reviewer"])
             self.assertEqual(checks(spec, roles), "test")
             self.assertRaises(ValueError, tally, "SEC", roles, dict.fromkeys(roles, "REJECT"))
         for path in ["android/app/src/main/AndroidManifest.xml", "android/app/src/main/X.kt",
@@ -104,6 +106,11 @@ class GateTests(unittest.TestCase):
         from check import tier, pure_service, spacing_only, ordinary_test
         test = "import 'package:flutter_test/flutter_test.dart';\nvoid main() {}"
         self.assertTrue(ordinary_test(test))
+        self.assertTrue(ordinary_test(test + "// 中文回归测试"))
+        self.assertFalse(ordinary_test(test + "// chat_archive"))
+        for name in ["chat_archive", "clipboard", "privacy"]:
+            files = [f"lib/presentation/{name}.dart"]
+            self.assertRaises(ValueError, policy, self.spec("UI", files, visible=True), files, 2, 1)
         self.assertFalse(ordinary_test(test + "import 'dart:ffi';"))
         for body in ["void mutate(List<int> x) => x.clear();", "import 'dart:io';", "Account x;", "external int f();", "login();",
                      "import '../service.dart';", "String url='https://example.org';"]:
@@ -412,9 +419,14 @@ class GateTests(unittest.TestCase):
         self.assertEqual(allow("BE", ["reviewer"]), "tree")
         self.assertRaises(ValueError, allow, "UI", [], True)
         self.assertRaises(ValueError, allow, "UI", [], True, "b", "old")
-        self.assertRaises(ValueError, allow, "SEC", ROLES["SEC"])
+        self.assertEqual(allow("SEC", ROLES["SEC"]), "tree")
+        self.assertEqual(allow("SEC", ROLES["SEC"], True, "b"), "tree")
+        self.assertRaises(ValueError, allow, "SEC", ROLES["SEC"], True)
+        self.assertRaises(ValueError, allow, "SEC", ROLES["SEC"], True, "old")
+        self.assertEqual(allow("CONTRACT", ROLES["CONTRACT"]), "tree")
+        self.assertEqual(allow("INFRA", ["reviewer"]), "tree")
         self.assertRaises(ValueError, allow, "INFRA", ROLES["INFRA"])
-        self.assertRaises(ValueError, allow, "BE", ["reviewer", "scope"])
+        self.assertEqual(allow("BE", ["reviewer", "scope"]), "tree")
 
     def test_delivery_protections(self):
         import deliver as d
@@ -462,6 +474,10 @@ class GateTests(unittest.TestCase):
             runtime.environ["AUTO_MERGE_VERIFIED"] = "true"
             self.assertTrue(automatic({"type":"BE"}, False))
             self.assertFalse(automatic({"type":"INFRA"}, False))
+            test = self.spec("INFRA", ["test/order_test.dart"])
+            self.assertTrue(automatic(test, False, ["reviewer"]))
+            self.assertFalse(automatic(test, False, ROLES["INFRA"]))
+            self.assertFalse(automatic(test, True, ["reviewer"]))
             self.assertFalse(automatic({"type":"BE"}, True))
 
     def test_squash_and_rollback(self):
@@ -497,6 +513,19 @@ class GateTests(unittest.TestCase):
                 run("commit","-m","tests")
                 self.assertEqual(assess("HEAD^","HEAD",True)[1], ["reviewer"])
                 self.assertEqual(assess("HEAD^","HEAD",False)[1], ROLES["INFRA"])
+                for name, content, expected in [
+                    ("edit", "import 'package:flutter_test/flutter_test.dart';\nvoid main() {} // 排序", ["reviewer"]),
+                    ("drop", None, ROLES["INFRA"]),
+                ]:
+                    if content:
+                        Path(file).write_text(content, encoding="utf8")
+                    else:
+                        Path(file).unlink()
+                    Path("changes", name+".json").write_text(json.dumps(self.spec("INFRA", [file], feature=name)))
+                    run("add",".")
+                    run("commit","-m",name)
+                    self.assertEqual(assess("HEAD^","HEAD",True)[1], expected)
+                    self.assertEqual(assess("HEAD^","HEAD",False)[1], ROLES["INFRA"])
                 Path("docs").mkdir()
                 note = Path("docs/day.md")
                 for name, body, roles in [
