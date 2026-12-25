@@ -17,13 +17,39 @@ final class WorkReader {
   };
   int _sequence = 0;
   bool _busy = false;
-  Future<WorkPage> read(Campus campus, {bool uai = false}) async {
-    const failed = (state: PageState.unavailable, tasks: <StudyTask>[]);
-    if (_busy || uai && campus != Campus.unipus) return failed;
+  String? _entryFor(Campus campus, bool uai) {
+    if (uai && campus != Campus.unipus) return null;
+    final entry = uai ? 'https://uai.unipus.cn/' : _entry[campus]!;
+    return PlatformPortal.allows(campus, Uri.parse(entry)) ? entry : null;
+  }
+
+  /// Reopen the same platform edition for manual navigation. No page data,
+  /// task identifier or user-supplied link can select the destination.
+  Future<bool> visit(Campus campus, {bool uai = false}) async {
+    final entry = _entryFor(campus, uai);
+    if (_busy || entry == null) return false;
     _busy = true;
     try {
-      final entry = uai ? 'https://uai.unipus.cn/' : _entry[campus]!;
-      if (!PlatformPortal.allows(campus, Uri.parse(entry))) return failed;
+      final hint = await AndroidHost().visit(
+        campus,
+        Uri.parse(entry),
+        (url) => PlatformPortal.allows(campus, url),
+      );
+      // Only indicates that the browser returned, never an authenticated user.
+      return hint != SessionHint.unavailable && hint != SessionHint.cleared;
+    } catch (_) {
+      return false;
+    } finally {
+      _busy = false;
+    }
+  }
+
+  Future<WorkPage> read(Campus campus, {bool uai = false}) async {
+    const failed = (state: PageState.unavailable, tasks: <StudyTask>[]);
+    final entry = _entryFor(campus, uai);
+    if (_busy || entry == null) return failed;
+    _busy = true;
+    try {
       final result = await AndroidHost.readPage(
         campus,
         entry,

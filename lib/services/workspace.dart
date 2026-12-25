@@ -10,9 +10,21 @@ class Thread {
       messages.isEmpty ? '新对话' : messages.first.body.split('\n').first;
 }
 
-/// In-memory demo. A browser observation never promotes demo data to live data.
+typedef WorkSnapshot = ({String state, List<StudyTask> tasks});
+typedef WorkActions = ({
+  Future<WorkSnapshot> Function(Campus, bool) read,
+  Future<bool> Function(Campus, bool) visit,
+});
+
+/// Live page data is returned only to its caller. It never becomes demo data
+/// or context for Tutor, even when the platform reports a login hint.
 final class Workspace {
-  Workspace(this._accounts, this._demo);
+  Workspace(this._accounts, this._demo, {this._work});
+  final WorkActions? _work;
+  bool _browserBusy = false;
+  bool _enteringDemo = false;
+  int _revision = 0;
+  bool get supportsWork => _work != null;
   final AccountService _accounts;
   final StudyService _demo;
   final hints = <Campus, SessionHint>{};
@@ -25,12 +37,82 @@ final class Workspace {
   List<StudyTask> get tasks => _samples ?? const [];
 
   Future<void> connect(Campus campus) async {
-    hints[campus] = await _accounts.open(campus);
+    if (_browserBusy) return;
+    _browserBusy = true;
+    try {
+      hints[campus] = await _accounts.open(campus);
+    } finally {
+      _browserBusy = false;
+    }
+  }
+
+  /// Discard an in-flight response. The user still controls the visible
+  /// browser, so keep the browser lock until the native call returns.
+  void cancelWork() => _revision++;
+
+  Future<T> _runWork<T>(
+    Campus campus,
+    bool ai,
+    T failed,
+    Future<T> Function(WorkActions) operation,
+  ) async {
+    final work = _work;
+    if (work == null ||
+        _browserBusy ||
+        preview ||
+        _enteringDemo ||
+        (ai && campus != Campus.unipus)) {
+      return failed;
+    }
+    final revision = _revision;
+    _browserBusy = true;
+    try {
+      final result = await operation(work);
+      return revision == _revision ? result : failed;
+    } catch (_) {
+      return failed;
+    } finally {
+      _browserBusy = false;
+    }
+  }
+
+  Future<WorkSnapshot> readWork(Campus campus, bool ai) {
+    const failed = (state: 'unavailable', tasks: <StudyTask>[]);
+    return _runWork<WorkSnapshot>(campus, ai, failed, (work) async {
+      final page = await work.read(campus, ai);
+      switch (page.state) {
+        case 'page':
+        case 'partial':
+          if (page.tasks.isEmpty || page.tasks.any((t) => t.campus != campus)) {
+            return failed;
+          }
+          return (
+            state: page.state,
+            tasks: List<StudyTask>.unmodifiable(page.tasks),
+          );
+        case 'unknown':
+        case 'login':
+          return (state: page.state, tasks: const <StudyTask>[]);
+        default:
+          return failed;
+      }
+    });
+  }
+
+  Future<bool> visitWork(Campus campus, bool ai) {
+    return _runWork(campus, ai, false, (work) => work.visit(campus, ai));
   }
 
   Future<void> startDemo() async {
     if (!_demo.demo) throw StateError('Demo only');
-    _samples = await _demo.tasks();
+    if (_enteringDemo) return;
+    cancelWork();
+    _enteringDemo = true;
+    try {
+      _samples = await _demo.tasks();
+    } finally {
+      _enteringDemo = false;
+    }
     current = _paused ?? current;
     _paused = null;
   }
