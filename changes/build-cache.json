@@ -1,0 +1,12 @@
+{
+  "feature": "build-cache",
+  "type": "INFRA",
+  "goal": "按工具链版本和锁文件复用 Flutter 与 Pub 缓存，保留 Gradle 缓存",
+  "files": [
+    ".github/workflows/ci.yml"
+  ],
+  "visible": false,
+  "sensitive": true,
+  "acceptance": "PR 仅读取精确匹配的 SDK 和 Pub 缓存，主线完整验证后保存，缓存未命中可正常安装",
+  "rollback": "回退本次工作流改动，保留清单"
+}
