@@ -17,6 +17,35 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 fun main() {
+    val args = mapOf("provider" to "openai","model" to "demo","mode" to "plan","question" to "计算")
+    val request = ModelGrant.Request.parse(args)!!
+    fun packet(fields: Map<String,String>) = StudyPacket.create(request,fields)
+    val plan = packet(args)
+    val body = JSONObject(plan.body)
+    check(!body.getBoolean("store") && body.getJSONArray("tools").length() == 4)
+    check(body.getJSONArray("messages").length() == 1)
+    val follow = args + mapOf("mode" to "result","name" to "calculate","value" to "2+3","id" to "a","result" to "5")
+    val result = packet(follow)
+    val parsed = JSONObject(result.body)
+    check(!parsed.has("tools"))
+    val rows = parsed.getJSONArray("messages")
+    check(rows.length() == 3 && rows.getJSONObject(2).getString("tool_call_id") == "a")
+    check(rows.getJSONObject(2).getString("content").endsWith("\n5"))
+    for (fields in listOf(args + ("body" to "{}"),args + ("model" to "other"),
+        follow + ("result" to "cookie=example"),follow + ("result" to "x".repeat(8001)),
+        follow + ("name" to "other"),follow - "id")) {
+        check(runCatching { packet(fields) }.isFailure)
+    }
+    val grant = ModelGrant { 0L }
+    val secret = "demo" + "pass"
+    fun approved() = follow + ("key" to grant.approve(request, secret, result)!!)
+    check(!grant.dispatch(approved() + ("result" to "6")) { _,_ -> error("edited") })
+    check(!grant.dispatch(approved() + ("body" to "{}")) { _,_ -> error("replaced") })
+    val once = approved()
+    check(grant.dispatch(once) { verified, key ->
+        check(key == secret && verified["body"] == result.body && verified["mode"] == "result")
+    })
+    check(!grant.dispatch(once) { _,_ -> error("replayed") })
     val proposal = StudyTools.call("req_1","calculate","(6+2)^2")
     val calls = JSONArray().put(proposal)
     val msg = JSONObject().put("role","assistant").put("tool_calls",calls)
@@ -65,6 +94,8 @@ fun main() {
         out,
         runner.path,
         'android/app/src/main/kotlin/org/campusos/campusos/StudyTools.kt',
+        'android/app/src/main/kotlin/org/campusos/campusos/StudyPacket.kt',
+        'android/app/src/main/kotlin/org/campusos/campusos/ModelGrant.kt',
         'android/app/src/main/kotlin/org/campusos/campusos/ModelText.kt',
       ]);
       expect(compile.exitCode, 0, reason: 'Native fixture compilation failed');

@@ -53,8 +53,13 @@ internal class StudyDocuments(private val host: Activity) {
         )
     }
 
+    private var channel: MethodChannel? = null
+
     fun bind(messenger: BinaryMessenger) {
-        MethodChannel(messenger, "org.campusos/documents").setMethodCallHandler { call, reply ->
+        close()
+        val current = MethodChannel(messenger, "org.campusos/documents")
+        channel = current
+        current.setMethodCallHandler { call, reply ->
             val args = call.arguments as? Map<*, *>
             val id = args?.get("id") as? Int
             if (id == null || id <= 0) return@setMethodCallHandler reply.error("invalid", null, null)
@@ -151,6 +156,8 @@ internal class StudyDocuments(private val host: Activity) {
     }
 
     fun close() {
+        channel?.setMethodCallHandler(null)
+        channel = null
         active?.let { finish(it) }
         book = null
     }
