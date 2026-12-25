@@ -69,29 +69,53 @@ class _CampusAppState extends State<CampusApp> {
     );
   }
 
+  WorkInbox? _inbox;
+
+  @override
+  void didUpdateWidget(CampusApp oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!identical(oldWidget.workspace, widget.workspace)) {
+      _inbox?.dispose();
+      _inbox = null;
+    }
+  }
+
   @override
   void dispose() {
+    _inbox?.dispose();
     if (widget.mode == null) mode.dispose();
     if (widget.style == null) style.dispose();
     super.dispose();
   }
 
   @override
-  Widget build(BuildContext c) => StyleScope(
-    notifier: style,
-    child: ValueListenableBuilder(
-      valueListenable: mode,
-      builder: (c, value, child) => MaterialApp(
-        debugShowCheckedModeBanner: false,
-        title: 'CampusOS',
-        theme: theme(Brightness.light, glass(c)),
-        darkTheme: theme(Brightness.dark, glass(c)),
-        themeMode: value,
-        builder: (_, child) => UpdateHost(child: child!),
-        home: Home(widget.workspace, mode),
+  Widget build(BuildContext c) {
+    final app = StyleScope(
+      notifier: style,
+      child: ValueListenableBuilder(
+        valueListenable: mode,
+        builder: (c, value, child) => MaterialApp(
+          debugShowCheckedModeBanner: false,
+          title: 'CampusOS',
+          theme: theme(Brightness.light, glass(c)),
+          darkTheme: theme(Brightness.dark, glass(c)),
+          themeMode: value,
+          builder: (_, child) => UpdateHost(child: child!),
+          home: Home(widget.workspace, mode),
+        ),
       ),
-    ),
-  );
+    );
+    // Share one inbox above the navigator. An explicitly supplied scope
+    // retains ownership of its own data and lifecycle.
+    final workspace = widget.workspace;
+    if (!workspace.supportsWork || WorkScope.of(c) != null) return app;
+    _inbox ??= WorkInbox(
+      workspace.readWork,
+      workspace.visitWork,
+      onCancel: workspace.cancelWork,
+    );
+    return WorkScope(notifier: _inbox, child: app);
+  }
 }
 
 class Home extends StatefulWidget {
@@ -312,6 +336,8 @@ class _HomeState extends State<Home> {
             FilledButton(
               style: FilledButton.styleFrom(minimumSize: const Size(224, 52)),
               onPressed: () async {
+                final inbox = WorkScope.of(c);
+                if (inbox?.busy == true) inbox!.clear();
                 await data.startDemo();
                 if (mounted) {
                   setState(() {

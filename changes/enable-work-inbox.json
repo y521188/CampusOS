@@ -1,0 +1,14 @@
+{
+  "feature": "enable-work-inbox",
+  "type": "SEC",
+  "goal": "启用现有只读作业入口并在首页、平台管理与作业中心共用当页结果",
+  "files": [
+    "lib/presentation/home.dart",
+    "lib/presentation/work_list.dart",
+    "test/work_entry_test.dart"
+  ],
+  "visible": true,
+  "sensitive": true,
+  "acceptance": "切换平台或工作区后旧内容不再出现，不自动读取或发送到模型，示例与真实列表分离",
+  "rollback": "回退本次合并提交并恢复原有行为"
+}
