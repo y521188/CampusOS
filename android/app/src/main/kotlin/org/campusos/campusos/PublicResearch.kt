@@ -31,7 +31,8 @@ internal class PublicResearch(private val host: Activity) {
         channel = current
         current.setMethodCallHandler { call, reply ->
             val args = call.arguments as? Map<*, *>
-            val id = args?.get("id") as? Int
+                ?: return@setMethodCallHandler reply.error("invalid", null, null)
+            val id = args["id"] as? Int
             if (id == null || id <= 0) return@setMethodCallHandler reply.error("invalid", null, null)
             if (call.method == "cancel") {
                 pending?.takeIf { it.id == id }?.let { finish(it) }
