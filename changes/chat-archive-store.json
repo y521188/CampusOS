@@ -1,0 +1,15 @@
+{
+  "feature": "chat-archive-store",
+  "type": "SEC",
+  "goal": "按服务商、模型和账号隔离并加密本机对话和手工记忆",
+  "files": [
+    "android/app/src/main/kotlin/org/campusos/campusos/ChatArchive.kt",
+    "android/app/src/main/kotlin/org/campusos/campusos/ChatArchiveCipher.kt",
+    "android/app/src/main/kotlin/org/campusos/campusos/ChatArchiveSession.kt",
+    "test/chat_archive_cipher_test.dart"
+  ],
+  "visible": true,
+  "sensitive": true,
+  "acceptance": "只写入不可备份目录，重启可读取，过期写入、越界和不可解密时拒绝覆盖。",
+  "rollback": "先撤回聊天接入，再移除本地归档桥和测试。"
+}
