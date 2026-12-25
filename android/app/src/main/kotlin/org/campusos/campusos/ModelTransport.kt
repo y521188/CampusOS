@@ -1,6 +1,6 @@
 package org.campusos.campusos
 
-import io.flutter.plugin.common.BinaryMessenger
+import org.json.JSONObject
 import io.flutter.plugin.common.MethodChannel
 import java.io.ByteArrayOutputStream
 import java.net.URL
@@ -11,7 +11,7 @@ import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
 
 // Only callable from the trusted Flutter engine. No JavaScript interface.
-internal object ModelTransport {
+internal object ModelTransport : ModelConsent.Sender {
     private val busy = AtomicBoolean()
     private val chat = mapOf(
         "deepseek" to "api.deepseek.com",
@@ -35,38 +35,32 @@ internal object ModelTransport {
         "groq" to "api.groq.com/openai/v1"
     )
 
-    fun bind(messenger: BinaryMessenger) {
+    override fun post(args: Map<*, *>, credential: String, reply: MethodChannel.Result) {
+        if (!busy.compareAndSet(false, true)) return reply.error("busy", null, null)
         val main = Handler(Looper.getMainLooper())
-        MethodChannel(messenger, "org.campusos/model").setMethodCallHandler { call, result ->
-            if (call.method != "ask") return@setMethodCallHandler result.notImplemented()
-            val args = call.arguments as? Map<*, *>
-            if (args == null || !busy.compareAndSet(false, true))
-                return@setMethodCallHandler result.error("busy", null, null)
-            val active = AtomicReference<HttpsURLConnection?>()
-            val done = AtomicBoolean()
-            fun complete(text: String?) {
-                if (!done.compareAndSet(false, true)) return
-                if (text == null) result.error("unavailable", null, null) else result.success(text)
-            }
-            val timeout = Runnable {
-                complete(null)
-                Thread { active.get()?.disconnect() }.start()
-            }
-            main.postDelayed(timeout, 60000)
-            Thread {
-                val answer = try { post(args, active, done) } catch (_: Exception) { null }
-                    finally { busy.set(false) } // never overlap an aborting connection
-                main.post {
-                    main.removeCallbacks(timeout)
-                    complete(answer)
-                }
-            }.start()
+        val active = AtomicReference<HttpsURLConnection?>()
+        val done = AtomicBoolean()
+        fun complete(text: String?) {
+            if (!done.compareAndSet(false, true)) return
+            if (text == null) reply.error("unavailable", null, null) else reply.success(text)
         }
+        val timeout = Runnable {
+            complete(null)
+            Thread { active.get()?.disconnect() }.start()
+        }
+        main.postDelayed(timeout, 60000)
+        Thread {
+            val answer = try { request(args, credential, active, done) } catch (_: Exception) { null }
+                finally { busy.set(false) } // never overlap an aborting connection
+            main.post {
+                main.removeCallbacks(timeout)
+                complete(answer)
+            }
+        }.start()
     }
 
-    private fun post(args: Map<*, *>, active: AtomicReference<HttpsURLConnection?>, done: AtomicBoolean): String {
+    private fun request(args: Map<*, *>, credential: String, active: AtomicReference<HttpsURLConnection?>, done: AtomicBoolean): String {
         val provider = args["provider"] as String
-        val credential = args["key"] as String
         require(credential.matches(Regex("[!-~]{8,1024}")))
         val body = (args["body"] as String).toByteArray()
         require(body.size in 1..65536)
@@ -119,7 +113,12 @@ internal object ModelTransport {
                     out.write(buffer, 0, n)
                 }
             }
-            return out.toString("UTF-8")
+            // Never expose an echoed key to the Flutter engine, even when JSON escaped.
+            val raw = out.toString("UTF-8")
+            require(!raw.contains(credential))
+            val response = JSONObject(raw).toString()
+            require(!response.contains(JSONObject.quote(credential).drop(1).dropLast(1)))
+            return response
         } finally {
             conn.disconnect()
         }

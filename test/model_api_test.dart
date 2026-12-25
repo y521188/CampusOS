@@ -1,3 +1,5 @@
+import 'package:campusos/bootstrap.dart';
+
 import 'dart:convert';
 
 import 'package:campusos/external/model_api.dart';
@@ -6,11 +8,35 @@ import 'package:flutter_test/flutter_test.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
-  const channel = MethodChannel('org.campusos/model');
+  const channel = MethodChannel('org.campusos/approved_model');
   final messenger =
       TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
   const dummy = 'example-only';
   tearDown(() => messenger.setMockMethodCallHandler(channel, null));
+
+  test('app composition uses only the native one-shot grant', () async {
+    const consent = MethodChannel('org.campusos/consent');
+    const choice = (provider: 'deepseek', model: 'example', account: null);
+    var sent = 0;
+    addTearDown(() => messenger.setMockMethodCallHandler(consent, null));
+    messenger.setMockMethodCallHandler(consent, (call) async {
+      expect(call.method, 'confirmText');
+      expect(call.arguments['model'], choice.model);
+      return call.arguments['question'] == 'hello' ? 'temporary-receipt' : null;
+    });
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      sent++;
+      expect(call.arguments['key'], 'temporary-receipt');
+      expect(call.arguments['body'], contains('hello'));
+      return '{"choices":[{"finish_reason":"stop","message":{"role":"assistant","content":"ok"}}]}';
+    });
+    expect(await approveModelText(choice, 'cancel'), isNull);
+    final send = await approveModelText(choice, 'hello');
+    expect(sent, 0);
+    expect((await send!()).answer, 'ok');
+    expect((await send()).error, 'denied');
+    expect(sent, 1);
+  });
 
   test('four protocols, provider binding and no key in prompts', () async {
     for (final provider in Provider.values) {

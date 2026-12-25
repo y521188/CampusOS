@@ -39,7 +39,11 @@ final class ModelApi {
   final String? account;
   final Future<String?> Function(Provider, String, String, String?) _authorize;
 
-  Future<String> ask(String question) async {
+  Future<String> ask(String question) async => (await prepare(question))();
+
+  /// Acquire one native grant. Only the original UI may call the returned
+  /// operation, after rechecking the selected model, route and prompt.
+  Future<Future<String> Function()> prepare(String question) async {
     if (question.trim().isEmpty ||
         question.length > 8000 ||
         !RegExp(r'^[a-zA-Z0-9@][a-zA-Z0-9._:/@-]{0,159}$').hasMatch(model) ||
@@ -55,12 +59,12 @@ final class ModelApi {
       throw ApiFailure.invalid;
     }
     try {
-      final secret = await _authorize(provider, model, question, account);
-      if (secret == null ||
-          secret.length < 8 ||
-          model.contains(secret) ||
-          (account?.contains(secret) ?? false) ||
-          question.contains(secret)) {
+      final receipt = await _authorize(provider, model, question, account);
+      if (receipt == null ||
+          receipt.length < 8 ||
+          model.contains(receipt) ||
+          (account?.contains(receipt) ?? false) ||
+          question.contains(receipt)) {
         throw ApiFailure.denied;
       }
       final messages = [
@@ -86,13 +90,28 @@ final class ModelApi {
         _ => {'model': model, 'messages': messages},
       };
       final body = jsonEncode(request);
-      if (body.contains(secret)) {
+      if (body.contains(receipt)) {
         throw ApiFailure.denied;
       }
-      final response = await AndroidHost.modelPost({
+      var consumed = false;
+      return () {
+        if (consumed) throw ApiFailure.denied;
+        consumed = true;
+        return _dispatch(receipt, body);
+      };
+    } on ApiFailure {
+      rethrow;
+    } catch (_) {
+      throw ApiFailure.unavailable;
+    }
+  }
+
+  Future<String> _dispatch(String receipt, String body) async {
+    try {
+      final response = await AndroidHost.approvedModelPost({
         'provider': provider.name,
         'model': model,
-        'key': secret,
+        'key': receipt,
         'account': account,
         'body': body,
       }).timeout(const Duration(seconds: 65));
@@ -136,7 +155,7 @@ final class ModelApi {
         ].join(),
         _ => data['choices'][0]['message']['content'] as String,
       };
-      if (answer.trim().isEmpty || answer.contains(secret)) {
+      if (answer.trim().isEmpty || answer.contains(receipt)) {
         throw ApiFailure.unavailable;
       }
       return answer;
