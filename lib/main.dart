@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'bootstrap.dart';
 import 'presentation/design.dart';
 import 'presentation/home.dart';
+import 'presentation/model_chat.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -22,5 +23,13 @@ Future<void> main() async {
         : CampusStyle.simple,
   );
   style.addListener(() => appearance(style.value.name));
-  runApp(CampusApp(workspace: mobileWorkspace(), mode: theme, style: style));
+  runApp(configuredCampusApp(theme, style));
 }
+
+Widget configuredCampusApp(
+  ValueNotifier<ThemeMode> mode,
+  ValueNotifier<CampusStyle> style,
+) => ModelScope(
+  session: ModelSession(modelProviders(), approveModelText),
+  child: CampusApp(workspace: mobileWorkspace(), mode: mode, style: style),
+);
