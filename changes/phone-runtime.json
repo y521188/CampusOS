@@ -1,0 +1,15 @@
+{
+  "feature": "phone-runtime",
+  "type": "SEC",
+  "goal": "为逐任务授权的手机操作增加单步模型请求与受限动作校验",
+  "files": [
+    "android/app/src/main/kotlin/org/campusos/campusos/ModelTransport.kt",
+    "android/app/src/main/kotlin/org/campusos/campusos/PhoneModel.kt",
+    "android/app/src/main/kotlin/org/campusos/campusos/PhoneTask.kt",
+    "test/phone_task_test.dart"
+  ],
+  "visible": true,
+  "sensitive": true,
+  "acceptance": "仅接受已选应用和本轮控件编号，普通文字必须来自本人任务，停止和过期后丢弃结果，取消在途请求",
+  "rollback": "先撤销依赖此项的接入，再按仓库流程回退本次合并提交。"
+}
