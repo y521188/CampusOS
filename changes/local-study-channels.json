@@ -1,0 +1,13 @@
+{
+  "feature": "local-study-channels",
+  "type": "SEC",
+  "goal": "将学习助手的本机归档和文档选择通道绑定到 Flutter 引擎生命周期",
+  "files": [
+    "android/app/src/main/kotlin/org/campusos/campusos/MainActivity.kt",
+    "android/app/src/main/kotlin/org/campusos/campusos/StudyDocuments.kt"
+  ],
+  "visible": true,
+  "sensitive": true,
+  "acceptance": "引擎启动时可访问隔离的加密归档和系统文件选择器，关闭时释放文档与回调，平台登录返回仍独立处理。",
+  "rollback": "先撤回主界面的入口，再回退本次通道注册。"
+}

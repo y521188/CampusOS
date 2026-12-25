@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import '../services/study_context.dart';
+import 'chat_archive.dart';
 import 'design.dart';
 import 'study_agent.dart';
 import 'voice_composer.dart';
@@ -29,7 +31,36 @@ class ModelSession {
 }
 
 class _Conversation {
-  final history = <({String question, String answer})>[];
+  _Conversation({String? id})
+    : id = id ?? 'chat-${DateTime.now().microsecondsSinceEpoch}-${_next++}';
+  static int _next = 0;
+  final String id;
+  bool useNotes = true;
+  String effort = 'none';
+  String? customTitle;
+  final history = <StudyTurn>[];
+
+  factory _Conversation.restore(ArchivedChat item) {
+    final chat = _Conversation(id: item.id)
+      ..useNotes = item.useNotes
+      ..effort = item.effort
+      ..customTitle = item.title;
+    for (int i = item.turns.length - 2; i >= 0; i -= 2) {
+      chat.history.add((question: item.turns[i], answer: item.turns[i + 1]));
+    }
+    return chat;
+  }
+
+  ArchivedChat archive() => ArchivedChat(
+    id: id,
+    effort: effort,
+    useNotes: useNotes,
+    title: customTitle,
+    turns: [
+      for (final pair in history.reversed) ...[pair.question, pair.answer],
+    ],
+  );
+
   String draft = '';
   bool tools = false;
   String? error;
@@ -41,8 +72,53 @@ class _Conversation {
       .first;
 }
 
-/// Owned by a single ModelSession. No persistence or model context.
+/// Each model/account gets its own client, revision and in-memory drafts.
 class _Chats {
+  LocalArchive? archive;
+  bool initialized = false;
+  String? warning;
+
+  Future<void> restore(ModelChoice choice) async {
+    if (initialized) return;
+    initialized = true;
+    busy.value = true;
+    final store = LocalArchive(choice.provider, choice.model, choice.account);
+    try {
+      final saved = await store.load();
+      recent.addAll(saved.map(_Conversation.restore));
+      archive = store;
+    } catch (_) {
+      // Never overwrite an archive we could not decrypt or read.
+      warning = '未能读取本机归档。本次仅临时对话，请重启后重试。';
+    } finally {
+      busy.value = false;
+    }
+  }
+
+  List<ArchivedChat> get snapshot => [
+    for (final chat in recent)
+      if (chat.history.isNotEmpty) chat.archive(),
+  ];
+
+  Future<void> persist() async {
+    final store = archive;
+    if (store == null) return;
+    remember();
+    try {
+      await store.save(snapshot);
+      warning = null;
+    } catch (_) {
+      warning = '本次更改未能保存到本机。请检查容量或删除旧对话。';
+    }
+  }
+
+  String prompt(String question) => studyPrompt(
+    question: question,
+    enabled: archive != null && current.useNotes,
+    notes: archive?.notes ?? const [],
+    newestFirst: current.history,
+  );
+
   final recent = <_Conversation>[];
   final busy = ValueNotifier(false);
   _Conversation current = _Conversation();
@@ -239,6 +315,7 @@ class _ChatState extends State<_Chat> {
   @override
   void initState() {
     super.initState();
+    chats.restore(choice);
     input.addListener(saveDraft);
     chats.busy.addListener(refresh);
   }
@@ -285,6 +362,35 @@ class _ChatState extends State<_Chat> {
     refresh();
   }
 
+  Future<void> manage() async {
+    final archive = chats.archive;
+    if (busy || archive == null) return;
+    final id = await archive.manage(
+      context,
+      chats.snapshot,
+      onDelete: (id) async {
+        chats.recent.removeWhere((c) => c.id == id);
+        if (chats.current.id == id) {
+          final draft = chats.current.draft;
+          chats.current = _Conversation()..draft = draft;
+        }
+        if (mounted) refresh();
+      },
+    );
+    if (!mounted) return;
+    final found = chats.recent.where((c) => c.id == id).firstOrNull;
+    if (found != null) switchChat(found);
+    refresh();
+  }
+
+  Future<void> toggleMemory() async {
+    if (busy || chats.archive == null) return;
+    chats.busy.value = true;
+    chats.current.useNotes = !chats.current.useNotes;
+    if (chats.current.history.isNotEmpty) await chats.persist();
+    chats.busy.value = false;
+  }
+
   Future<void> showHistory() async {
     FocusScope.of(context).unfocus();
     chats.remember();
@@ -298,6 +404,15 @@ class _ChatState extends State<_Chat> {
           mainAxisSize: MainAxisSize.min,
           children: [
             const Text('历史对话', style: rowTitle),
+            if (chats.archive != null)
+              TextButton.icon(
+                icon: const Icon(Icons.manage_search),
+                label: const Text('搜索历史与管理记忆'),
+                onPressed: () {
+                  Navigator.pop(c);
+                  manage();
+                },
+              ),
             if (chats.recent.isEmpty)
               Padding(
                 padding: const EdgeInsets.all(28),
@@ -396,7 +511,7 @@ class _ChatState extends State<_Chat> {
     try {
       final sendApproved = await widget.session.requestApproval(
         choice,
-        question,
+        chats.prompt(question),
       );
       if (!mounted ||
           sendApproved == null ||
@@ -439,6 +554,7 @@ class _ChatState extends State<_Chat> {
     if (reply.answer case final text?) {
       thread.history.insert(0, (question: question, answer: text));
       thread.draft = '';
+      await chats.persist();
     } else {
       thread.error = switch (reply.error) {
         'denied' => '已取消或未授权，未发送。',
@@ -475,7 +591,9 @@ class _ChatState extends State<_Chat> {
         key: ObjectKey(chats.current),
         child: LayoutBuilder(
           builder: (context, box) {
-            final minHeight = 90 + MediaQuery.textScalerOf(context).scale(180);
+            final minHeight =
+                (chats.archive == null ? 90 : 186) +
+                MediaQuery.textScalerOf(context).scale(200);
             return SingleChildScrollView(
               reverse: true,
               child: SizedBox(
@@ -493,9 +611,28 @@ class _ChatState extends State<_Chat> {
                       ),
                       const SizedBox(height: 6),
                       Text(
-                        '只发送本次输入。对话和草稿在应用进程结束后清空。',
+                        chats.warning ??
+                            (chats.archive == null
+                                ? '正在读取本机历史…'
+                                : '已完成的问答加密保存在本机，草稿仅本次有效。'),
                         style: TextStyle(color: muted(c)),
                       ),
+                      if (chats.archive != null)
+                        Align(
+                          alignment: Alignment.centerLeft,
+                          child: FilterChip(
+                            avatar: const Icon(
+                              Icons.psychology_outlined,
+                              size: 18,
+                            ),
+                            label: const Text(
+                              '带入记忆和最近问答',
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                            selected: chats.current.useNotes,
+                            onSelected: busy ? null : (_) => toggleMemory(),
+                          ),
+                        ),
                       Expanded(
                         child: ListView.builder(
                           reverse: true,
