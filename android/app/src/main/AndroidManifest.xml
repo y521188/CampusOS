@@ -57,6 +57,15 @@
 
          In particular, this is used by the Flutter engine in io.flutter.plugin.text.ProcessTextPlugin. -->
     <queries>
+        <!-- Keep in sync with PhonePackages. No launcher-wide discovery. -->
+        <package android:name="com.android.deskclock"/>
+        <package android:name="com.android.calendar"/>
+        <package android:name="com.android.calculator2"/>
+        <package android:name="com.google.android.deskclock"/>
+        <package android:name="com.google.android.calendar"/>
+        <package android:name="com.google.android.calculator"/>
+        <package android:name="com.chaoxing.mobile"/>
+        <package android:name="com.google.android.keep"/>
         <intent>
             <action android:name="android.speech.RecognitionService"/>
         </intent>

@@ -1,0 +1,14 @@
+{
+  "feature": "phone-screen",
+  "type": "SEC",
+  "goal": "为手机任务筛选可导航控件并在本机重新查找核对目标",
+  "files": [
+    "android/app/src/main/kotlin/org/campusos/campusos/PhoneLabels.kt",
+    "android/app/src/main/kotlin/org/campusos/campusos/PhoneScreen.kt",
+    "test/phone_labels_test.dart"
+  ],
+  "visible": true,
+  "sensitive": true,
+  "acceptance": "只返回固定标签，重复目标及敏感页面不可操作，执行时按窗口和目标重查，不注册服务",
+  "rollback": "先撤销依赖此项的接入，再按仓库流程回退本次合并提交。"
+}
