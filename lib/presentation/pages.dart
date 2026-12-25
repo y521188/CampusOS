@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../contracts/campus.dart' show Campus, SessionHint, StudyTask;
 import '../services/workspace.dart';
 import 'about.dart';
+import 'cx_entry.dart';
 import 'design.dart';
 import 'model_chat.dart';
 import 'work_list.dart';
@@ -136,7 +137,17 @@ class _TasksPageState extends State<TasksPage> {
 
   @override
   Widget build(BuildContext c) => Scaffold(
-    appBar: AppBar(title: Text(widget.data.preview ? '作业中心 · 演示' : '作业中心')),
+    appBar: AppBar(
+      title: Text(widget.data.preview ? '作业中心 · 演示' : '作业中心'),
+      actions: [
+        if (!widget.data.preview)
+          TextButton.icon(
+            onPressed: () => openCx(c),
+            icon: const Icon(Icons.school_outlined),
+            label: const Text('学习通助手'),
+          ),
+      ],
+    ),
     body: !widget.data.preview
         ? WorkScope.of(c) == null
               ? const Center(child: Text('暂未同步作业'))
