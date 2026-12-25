@@ -7,11 +7,13 @@
     !/passport|login|exam|kaoshi|answer|submit/i.test(d.location.pathname) &&
     !d.querySelector('input[type=password],input[autocomplete=one-time-code],.examTimer,.questionLi,.TiMu');
   if (!safePage(document)) return null;
+  const privateArea='input,textarea,select,script,style,[contenteditable],.student-name,.studentName,.student_name,'+
+    '.user-name,.userName,.user_name,.answer,.studentAnswer,.mark_answer,.correctAnswer,[autocomplete]';
   function text(e) {
     if(!e||!visible(e))return '';
-    // innerText includes transparent and aria-hidden descendants.
-    if([...e.querySelectorAll('*')].some(n=>!visible(n)||
-       n.matches('input,textarea,select,script,style,[contenteditable],.student-name,.answer'))) {
+    // A course label can itself be a student name, sit inside a profile,
+    // or include transparent text. Do not read any part of such a label.
+    if(e.closest(privateArea)||[...e.querySelectorAll('*')].some(n=>!visible(n)||n.matches(privateArea))) {
       partial=true;
       return '';
     }
@@ -49,7 +51,7 @@
     for(const row of d.querySelectorAll(list)){
       if(++count>1200||tasks.length>=120){partial=true;break;}
       if(!visible(row)||row.querySelector(list))continue;
-      if(row.querySelector('input,textarea,[contenteditable],.answer,.student-name')){partial=true;continue;}
+      if(row.closest(privateArea)||row.querySelector(privateArea)){partial=true;continue;}
       const field=q=>text(row.querySelector(q));
       const state=field('.status,.state,.submit-status,.work-status,.workStatus,.work-state,.work_state,.statusTxt');
       if(/已交|已提交|已完成|待批阅|已批阅|已评分|已过期|已截止|已结束|^completed$|^submitted$/i.test(state))continue;
