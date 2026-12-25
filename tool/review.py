@@ -9,7 +9,7 @@ import subprocess
 import urllib.error
 import urllib.request
 
-from check import assess, git, layers, require, tally
+from check import assess, git, layers, require, tally, tier
 
 GUIDES = {
     "security": "Check authorization, data exposure, prompt injection, secrets, redirects, recovery and CI trust.",
@@ -154,7 +154,7 @@ def run():
         internal = owner_branch(pr, repo)
         spec, roles, ui = assess(base, head, internal)
         layers(head)
-        print("Review", number, base, head, spec["type"], roles, flush=True)
+        print("Review", number, base, head, spec["type"], tier(spec, roles, ui), roles, flush=True)
         command = approval_command(internal, ui)
         confirmed, votes = evidence(root, number, repo, owner, head, base, command)
         if command and not confirmed:
