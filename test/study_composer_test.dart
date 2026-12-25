@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:campusos/presentation/model_chat.dart';
+import 'package:campusos/presentation/study_agent.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -14,19 +15,22 @@ void main() {
   const sender = MethodChannel('org.campusos/approved_model');
   const docs = MethodChannel('org.campusos/documents');
   const web = MethodChannel('org.campusos/public-web');
-  final bus =
-      TestWidgetsFlutterBinding.ensureInitialized().defaultBinaryMessenger;
+  final mock = TestWidgetsFlutterBinding.ensureInitialized()
+      .defaultBinaryMessenger
+      .setMockMethodCallHandler;
   tearDown(() {
     for (final c in [approval, sender, docs, web]) {
-      bus.setMockMethodCallHandler(c, null);
+      mock(c, null);
     }
+  });
+  test('account isolation', () {
+    expect(supportsTools('deepseek', 'id'), isFalse);
+    expect(supportsTools('cloudflare', null), isFalse);
   });
   Future<void> start(WidgetTester t) async {
     await open(
       t,
-      ModelSession([
-        'deepseek',
-      ], (_, _) async => throw StateError('unexpected plain request')),
+      ModelSession(['deepseek'], (_, _) async => fail('plain request')),
     );
     await t.enterText(find.byType(TextField), '计算一下');
     await button(t, '添加资料或工具');
@@ -55,14 +59,14 @@ void main() {
 
   testWidgets('separate tool receipts', (t) async {
     final steps = <String>[];
-    bus.setMockMethodCallHandler(approval, (call) async {
+    mock(approval, (call) async {
       expect(call.method, 'confirmStudy');
       final mode = call.arguments['mode'];
       steps.add('核对$mode');
       if (mode == 'result') expect(call.arguments['result'], contains('= 64'));
       return 'receipt-$mode';
     });
-    bus.setMockMethodCallHandler(sender, (call) async {
+    mock(sender, (call) async {
       final mode = call.arguments['mode'];
       steps.add('发送$mode');
       expect(call.arguments['key'], 'receipt-$mode');
@@ -87,10 +91,7 @@ void main() {
     expect(find.textContaining('本轮工具'), findsNothing);
   });
   testWidgets('failed request resets tools', (t) async {
-    bus.setMockMethodCallHandler(
-      approval,
-      (_) async => throw PlatformException(code: 'failed'),
-    );
+    mock(approval, (_) async => throw PlatformException(code: 'failed'));
     await start(t);
     await send(t);
     await t.pumpAndSettle();
@@ -103,11 +104,11 @@ void main() {
       testWidgets('$leave during $phase', (t) async {
         final pending = Completer<void>();
         final calls = <String>[];
-        bus.setMockMethodCallHandler(approval, (call) async {
+        mock(approval, (call) async {
           if (phase == 'consent') await pending.future;
           return 'receipt';
         });
-        bus.setMockMethodCallHandler(sender, (call) async {
+        mock(sender, (call) async {
           final mode = call.arguments['mode'] as String;
           calls.add(mode);
           if (mode == phase) await pending.future;
@@ -160,15 +161,15 @@ void main() {
   for (final tool in [false, true]) {
     testWidgets('document to draft, tool=$tool', (t) async {
       final calls = <String>[];
-      bus.setMockMethodCallHandler(approval, (c) async {
+      mock(approval, (c) async {
         calls.add(c.arguments['mode']);
         return 'key';
       });
-      bus.setMockMethodCallHandler(
+      mock(
         sender,
         (_) async => {'name': 'document', 'value': 'notes', 'id': 'req'},
       );
-      bus.setMockMethodCallHandler(
+      mock(
         docs,
         (call) async => call.method == 'open'
             ? {'count': 1, 'text': '教材原文', 'kind': 'TXT', 'ocr': false}
@@ -199,7 +200,7 @@ void main() {
   }
   testWidgets('search waits for input', (t) async {
     var count = 0;
-    bus.setMockMethodCallHandler(web, (call) async {
+    mock(web, (call) async {
       count++;
       return [];
     });

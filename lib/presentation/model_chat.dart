@@ -473,7 +473,11 @@ class _ChatState extends State<_Chat> {
     FocusScope.of(context).unfocus();
     final thread = chats.current;
     final before = input.text;
-    final action = await studyActions(context, choice.provider, thread.tools);
+    final action = await studyActions(
+      context,
+      supportsTools(choice.provider, choice.account),
+      thread.tools,
+    );
     if (!mounted || action == null || busy || !current(thread, before)) return;
     if (action == StudyAction.tools) {
       setState(() => thread.tools = !thread.tools);
@@ -540,6 +544,7 @@ class _ChatState extends State<_Chat> {
         context,
         provider: choice.provider,
         model: choice.model,
+        account: choice.account,
         question: question,
         current: () => current(thread, question),
         revision: () => (_revision, widget.session._selection),

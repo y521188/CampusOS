@@ -5,7 +5,7 @@ import '../services/study_math.dart';
 import 'study_documents.dart';
 import 'web_research.dart';
 
-const toolProviders = {
+const _toolProviders = {
   'deepseek',
   'openai',
   'qwen',
@@ -17,11 +17,14 @@ const toolProviders = {
   'groq',
 };
 
+bool supportsTools(String provider, String? account) =>
+    account == null && _toolProviders.contains(provider);
+
 enum StudyAction { web, document, tools }
 
 Future<StudyAction?> studyActions(
   BuildContext context,
-  String provider,
+  bool supported,
   bool enabled,
 ) => showModalBottomSheet<StudyAction>(
   context: context,
@@ -48,12 +51,10 @@ Future<StudyAction?> studyActions(
             secondary: const Icon(Icons.build_outlined),
             title: const Text('让 AI 选工具'),
             subtitle: Text(
-              toolProviders.contains(provider)
-                  ? '仅本轮，执行和回传前分别确认。需模型支持。'
-                  : '当前服务暂不支持工具调用',
+              supported ? '仅本轮，执行和回传前分别确认。需模型支持。' : '当前服务暂不支持工具调用',
             ),
             value: enabled,
-            onChanged: toolProviders.contains(provider)
+            onChanged: supported
                 ? (_) => Navigator.pop(c, StudyAction.tools)
                 : null,
           ),
@@ -82,6 +83,7 @@ Future<String?> runStudyRequest(
   BuildContext context, {
   required String provider,
   required String model,
+  required String? account,
   required String question,
   required bool Function() current,
   required void Function(String) draft,
@@ -93,7 +95,7 @@ Future<String?> runStudyRequest(
     'model': model,
     'question': question,
   };
-  if (!toolProviders.contains(provider) || !current()) return null;
+  if (!supportsTools(provider, account) || !current()) return null;
   final selection = revision().$2;
   var stale = false;
   bool sameChat() => current() && revision().$2 == selection;
