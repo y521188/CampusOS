@@ -7,11 +7,15 @@ import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 
 class MainActivity : FlutterActivity() {
+    private val archive = ChatArchive(this)
+    private val documents = StudyDocuments(this)
     private var pending: MethodChannel.Result? = null
     private val consent = ModelConsent(this)
     private val dictation = Dictation(this)
 
     override fun cleanUpFlutterEngine(flutterEngine: FlutterEngine) {
+        archive.close()
+        documents.close()
         AppUpdates.detach(this)
         super.cleanUpFlutterEngine(flutterEngine)
     }
@@ -33,6 +37,8 @@ class MainActivity : FlutterActivity() {
 
     override fun configureFlutterEngine(engine: FlutterEngine) {
         super.configureFlutterEngine(engine)
+        archive.bind(engine.dartExecutor.binaryMessenger)
+        documents.bind(engine.dartExecutor.binaryMessenger)
         AppUpdates.bind(this, engine.dartExecutor.binaryMessenger)
         dictation.bind(engine.dartExecutor.binaryMessenger)
         consent.bind(engine.dartExecutor.binaryMessenger, ModelTransport)
@@ -80,6 +86,7 @@ class MainActivity : FlutterActivity() {
 
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
+        if (documents.result(requestCode, resultCode, data)) return
         if (requestCode == loginCode) {
             val reply = pending
             pending = null
