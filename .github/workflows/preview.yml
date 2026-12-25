@@ -1,0 +1,39 @@
+name: Queue preview
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, ready_for_review]
+permissions:
+  contents: read
+  pull-requests: read
+concurrency:
+  group: preview-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+jobs:
+  preview:
+    if: >-
+      github.event.pull_request.user.login == github.repository_owner &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      !github.event.pull_request.draft &&
+      contains(github.event.pull_request.body, '<!-- campus-after ')
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Predict both merges with trusted base tools
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 -B tool/predict.py
+      - uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc
+        with:
+          flutter-version: '3.47.9'
+          cache: false
+      - name: Test the predicted tree on this disposable PR runner
+        run: |
+          flutter pub get --enforce-lockfile
+          dart analyze
+          flutter test --no-pub
