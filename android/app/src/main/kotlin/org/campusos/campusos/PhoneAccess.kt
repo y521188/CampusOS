@@ -52,7 +52,7 @@ internal data class PhoneApp(val pkg: String, val name: String, val uid: Int, va
         @Suppress("DEPRECATION")
         fun list(context: Context) = context.packageManager.queryIntentActivities(launcher, 0)
             .map { it.activityInfo.packageName }.distinct().mapNotNull { resolve(context, it) }
-            .sortedBy { it.name }.associate { it.pkg to it.name }
+            .sortedBy { it.name }.associateBy { it.pkg }
     }
 }
 
@@ -65,6 +65,8 @@ internal interface PhoneDriver {
 internal class PhoneAccess(private val host: Activity, private val driver: () -> PhoneDriver?) {
     private var prompt: AlertDialog? = null
     private var loading = false
+    private var offered = emptyMap<String, PhoneApp>()
+    private var offeredBy: PhoneDriver? = null
     fun pause() { prompt?.dismiss() }
 
     private fun ready() = !host.isFinishing && !host.isDestroyed && host.hasWindowFocus()
@@ -98,22 +100,31 @@ internal class PhoneAccess(private val host: Activity, private val driver: () ->
                 "apps" -> {
                     if (service == null) return@setMethodCallHandler reply.success(null)
                     loading = true
+                    offered = emptyMap()
+                    offeredBy = null
                     Thread {
                         val apps = runCatching { PhoneApp.list(host) }.getOrNull()
                         host.runOnUiThread {
                             loading = false
-                            reply.success(if (ready() && driver() === service) apps else null)
+                            if (!ready() || driver() !== service || apps == null || service.busy) {
+                                reply.success(null)
+                            } else {
+                                offered = apps
+                                offeredBy = service
+                                reply.success(apps.mapValues { it.value.name })
+                            }
                         }
                     }.start()
                 }
                 "start" -> {
-                    val args = call.arguments as? Map<*, *>
-                    val request = args?.let { ModelGrant.Request.parse(it) }
-                    val ids = args?.get("apps") as? List<*>
-                    val apps = ids?.takeIf { it.size in 1..5 }?.filterIsInstance<String>()
-                        ?.distinct()?.mapNotNull { PhoneApp.resolve(host, it) }
-                    if (service == null || request == null || request.question.length > 300 ||
-                        apps == null || apps.size != ids.size) return@setMethodCallHandler reply.success(null)
+                    val args = call.arguments as? Map<*, *> ?: return@setMethodCallHandler reply.success(null)
+                    val request = ModelGrant.Request.parse(args) ?: return@setMethodCallHandler reply.success(null)
+                    val ids = args["apps"] as? List<*> ?: return@setMethodCallHandler reply.success(null)
+                    if (service == null || service !== offeredBy || request.question.length !in 1..300 ||
+                        ids.size !in 1..5 || ids.distinct().size != ids.size ||
+                        ids.any { it !is String || it !in offered }) return@setMethodCallHandler reply.success(null)
+                    val apps = ids.map { offered.getValue(it as String) }
+                    if (apps.any { !it.valid(host) }) return@setMethodCallHandler reply.success(null)
                     confirm(request, apps, service, reply)
                 }
                 else -> reply.notImplemented()
@@ -137,8 +148,15 @@ internal class PhoneAccess(private val host: Activity, private val driver: () ->
         val details = "${request.provider} · ${request.model} ${request.account.orEmpty()}\n\n" +
             "本次应用\n$names\n\n任务原文\n${request.question}\n\n" +
             "允许向此模型多次发送任务、应用名和包名、筛选后的控件标签及导航记录。会消耗模型额度。最多 12 步或 3 分钟。可在浮条停止。填入文字另行确认。"
+        val body = android.widget.LinearLayout(host).apply {
+            orientation = android.widget.LinearLayout.VERTICAL
+            val pad = (20 * host.resources.displayMetrics.density).toInt()
+            setPadding(pad,pad,pad,pad)
+            addView(android.widget.TextView(host).apply { text = details; textSize = 16f })
+            addView(input)
+        }
         val dialog = AlertDialog.Builder(host).setTitle("授权本次手机任务")
-            .setMessage(details).setView(ScrollView(host).apply { addView(input) })
+            .setView(ScrollView(host).apply { addView(body) })
             .setNegativeButton("取消", null).setPositiveButton("授权并开始", null).create()
         dialog.window?.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
         prompt = dialog
@@ -150,6 +168,7 @@ internal class PhoneAccess(private val host: Activity, private val driver: () ->
         }
         if (runCatching { dialog.show() }.isFailure) {
             prompt = null
+            dialog.setOnDismissListener(null)
             return reply.success("cancel")
         }
         val decor = dialog.window?.decorView
