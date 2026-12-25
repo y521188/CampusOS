@@ -64,9 +64,16 @@ class _VoiceComposerState extends State<VoiceComposer>
   }
 
   void hint(String text) {
+    final bottom = MediaQuery.textScalerOf(context).scale(20) + 66;
     ScaffoldMessenger.of(context)
       ..removeCurrentSnackBar()
-      ..showSnackBar(SnackBar(content: Text(text)));
+      ..showSnackBar(
+        SnackBar(
+          behavior: SnackBarBehavior.floating,
+          margin: EdgeInsets.fromLTRB(16, 0, 16, bottom),
+          content: Text(text),
+        ),
+      );
   }
 
   Future<void> signal(String action, int id) async {
@@ -130,7 +137,7 @@ class _VoiceComposerState extends State<VoiceComposer>
     final message = switch (data?['status']) {
       'cancelled' => null,
       'confirm' => '允许后请再次按住说话',
-      'permission' => '请在系统中允许麦克风权限，再按住说话',
+      'permission' => '请检查 CampusOS 和系统语音服务的麦克风权限，再按住说话',
       'empty' => '没听清，请再试一次',
       'busy' || 'audio' => '麦克风或语音服务正忙，请稍后再试',
       'localFailed' => '设备端识别失败。再次按住可选择系统识别。',

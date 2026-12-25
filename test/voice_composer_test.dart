@@ -129,6 +129,27 @@ void main() {
     });
   }
 
+  testWidgets('prompt leaves the microphone available for a fresh hold', (
+    t,
+  ) async {
+    await launch(t);
+    answer.complete({'status': 'confirm'});
+    await t.longPress(mic);
+    await t.pumpAndSettle();
+    expect(
+      t.getBottomLeft(find.text('允许后请再次按住说话')).dy,
+      lessThan(t.getTopLeft(mic).dy),
+    );
+    answer = Completer();
+    final next = await hold(t);
+    expect(calls.where((c) => c.method == 'begin'), hasLength(2));
+    await next.up();
+    answer.complete(ok);
+    await t.pumpAndSettle();
+    expect(find.text('复习第二章'), findsOneWidget);
+    expect(sent, isEmpty);
+  });
+
   testWidgets('no service preserves keyboard and draft', (t) async {
     await launch(t);
     answer.complete({'status': 'unavailable'});
