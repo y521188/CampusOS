@@ -16,6 +16,36 @@ class ModelSession {
   final List<String> providers;
   final Future<ApprovedSend?> Function(ModelChoice, String) requestApproval;
   ModelChoice? selected;
+  final _chats = <ModelChoice, _Chats>{};
+}
+
+class _Conversation {
+  final history = <({String question, String answer})>[];
+  String draft = '';
+  String? error;
+
+  bool get empty => history.isEmpty && draft.trim().isEmpty;
+  String get title => (history.isEmpty ? draft : history.last.question)
+      .trim()
+      .split('\n')
+      .first;
+}
+
+/// Owned by a single ModelSession. No persistence or model context.
+class _Chats {
+  final recent = <_Conversation>[];
+  final busy = ValueNotifier(false);
+  _Conversation current = _Conversation();
+
+  void remember() {
+    recent.remove(current);
+    if (!current.empty) recent.insert(0, current);
+  }
+
+  void open(_Conversation? next) {
+    remember();
+    current = next ?? _Conversation();
+  }
 }
 
 class ModelScope extends InheritedWidget {
@@ -190,15 +220,102 @@ class _Chat extends StatefulWidget {
 
 class _ChatState extends State<_Chat> {
   late final choice = widget.session.selected!;
-  final input = TextEditingController();
-  final history = <({String question, String answer})>[];
-  bool busy = false;
-  String? error;
+  late final chats = widget.session._chats.putIfAbsent(choice, _Chats.new);
+  late final input = TextEditingController(text: chats.current.draft);
+  bool get busy => chats.busy.value;
+  String? get error => chats.current.error;
+  set error(String? value) => chats.current.error = value;
+
+  @override
+  void initState() {
+    super.initState();
+    input.addListener(saveDraft);
+    chats.busy.addListener(refresh);
+  }
+
+  void saveDraft() => chats.current.draft = input.text;
+
+  void refresh() {
+    if (input.text != chats.current.draft) input.text = chats.current.draft;
+    setState(() {});
+  }
 
   @override
   void dispose() {
+    chats.busy.removeListener(refresh);
     input.dispose();
     super.dispose();
+  }
+
+  void switchChat([_Conversation? next]) {
+    if (busy ||
+        next == chats.current ||
+        (next == null && chats.current.empty)) {
+      return;
+    }
+    FocusScope.of(context).unfocus();
+    chats.open(next);
+    refresh();
+  }
+
+  Future<void> showHistory() async {
+    FocusScope.of(context).unfocus();
+    chats.remember();
+    final next = await showModalBottomSheet<_Conversation>(
+      context: context,
+      showDragHandle: true,
+      useSafeArea: true,
+      backgroundColor: paper(context),
+      builder: (c) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Text('历史对话', style: rowTitle),
+            if (chats.recent.isEmpty)
+              Padding(
+                padding: const EdgeInsets.all(28),
+                child: Text('当前模型还没有对话', style: TextStyle(color: muted(c))),
+              )
+            else
+              Flexible(
+                child: ListView.builder(
+                  shrinkWrap: true,
+                  padding: const EdgeInsets.symmetric(vertical: 12),
+                  itemCount: chats.recent.length,
+                  itemBuilder: (_, i) {
+                    final entry = chats.recent[i];
+                    return ListTile(
+                      selected: entry == chats.current,
+                      leading: Icon(
+                        entry.draft.trim().isEmpty
+                            ? Icons.chat_bubble_outline_rounded
+                            : Icons.edit_note_rounded,
+                      ),
+                      title: Text(
+                        entry.title,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                      subtitle: Text(
+                        [
+                          if (entry.draft.trim().isNotEmpty) '草稿',
+                          if (entry.history.isNotEmpty)
+                            '${entry.history.length} 轮问答',
+                        ].join(' · '),
+                      ),
+                      trailing: entry == chats.current
+                          ? const Icon(Icons.check_rounded)
+                          : null,
+                      onTap: () => Navigator.pop(c, entry),
+                    );
+                  },
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+    if (mounted && next != null) switchChat(next);
   }
 
   Future<void> send() async {
@@ -211,18 +328,18 @@ class _ChatState extends State<_Chat> {
       return;
     }
     FocusScope.of(context).unfocus();
-    setState(() {
-      busy = true;
-      error = null;
-    });
+    final thread = chats.current;
+    thread.error = null;
+    chats.busy.value = true;
     ModelReply reply;
     try {
       final sendApproved = await widget.session.requestApproval(
         choice,
         question,
       );
-      if (!mounted) return;
-      if (sendApproved == null ||
+      if (!mounted ||
+          sendApproved == null ||
+          chats.current != thread ||
           ModelScope.of(context) != widget.session ||
           widget.session.selected != choice ||
           input.text != question ||
@@ -234,28 +351,41 @@ class _ChatState extends State<_Chat> {
     } catch (_) {
       reply = (answer: null, error: 'unavailable');
     }
-    if (!mounted) return;
-    setState(() {
-      busy = false;
-      if (reply.answer case final text?) {
-        history.insert(0, (question: question, answer: text));
-        input.clear();
-      } else {
-        error = switch (reply.error) {
-          'denied' => '已取消或未授权，未发送。',
-          'invalid' => '请检查模型名和问题，移除敏感内容。',
-          _ => '暂时无法获取回复，未自动重试。',
-        };
-      }
-    });
+    if (reply.answer case final text?) {
+      thread.history.insert(0, (question: question, answer: text));
+      thread.draft = '';
+    } else {
+      thread.error = switch (reply.error) {
+        'denied' => '已取消或未授权，未发送。',
+        'invalid' => '请检查模型名和问题，移除敏感内容。',
+        _ => '暂时无法获取回复，未自动重试。',
+      };
+    }
+    chats.busy.value = false;
   }
 
   @override
   Widget build(BuildContext c) {
     final config = choice;
+    final history = chats.current.history;
     return Scaffold(
-      appBar: AppBar(title: const Text('模型对话')),
+      appBar: AppBar(
+        title: const Text('模型对话'),
+        actions: [
+          IconButton(
+            tooltip: '历史对话',
+            onPressed: busy ? null : showHistory,
+            icon: const Icon(Icons.history_rounded),
+          ),
+          IconButton(
+            tooltip: '新对话',
+            onPressed: busy ? null : () => switchChat(),
+            icon: const Icon(Icons.add_comment_outlined),
+          ),
+        ],
+      ),
       body: SafeArea(
+        key: ObjectKey(chats.current),
         child: LayoutBuilder(
           builder: (context, box) {
             final minHeight = 90 + MediaQuery.textScalerOf(context).scale(180);
@@ -276,7 +406,7 @@ class _ChatState extends State<_Chat> {
                       ),
                       const SizedBox(height: 6),
                       Text(
-                        '仅发送本次输入，不含作业和历史。退出此页清空对话。',
+                        '只发送本次输入。对话和草稿在应用进程结束后清空。',
                         style: TextStyle(color: muted(c)),
                       ),
                       Expanded(
