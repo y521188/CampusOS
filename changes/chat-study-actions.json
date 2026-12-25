@@ -1,0 +1,14 @@
+{
+  "feature": "chat-study-actions",
+  "type": "SEC",
+  "goal": "从模型对话添加网页或文档摘录，逐轮选择学习工具并核对执行和回传",
+  "files": [
+    "lib/presentation/model_chat.dart",
+    "lib/presentation/study_agent.dart",
+    "test/study_composer_test.dart"
+  ],
+  "visible": true,
+  "sensitive": true,
+  "acceptance": "手动摘录仅写草稿。工具仅本轮生效，逐次核对参数与回传内容，离开、取消或切换后不继续使用授权。",
+  "rollback": "撤回资料和工具入口及其对话测试，保留底层模块。"
+}
