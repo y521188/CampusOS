@@ -1,0 +1,13 @@
+{
+  "feature": "chat-archive-manager",
+  "type": "SEC",
+  "goal": "在本机搜索和删除历史对话，允许用户手工添加和删除长期记忆",
+  "files": [
+    "lib/presentation/chat_archive.dart",
+    "test/chat_archive_test.dart"
+  ],
+  "visible": true,
+  "sensitive": true,
+  "acceptance": "仅保存完整问答和明确添加的记忆，搜索可匹配回复，取消删除不写入，确认后可跨重启生效。",
+  "rollback": "先撤回聊天对归档管理页的引用，再撤回页面和测试。"
+}
