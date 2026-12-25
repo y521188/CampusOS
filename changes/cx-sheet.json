@@ -1,0 +1,13 @@
+{
+  "feature": "cx-sheet",
+  "type": "SEC",
+  "goal": "解析学习通作业题干、选项和媒体标记",
+  "files": [
+    "android/app/src/main/assets/cx-sheet.js",
+    "test/cx_sheet_test.dart"
+  ],
+  "visible": true,
+  "sensitive": true,
+  "acceptance": "拒绝计时和敏感页面，仅完整普通选择题可标记为候选，保留图片数和公式文字",
+  "rollback": "先撤下依赖此项的入口，再回退本次合并提交"
+}

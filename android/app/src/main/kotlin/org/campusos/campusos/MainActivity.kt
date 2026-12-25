@@ -17,6 +17,8 @@ class MainActivity : FlutterActivity() {
         archive.close()
         documents.close()
         AppUpdates.detach(this)
+        research?.close()
+        research = null
         super.cleanUpFlutterEngine(flutterEngine)
     }
 
@@ -27,11 +29,13 @@ class MainActivity : FlutterActivity() {
 
     override fun onPause() {
         AppUpdates.pause(this)
+        research?.pause()
         dictation.pause()
         consent.cancel()
         super.onPause()
     }
 
+    private var research: PublicResearch? = null
     private val loginCode = 4192
     private var reading = false
 
@@ -42,6 +46,7 @@ class MainActivity : FlutterActivity() {
         AppUpdates.bind(this, engine.dartExecutor.binaryMessenger)
         dictation.bind(engine.dartExecutor.binaryMessenger)
         consent.bind(engine.dartExecutor.binaryMessenger, ModelTransport)
+        research = PublicResearch(this).also { it.bind(engine.dartExecutor.binaryMessenger) }
         MethodChannel(engine.dartExecutor.binaryMessenger, "org.campusos/portal")
             .setMethodCallHandler { call, result ->
                 if (call.method == "theme") {

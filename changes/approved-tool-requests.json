@@ -1,0 +1,16 @@
+{
+  "feature": "approved-tool-requests",
+  "type": "SEC",
+  "goal": "核对学习工具提议和单次结果回传，在原生端构造并绑定已确认请求",
+  "files": [
+    "android/app/src/main/kotlin/org/campusos/campusos/ModelConsent.kt",
+    "android/app/src/main/kotlin/org/campusos/campusos/ModelGrant.kt",
+    "android/app/src/main/kotlin/org/campusos/campusos/ModelTransport.kt",
+    "android/app/src/main/kotlin/org/campusos/campusos/StudyPacket.kt",
+    "test/study_protocol_test.dart"
+  ],
+  "visible": true,
+  "sensitive": true,
+  "acceptance": "每次模型请求均展示内容并逐次授权，禁止篡改、跨请求复用和在结果回传时连续调用。普通问答保持原路径。",
+  "rollback": "先撤回对话工具入口，随后回退本次协议接入。"
+}
