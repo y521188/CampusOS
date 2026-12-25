@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import 'design.dart';
+import 'phone_control.dart';
 import 'voice_composer.dart';
 
 typedef ModelChoice = ({String provider, String model, String? account});
@@ -373,6 +374,26 @@ class _ChatState extends State<_Chat> {
       appBar: AppBar(
         title: const Text('模型对话'),
         actions: [
+          IconButton(
+            tooltip: '操作手机',
+            icon: const Icon(Icons.phonelink_ring_outlined),
+            onPressed: busy
+                ? null
+                : () => Navigator.of(c).push<void>(
+                    MaterialPageRoute(
+                      builder: (_) => PhoneControl(
+                        provider: config.provider,
+                        model: config.model,
+                        account: config.account,
+                        draft: input.text,
+                        current: () =>
+                            mounted &&
+                            widget.session.selected == config &&
+                            !busy,
+                      ),
+                    ),
+                  ),
+          ),
           IconButton(
             tooltip: '历史对话',
             onPressed: busy ? null : showHistory,
