@@ -35,7 +35,14 @@ internal object ModelTransport : ModelConsent.Sender {
     )
 
     override fun post(args: Map<*, *>, credential: String, reply: MethodChannel.Result) {
-        if (!busy.compareAndSet(false, true)) return reply.error("busy", null, null)
+        cancellable(args, credential, reply)
+    }
+
+    fun cancellable(args: Map<*, *>, credential: String, reply: MethodChannel.Result): () -> Unit {
+        if (!busy.compareAndSet(false, true)) {
+            reply.error("busy", null, null)
+            return {}
+        }
         val main = Handler(Looper.getMainLooper())
         val active = AtomicReference<HttpsURLConnection?>()
         val done = AtomicBoolean()
@@ -56,6 +63,10 @@ internal object ModelTransport : ModelConsent.Sender {
                 complete(answer)
             }
         }.start()
+        return {
+            main.removeCallbacks(timeout)
+            if (done.compareAndSet(false, true)) Thread { active.get()?.disconnect() }.start()
+        }
     }
 
     private fun request(args: Map<*, *>, credential: String, active: AtomicReference<HttpsURLConnection?>, done: AtomicBoolean): String {
