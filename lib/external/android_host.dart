@@ -4,9 +4,6 @@ import '../contracts/campus.dart';
 import 'portal.dart';
 
 final class AndroidHost implements SessionHost {
-  static Future<String> modelPost(Map<String, String?> args) async =>
-      (await const MethodChannel('org.campusos/model')
-          .invokeMethod<String>('ask', args))!;
   static const _channel = MethodChannel('org.campusos/portal');
   static Future<String> theme([String? choice]) async {
     try {
