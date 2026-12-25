@@ -234,11 +234,35 @@ class GateTests(unittest.TestCase):
                 patch.object(q, "git", side_effect=["base", "", d]), \
                 patch.object(q, "process", side_effect=ValueError("stop")) as process:
             self.assertRaises(ValueError, q.run, args)
-            process.assert_called_once_with(13, "a"*40, "base")
+            process.assert_called_once_with(13, "a"*40, "base", (17, "b"*40), None)
             q.git.side_effect = ["base", "", d]
-            process.side_effect = ["merged", "next"]
+            process.side_effect = [("merged", "preview"), ("next", None)]
             q.run(args)
-            process.assert_called_with(17, "b"*40, "merged")
+            process.assert_called_with(17, "b"*40, "merged", None, "preview")
+
+    def test_queue_preflight(self):
+        import merge_queue as q
+        tree = "f"*40
+        with patch.object(q, "git", side_effect=[tree, "base-tree", "tools"]*7), \
+                patch.object(q.subprocess, "run") as run:
+            key = q.preflight(1, "head", "previous", "trusted")
+            q.preflight(1, "head", "squash", "trusted", key)
+            self.assertEqual(run.call_count, 1)
+            for i in range(len(key)):
+                stale = list(key)
+                stale[i] = "different"
+                q.preflight(1, "head", "squash", "trusted", tuple(stale))
+            self.assertEqual(run.call_count, 6)
+
+    def test_preview_is_read_only(self):
+        import merge_queue as q
+        with patch.object(q, "pinned"), patch.object(q, "read_output") as read, \
+                patch.object(q, "preflight", side_effect=ValueError("conflict")), \
+                patch.object(q, "api") as write, patch.object(q.subprocess, "run") as sign:
+            self.assertIsNone(q.preview((9, "head"), "prior", "trusted"))
+            self.assertIn("--no-write-fetch-head", read.call_args.args[0])
+            write.assert_not_called()
+            sign.assert_not_called()
 
     def test_queue_revision(self):
         import merge_queue as q
