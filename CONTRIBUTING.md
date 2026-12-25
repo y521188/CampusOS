@@ -26,30 +26,41 @@ git config core.hooksPath .githooks
 
 | 类型 | 审核 |
 | --- | --- |
-| UI | 所有者验收前端。含 lib/main.dart、presentation、assets 和原生 res |
-| BE | 独立后端评审 |
+| UI | 所有者验收前端。附带测试或文档时加独立评审，资源变更保留 APK 构建 |
+| BE | 独立后端评审，常规 Dart 改动无需 APK |
 | SEC | 安全与后端一致通过。含外部适配器和 Android 原生逻辑。原生 src 按可见变更处理 |
 | CONTRACT | 架构、安全、兼容三票到齐，安全同意且至少两票同意 |
-| INFRA | 架构与安全一致通过。含 CI、规则、工程配置、纯文档或纯测试 |
+| INFRA | 架构和安全须一致通过。仅所有者本仓库 PR 新增或修改 docs 直属的普通文字记录，且前后均无敏感内容、界面变动时可免评。删除、README、指令、代码块、外链和外部 PR 保留评审 |
 
 用户可见变更必须标记 visible=true。涉及登录、凭据或授权等敏感改动须使用 SEC 或适用的契约、工程类型，并设 sensitive=true。普通服务和敏感适配器只有同一目标才可合为 SEC。界面、契约和后端分别提 PR。生产代码增删超过 300 行或 8 文件加派范围评审，超过 600 行或 15 文件拆分。测试、文档与 pubspec.lock 单列。含 AI 评审的完整补丁超过 24000 字节须拆分，避免截断。路径检查不能确定业务语义，评审也要判断是否夹带其他功能。
 
-~~~sh
-python -B tool/test_check.py
-python -B tool/check.py origin/main HEAD
-flutter pub get --enforce-lockfile
-dart analyze
-flutter test
-flutter build apk --debug
-~~~
+暂存后运行 `python -B tool/check.py --plan origin/main`。服务层、入口和装配也走 SEC。路径、Dart 或文档命中敏感规则须标记 sensitive=true。
 
-提交钩子按暂存区检查依赖。第二条命令在分支已提交后检查整个 PR。保持分支包含最新 main，更新后推送。CI 在合并结果上跑测试，独立审核在受保护的 main 上读取补丁，不执行候选代码。只允许 Squash 合并。主线更新后其他 PR 必须更新并重跑。
+| 输出 | 提交前的验证 |
+| --- | --- |
+| docs | 检查清单、分层和格式，核对链接。主线核验身份和补丁 |
+| test | 运行 `python -B tool/test_check.py`、`flutter pub get --enforce-lockfile`、`dart analyze` 和 `flutter test --no-pub`。保留界面本地验收 |
+| full | test 后运行 `flutter build apk --debug --no-pub`。入口、敏感、工程、契约、大改动和非文档主线推送走此档。免评不自动合并 |
+
+提交后运行 `python -B tool/check.py origin/main HEAD`。免评文档仍查敏感信息及 24000 字节上限。同版只评一次，随后查询远程结果。拒绝后修订，主线更新后重跑。
 
 当仓库变量 OWNER_LOCAL_REVIEW 为 true 时，GitHub 返回的 PR 作者和仓库所有者必须是同一个个人账号，且来源、目标仓库的名称和 ID 都与本仓库一致，才免去线上确认。此规则信任所有者的本仓库分支，无法区分同一账号的操作者或分支后续推送者。不要共享账号或允许外部人员向此类分支推送。关闭或删除开关后，所有者的界面、原生 src 和其他可见变更恢复线上确认。开关变动后需更新待审 PR 触发新检查，已发布的状态不会自动撤销。
 
 其他人、Fork 和身份不明的 PR 均由仓库所有者手动发一条独立评论。可见变更使用 `/approve-ui <完整 head SHA> <完整 base SHA>`，其余使用 `/approve-pr <完整 head SHA> <完整 base SHA>`。从审核运行日志复制命令。提交或基线变化后重新确认。所有 PR 的 CI、签名票数和自动合并范围不受本地验收开关影响。
 
 审核运行在受信任、干净、与远程 main 一致的工作区。PR 作者不应持有审核机密钥。每次创建或更新 PR 后由主 Agent 在审核机上运行 python -B tool/local_review.py <PR号>。它只读取 Git 对象，每个角色单独调用一次本机登录的 Codex CLI，无需向 GitHub 上传模型密钥。若评审机离线、配额不足或缺票，禁止合并。评审机使用独立 Ed25519 密钥 ~/.campusos-review/votes_ed25519，在 GitHub 仓库变量 CAMPUS_REVIEW_KEY 中配置公钥。签名绑定仓库、PR 编号、候选和基线提交，公钥不在 PR 更新范围内。同一账号运行多个模型会话无法证明不同人员参与。密钥只证明审核机签过该决议。评审前拦截常见令牌、认证头、邮箱和手机号，日志只记角色、决策与固定分类码，冲突票必须修订后重审，检测不能覆盖所有敏感信息。仅所有者本仓库的非界面、非 INFRA PR 可自动合并。INFRA 通过受保护主线的评审后单独手动合并，禁止工作流自行合并规则变更。
+
+## 本地串行队列
+
+主 Agent 在干净的最新 main 上运行。先逐项确认来源、验收范围、本地测试和完整提交号。按依赖顺序显式列出已授权的所有者本仓库 PR。需要 Git 2.38+、gh、现有评审环境及仓库写入权限。
+
+~~~sh
+python -B tool/merge_queue.py "13=$HEAD_13" "15=$HEAD_15"
+~~~
+
+同一仓库仅运行一个本地队列。队列先用 Git 对象预检，再按指定提交请求 GitHub 同步分支，核对双亲和文件树。只从单独检出的远程 main 执行本地签名评审，不运行候选代码。已有同版票据时等待远端验签。没有合并权限变更，符合原规则的 PR 仍由原工作流自动合并。可见变更先本地验收，工程变更由所有者单独手动 Squash。队列只观察合并结果，核对基线和文件树后再处理下一项。
+
+冲突、版本变化、拒绝、检查失败或等待一小时后停止。检查远端状态，修订后从新的 main 以剩余 PR 的最新完整提交号重启。已合入的项不再传入。若 GitHub 仍显示旧基线，核实真实主线与差异后先刷新 PR。其他设备的队列和单独运行的工作流不受本地锁控制。
 
 ## 主线保护和回退
 
