@@ -47,3 +47,9 @@ kotlin {
 flutter {
     source = "../.."
 }
+
+dependencies {
+    implementation("androidx.activity:activity:1.9.3")
+    implementation("androidx.exifinterface:exifinterface:1.4.2")
+    implementation("com.google.mlkit:text-recognition-chinese:16.0.1")
+}
