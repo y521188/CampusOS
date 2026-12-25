@@ -214,10 +214,27 @@ class GateTests(unittest.TestCase):
             report_failure(ValueError("secret import path"))
             self.assertEqual(output.getvalue(), "Review blocked: ValueError\n")
 
+    def test_rejection_location(self):
+        from local_review import record
+        from pathlib import Path
+        diff = "+++ b/example\n@@ context\n+added\n-removed\n"
+        data = dict(decision="REJECT", severity="MAJOR", code="BUG", line=3,
+                    reason="Queued saves restore a removed chat after refresh.")
+        for invalid in [dict(line=i) for i in (0, 1, 2, 5, 6, True)] + [
+                dict(reason="bug"), dict(reason="private\ntext here"),
+                dict(reason="hidden " + "ghp_" + "a"*24)]:
+            self.assertRaises(ValueError, decision, "reviewer", dict(data, **invalid), diff)
+        with tempfile.TemporaryDirectory() as d, patch("local_review.git", return_value=d):
+            result = decision("reviewer", data, diff)
+            record(1, "h", "b", {"reviewer": result})
+            value = json.loads(next(Path(d).rglob("*.json")).read_text())
+            self.assertEqual(value["reviewer"], ["MAJOR", "BUG", 3, data["reason"]])
+
     def test_local_log(self):
         from io import StringIO
         with patch("sys.stdout", new_callable=StringIO) as output:
-            decision("security", {"decision":"REJECT","reason":"private","code":"CI","severity":"MAJOR","line":0})
+            decision("security", {"decision":"REJECT","reason":"private detail","code":"CI",
+                                  "severity":"MAJOR","line":1}, "-changed")
             with patch("sys.argv", ["test","1"]), patch("local_review.review", side_effect=ValueError("private")):
                 self.assertRaises(SystemExit, main)
             self.assertEqual(output.getvalue(), "security REJECT CI\nReview blocked: ValueError\n")
