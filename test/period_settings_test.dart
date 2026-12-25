@@ -38,11 +38,12 @@ void main() {
         saved = call.arguments;
         return true;
       }
-      if (call.method == 'excel')
+      if (call.method == 'excel') {
         return [
           columns,
           ['体育', '', '操场', '7', '7', '8', '1', '4', '全周'],
         ];
+      }
       throw StateError(call.method);
     });
     addTearDown(() => messenger.setMockMethodCallHandler(bridge, null));

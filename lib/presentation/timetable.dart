@@ -355,12 +355,14 @@ class _TimetableState extends State<Timetable> {
       ],
     );
     final panel = Column(
+      mainAxisSize: MainAxisSize.min,
       children: [
         const SizedBox(height: 10),
         Row(children: [gutter, ...List.generate(7, header)]),
         if (items.isEmpty) const Text('本周暂无课程'),
         const SizedBox(height: 8),
-        Expanded(child: SingleChildScrollView(child: body)),
+        Flexible(child: SingleChildScrollView(child: body)),
+        const SizedBox(height: 6),
       ],
     );
     return Padding(
@@ -424,7 +426,7 @@ class _TimetableState extends State<Timetable> {
         child: Column(
           children: [
             bar,
-            Expanded(child: grid(items, start)),
+            Flexible(child: grid(items, start)),
           ],
         ),
       );
