@@ -5,6 +5,7 @@
   "files": [
     "lib/presentation/home.dart",
     "lib/presentation/work_list.dart",
+    "test/work_buttons_test.dart",
     "test/work_entry_test.dart"
   ],
   "visible": true,

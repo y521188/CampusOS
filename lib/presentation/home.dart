@@ -336,8 +336,7 @@ class _HomeState extends State<Home> {
             FilledButton(
               style: FilledButton.styleFrom(minimumSize: const Size(224, 52)),
               onPressed: () async {
-                final inbox = WorkScope.of(c);
-                if (inbox?.busy == true) inbox!.clear();
+                WorkScope.of(c)?.clear();
                 await data.startDemo();
                 if (mounted) {
                   setState(() {

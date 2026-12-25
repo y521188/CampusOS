@@ -107,8 +107,14 @@ void main() {
       expect(find.text('页面任务4'), findsNothing);
       await tap(t, '先看看');
       expect(find.text('页面任务1'), findsNothing);
+      expect(inbox.tasks, isEmpty);
+      expect(inbox.source, isNull);
+      expect(inbox.notice, isNull);
       await tap(t, '退出演示');
       await menu(t, '作业中心');
+      expect(find.text('页面任务4'), findsNothing);
+      await tap(t, '读取作业');
+      await tap(t, 'U 校园 AI 版');
       expect(find.text('页面任务4'), findsOneWidget);
       await tap(t, '页面任务1');
       expect(find.text('带到对话'), findsNothing);
