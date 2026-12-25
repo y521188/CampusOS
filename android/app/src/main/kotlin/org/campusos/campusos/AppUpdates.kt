@@ -27,8 +27,8 @@ internal object AppUpdates {
     private var message = ""
     private var progress = 0
     private var automatic = false
-    private var fresh = false
-    private var busy = false
+    private var checked = 0L
+    private val busy get() = phase in setOf("checking", "downloading", "verifying")
     @Volatile private var generation = 0
     private val enabled get() = prefs.getBoolean("auto", true)
 
@@ -93,29 +93,29 @@ internal object AppUpdates {
     private fun checkLatest(manual: Boolean) {
         if (busy) return
         val now = System.currentTimeMillis()
-        val fetch = manual || due(now, prefs.getLong("attempt", 0))
+        val attempt = prefs.getLong("attempt", 0)
+        val fetch = manual || due(now, attempt)
         if (!fetch && phase != "idle") return autoDownload()
         if (fetch) prefs.edit().putLong("attempt", now).apply()
-        busy = true
         phase = "checking"
         message = ""
         worker.execute {
             val cached = prefs.getString("body", null)
-            var failed = false
+            var success = prefs.getLong("success", 0)
             val body = if (!fetch) cached else try {
                 latestRelease().also {
                     parseRelease(it, current)
-                    prefs.edit().putString("body", it).apply()
+                    success = now
+                    prefs.edit().putString("body", it).putLong("success", now).apply()
                 }
-            } catch (_: Exception) { failed = true; cached }
+            } catch (_: Exception) { success = 0; cached }
             val r = runCatching { body?.let { parseRelease(it, current) } }.getOrNull()
             val file = File(dir, "${r?.hash}.apk")
             dir.listFiles()?.filter { it != file }?.forEach { it.delete() }
             val ready = r != null && file.isFile && runCatching { r.verify(app, file) }.isSuccess
             if (!ready) file.delete()
             main.post {
-                busy = false
-                fresh = fetch && !failed
+                checked = if (fetch || success == attempt) success else 0
                 release = r
                 phase = when {
                     ready -> "ready"
@@ -124,9 +124,9 @@ internal object AppUpdates {
                     body.isEmpty() -> "empty"
                     else -> "latest"
                 }
-                if (failed && (manual || r == null)) message = "checkFailed"
+                if (checked == 0L) message = "checkFailed"
                 emit()
-                if (!failed) autoDownload()
+                autoDownload()
             }
         }
     }
@@ -142,13 +142,13 @@ internal object AppUpdates {
 
     private fun autoDownload() {
         val r = release ?: return
-        if (fresh && !busy && phase == "available" && enabled && prefs.getString("skip", null) != r.hash)
-            wifi()?.let { download(r, it) }
+        if (phase != "available" || !enabled || checked == 0L || prefs.getString("skip", null) == r.hash) return
+        val net = wifi() ?: return
+        if (due(System.currentTimeMillis(), checked)) checkLatest(false) else download(r, net)
     }
 
     private fun cancel() {
         generation++
-        busy = false
         automatic = false
         phase = "available"
         message = ""
@@ -156,7 +156,6 @@ internal object AppUpdates {
 
     private fun download(r: UpdateRelease, bound: Network?) {
         val id = ++generation
-        busy = true
         automatic = bound != null
         phase = "downloading"
         message = ""
@@ -180,7 +179,7 @@ internal object AppUpdates {
                 r.verify(app, tmp)
             }.isSuccess
             main.post {
-                // Commit in the same main-thread turn as the state change. Cancel wins until then.
+                // Publish atomically with the state transition.
                 if (generation != id) {
                     tmp.delete()
                     return@post
@@ -188,7 +187,6 @@ internal object AppUpdates {
                 val ok = valid && tmp.renameTo(File(dir, "${r.hash}.apk"))
                 if (!ok) tmp.delete()
                 automatic = false
-                busy = false
                 phase = when {
                     ok -> "ready"
                     bound != null && bound != wifi() -> "available"
@@ -201,7 +199,6 @@ internal object AppUpdates {
     }
 
     private fun install(activity: Activity, r: UpdateRelease) {
-        busy = true
         phase = "verifying"
         message = ""
         worker.execute {
@@ -209,7 +206,6 @@ internal object AppUpdates {
             val ok = runCatching { r.verify(app, file) }.isSuccess
             if (!ok) file.delete()
             main.post {
-                busy = false
                 phase = if (ok) "ready" else "failed"
                 if (ok && activity == host && activity.hasWindowFocus() && !activity.isFinishing) {
                     try {
