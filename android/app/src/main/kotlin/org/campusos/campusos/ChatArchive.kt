@@ -17,13 +17,17 @@ import java.util.concurrent.TimeUnit
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 
-/** The caller supplies completed public chat pairs and explicit notes, never storage paths. */
+/** Standalone bridge. The later chat integration supplies only completed pairs and explicit notes. */
 internal class ChatArchive(host: Activity) {
     private val app = host.applicationContext
     private val main = Handler(Looper.getMainLooper())
     private var channel: MethodChannel? = null
+    private var session: ChatArchiveSession? = null
 
     fun bind(messenger: BinaryMessenger) {
+        close()
+        val current = ChatArchiveSession(worker) { main.post(it) }
+        session = current
         val active = MethodChannel(messenger, "org.campusos/chat-archive")
         channel = active
         active.setMethodCallHandler { call, result ->
@@ -31,15 +35,9 @@ internal class ChatArchive(host: Activity) {
                 return@setMethodCallHandler result.notImplemented()
             }
             try {
-                worker.execute {
-                    val response = try {
-                        access(call.method, call.arguments as Map<*, *>)
-                    } catch (_: Exception) { null }
-                    main.post {
-                        if (channel !== active) return@post
-                        if (response != null) result.success(response)
-                        else result.error("archive_unavailable", null, null)
-                    }
+                current.submit({ access(call.method, call.arguments as Map<*, *>, current) }) { response ->
+                    if (response != null) result.success(response)
+                    else result.error("archive_unavailable", null, null)
                 }
             } catch (_: RejectedExecutionException) {
                 result.error("archive_busy", null, null)
@@ -50,9 +48,12 @@ internal class ChatArchive(host: Activity) {
     fun close() {
         channel?.setMethodCallHandler(null)
         channel = null
+        val old = session
+        session = null
+        old?.close()
     }
 
-    private fun access(method: String, args: Map<*, *>): Map<String, Any> {
+    private fun access(method: String, args: Map<*, *>, current: ChatArchiveSession): Map<String, Any> {
         val provider = args["provider"] as String
         val model = args["model"] as String
         val account = args["account"] as String?
@@ -76,13 +77,17 @@ internal class ChatArchive(host: Activity) {
         // Reject writes from stale engines, including after a delete on another instance.
         require(args["revision"] == revision)
         val data = args["data"] as ByteArray
+        require(data.size in 1..ChatArchiveCipher.LIMIT)
+        current.checkOpen()
         val local = key(previous == null)
         if (previous != null) cipher.open(previous, local).fill(0)
         val encrypted = cipher.seal(data, local)
+        current.checkOpen()
         val output = file.startWrite()
         try {
             output.write(encrypted)
             output.fd.sync()
+            current.checkOpen()
             file.finishWrite(output)
         } catch (e: Exception) {
             file.failWrite(output)

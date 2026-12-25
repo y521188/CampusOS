@@ -6,15 +6,41 @@ void main() {
   final compiler = Platform.environment['CAMPUS_COMPILER'];
   final runtime = Platform.environment['CAMPUS_RUNTIME'];
   test(
-    'archive round trip is bound to the provider, model and account',
+    'archive is bound to its scope and retires pending calls on rebinding',
     () async {
       final temp = await Directory.systemTemp.createTemp('archive_fixture');
       addTearDown(() => temp.delete(recursive: true));
       final runner = File('${temp.path}/Run.kt');
       await runner.writeAsString(r'''
 package org.campusos.campusos
+import java.util.concurrent.RejectedExecutionException
 import javax.crypto.KeyGenerator
 fun main() {
+    val jobs = ArrayDeque<Runnable>()
+    val replies = ArrayDeque<Runnable>()
+    fun bind() = ChatArchiveSession({ jobs.add(it) }, { replies.add(it) })
+    val old = bind()
+    val events = mutableListOf<String?>()
+    var writes = 0
+    old.submit({ mapOf("revision" to "old") }) { events.add(it?.get("revision") as String?) }
+    jobs.removeFirst().run()
+    old.submit({ writes++; emptyMap() }) { events.add("queued") }
+    old.close()
+    old.close()
+    check(events == listOf(null, "queued"))
+    check(runCatching { old.checkOpen() }.isFailure)
+    old.submit({ writes++; emptyMap() }) { check(it == null); events.add("closed") }
+    val current = bind()
+    current.submit({ mapOf("revision" to "new") }) { events.add(it?.get("revision") as String?) }
+    while (jobs.isNotEmpty()) jobs.removeFirst().run()
+    while (replies.isNotEmpty()) replies.removeFirst().run()
+    current.close()
+    check(writes == 0 && events == listOf(null, "queued", "closed", "new"))
+    val busy = ChatArchiveSession({ throw RejectedExecutionException() }, { it.run() })
+    check(runCatching { busy.submit({ emptyMap() }) { error("duplicate reply") } }
+        .exceptionOrNull() is RejectedExecutionException)
+    busy.close()
+
     val generator = KeyGenerator.getInstance("AES").apply { init(256) }
     val key = generator.generateKey()
     val local = ChatArchiveCipher("cloudflare", "example", "a".repeat(32))
@@ -49,6 +75,7 @@ fun main() {
         out,
         runner.path,
         'android/app/src/main/kotlin/org/campusos/campusos/ChatArchiveCipher.kt',
+        'android/app/src/main/kotlin/org/campusos/campusos/ChatArchiveSession.kt',
       ]);
       expect(compile.exitCode, 0, reason: 'Native fixture compilation failed');
       final run = await Process.run('java', [

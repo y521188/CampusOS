@@ -5,6 +5,7 @@
   "files": [
     "android/app/src/main/kotlin/org/campusos/campusos/ChatArchive.kt",
     "android/app/src/main/kotlin/org/campusos/campusos/ChatArchiveCipher.kt",
+    "android/app/src/main/kotlin/org/campusos/campusos/ChatArchiveSession.kt",
     "test/chat_archive_cipher_test.dart"
   ],
   "visible": true,
