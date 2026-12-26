@@ -3,7 +3,9 @@ import 'package:flutter/services.dart';
 
 import 'design.dart';
 
-/// The bridge takes only a provider ID for a lookup and never returns a key.
+/// Android's ModelDirectory (bound in MainActivity) answers load with
+/// an empty map on first use. Missing hosts keep the manual-only form.
+/// Only a provider ID crosses the channel for a lookup, never an API key.
 const modelDirectory = MethodChannel('org.campusos/model-directory');
 
 class ModelPicker extends StatefulWidget {

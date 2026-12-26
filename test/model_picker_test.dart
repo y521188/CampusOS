@@ -47,6 +47,19 @@ void main() {
     await tap(t, '设置');
   }
 
+  testWidgets('older host without ModelDirectory allows manual use only', (
+    t,
+  ) async {
+    handler = (call) async => throw MissingPluginException();
+    await open(t);
+    expect(find.text('获取模型'), findsNothing);
+    expect(find.textContaining('仅本次有效'), findsOneWidget);
+    await t.enterText(find.byType(TextField), 'manual-chat');
+    await tap(t, '使用此模型');
+    expect(session.selected?.model, 'manual-chat');
+    expect(calls.map((c) => c.method), ['load']);
+  });
+
   testWidgets('local search by name or ID, refresh, pick, remember and clear', (
     t,
   ) async {

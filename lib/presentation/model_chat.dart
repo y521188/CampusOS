@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart' show PlatformException;
 
 import '../services/study_context.dart';
 import 'chat_archive.dart';
@@ -192,6 +193,8 @@ class _ModelSettingsState extends State<ModelSettings> {
   bool loading = true;
   bool busy = false;
   bool saved = false;
+  bool connected = false;
+  bool get canFetch => connected && ModelPicker.supported.contains(provider);
   String? warning;
 
   @override
@@ -206,6 +209,7 @@ class _ModelSettingsState extends State<ModelSettings> {
           .invokeMapMethod<String, String>('load')
           .timeout(const Duration(seconds: 4));
       if (!mounted) return;
+      connected = pair != null;
       saved = pair != null && pair.isNotEmpty;
       if (current == null &&
           saved &&
@@ -213,8 +217,11 @@ class _ModelSettingsState extends State<ModelSettings> {
         provider = pair['provider']!;
         model.text = pair['model']!;
       }
+    } on PlatformException catch (e) {
+      connected = e.code == 'storage';
+      if (connected) warning = '未能读取上次选择，仍可手动设置。';
     } catch (_) {
-      warning = '未能读取上次选择，仍可手动设置。';
+      connected = false;
     } finally {
       if (mounted) setState(() => loading = false);
     }
@@ -261,21 +268,23 @@ class _ModelSettingsState extends State<ModelSettings> {
       model: model.text.trim(),
       account: provider == 'cloudflare' ? account.text.trim() : null,
     );
-    setState(() => busy = true);
-    try {
-      await modelDirectory
-          .invokeMethod<void>('save', {
-            'provider': choice.provider,
-            'model': choice.model,
-          })
-          .timeout(const Duration(seconds: 4));
-    } catch (_) {
-      if (mounted) {
-        ScaffoldMessenger.of(context)
-            .showSnackBar(const SnackBar(content: Text('未能确认保存，本次仍可使用')));
+    if (connected) {
+      setState(() => busy = true);
+      try {
+        await modelDirectory
+            .invokeMethod<void>('save', {
+              'provider': choice.provider,
+              'model': choice.model,
+            })
+            .timeout(const Duration(seconds: 4));
+      } catch (_) {
+        if (mounted) {
+          ScaffoldMessenger.of(context)
+              .showSnackBar(const SnackBar(content: Text('未能确认保存，本次仍可使用')));
+        }
       }
+      if (!mounted) return;
     }
-    if (!mounted) return;
     widget.session.selected = choice;
     Navigator.pop(context);
   }
@@ -333,10 +342,8 @@ class _ModelSettingsState extends State<ModelSettings> {
                 decoration: InputDecoration(
                   labelText: '模型名',
                   helperMaxLines: 3,
-                  helperText: ModelPicker.supported.contains(provider)
-                      ? '可直接填模型 ID，勿填密钥'
-                      : '该服务商暂不支持获取列表，请手填模型 ID，勿填密钥',
-                  suffixIcon: ModelPicker.supported.contains(provider)
+                  helperText: canFetch ? '可直接填模型 ID，勿填密钥' : '请手填模型 ID，勿填密钥',
+                  suffixIcon: canFetch
                       ? TextButton(
                           onPressed: selectModel,
                           child: const Text('获取模型'),
@@ -369,7 +376,9 @@ class _ModelSettingsState extends State<ModelSettings> {
                 ),
               const SizedBox(height: 24),
               Text(
-                '本机只记住上次使用的服务商和模型 ID。每次发送前仍需核对原文并输入密钥，可能产生费用。',
+                connected
+                    ? '本机只记住上次使用的服务商和模型 ID。每次发送前仍需核对原文并输入密钥，可能产生费用。'
+                    : '模型目录暂不可用，手填选择仅本次有效。每次发送前仍需核对原文并输入密钥，可能产生费用。',
                 style: TextStyle(color: muted(c), height: 1.6),
               ),
               if (warning != null) Text(warning!),
