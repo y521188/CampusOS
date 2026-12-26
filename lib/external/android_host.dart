@@ -59,6 +59,25 @@ final class AndroidHost implements SessionHost {
     };
   }
 
+  static Future<Map<Object?, Object?>?> prompts(
+    String provider,
+    String model,
+    String? account,
+    String? revision,
+    List<int>? data,
+  ) => const MethodChannel('org.campusos/chat-archive')
+      .invokeMapMethod<Object?, Object?>(
+        revision == null ? 'loadPrompts' : 'savePrompts',
+        {
+          'provider': provider,
+          'model': model,
+          'account': account,
+          'revision': ?revision,
+          'data': ?data,
+        },
+      )
+      .timeout(const Duration(seconds: 15));
+
   static Future<String?> readPage(
     Campus campus,
     String entry,

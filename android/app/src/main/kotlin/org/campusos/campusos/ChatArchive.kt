@@ -31,7 +31,7 @@ internal class ChatArchive(host: Activity) {
         val active = MethodChannel(messenger, "org.campusos/chat-archive")
         channel = active
         active.setMethodCallHandler { call, result ->
-            if (call.method !in setOf("load", "save")) {
+            if (call.method !in setOf("load", "save", "loadPrompts", "savePrompts")) {
                 return@setMethodCallHandler result.notImplemented()
             }
             try {
@@ -61,25 +61,30 @@ internal class ChatArchive(host: Activity) {
         require(ModelGrant.Request.parse(mapOf(
             "provider" to provider, "account" to account, "model" to model, "question" to "archive"
         )) != null)
-        val cipher = ChatArchiveCipher(provider, model, account)
+        // Different methods, files, keys and revisions. Old app versions
+        // cannot lose templates by writing their v1 chat snapshots.
+        val prompts = method == "loadPrompts" || method == "savePrompts"
+        val alias = if (prompts) "campusos.prompts.v1" else ALIAS
+        val limit = if (prompts) 320 * 1024 else ChatArchiveCipher.LIMIT
+        val cipher = ChatArchiveCipher(provider, model, account, prompts)
         val file = AtomicFile(File(app.noBackupFilesDir, cipher.name))
         val previous = if (file.baseFile.exists() || File(file.baseFile.path + ".bak").exists()) {
             file.openRead().use {
-                require(it.channel.size() in 29L..(ChatArchiveCipher.LIMIT + 28L))
+                require(it.channel.size() in 29L..(limit + 28L))
                 it.readBytes()
             }
         } else null
         val revision = previous?.let { ChatArchiveCipher.digest(it) }.orEmpty()
-        if (method == "load") {
+        if (method == "load" || method == "loadPrompts") {
             if (previous == null) return mapOf("revision" to revision)
-            return mapOf("revision" to revision, "data" to cipher.open(previous, key(false)))
+            return mapOf("revision" to revision, "data" to cipher.open(previous, key(alias, false)))
         }
         // Reject writes from stale engines, including after a delete on another instance.
         require(args["revision"] == revision)
         val data = args["data"] as ByteArray
-        require(data.size in 1..ChatArchiveCipher.LIMIT)
+        require(data.size in 1..limit)
         current.checkOpen()
-        val local = key(previous == null)
+        val local = key(alias, previous == null)
         if (previous != null) cipher.open(previous, local).fill(0)
         val encrypted = cipher.seal(data, local)
         current.checkOpen()
@@ -97,12 +102,12 @@ internal class ChatArchive(host: Activity) {
         return mapOf("revision" to ChatArchiveCipher.digest(encrypted))
     }
 
-    private fun key(create: Boolean): SecretKey {
+    private fun key(alias: String, create: Boolean): SecretKey {
         val store = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
-        (store.getKey(ALIAS, null) as? SecretKey)?.let { return it }
+        (store.getKey(alias, null) as? SecretKey)?.let { return it }
         check(create)
         val generator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore")
-        generator.init(KeyGenParameterSpec.Builder(ALIAS, KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)
+        generator.init(KeyGenParameterSpec.Builder(alias, KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)
             .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
             .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
             .setKeySize(256).build())
