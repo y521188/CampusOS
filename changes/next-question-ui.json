@@ -1,0 +1,14 @@
+{
+  "feature": "next-question-ui",
+  "type": "SEC",
+  "goal": "在普通流式回答生成时，允许先写下一问并在对话内编辑或撤回",
+  "files": [
+    "lib/presentation/model_chat.dart",
+    "lib/presentation/next_question.dart",
+    "test/next_question_test.dart"
+  ],
+  "visible": true,
+  "sensitive": true,
+  "acceptance": "只在普通流式生成或有未发送下一问时提供编辑。按模型、账号和对话隔离，下一问仅本机临时保存，成功只转入同对话空草稿，停止或失败保留两份草稿。仍需手动核对发送。",
+  "rollback": "回退本次合并提交"
+}
