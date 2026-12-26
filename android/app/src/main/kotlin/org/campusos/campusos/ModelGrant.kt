@@ -43,6 +43,7 @@ internal class ModelGrant(private val now: () -> Long) {
             "account" to r.account, "body" to (study?.body ?: r.body))
         if (r.stream) verified["stream"] = true
         if (study != null) verified["mode"] = study.input.getValue("mode")
+        study?.input?.get("allowed")?.let { verified["allowed"] = it }
         send(verified, ticket.key)
         return true
     }
