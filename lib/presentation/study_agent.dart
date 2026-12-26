@@ -20,7 +20,7 @@ const _toolProviders = {
 bool supportsTools(String provider, String? account) =>
     account == null && _toolProviders.contains(provider);
 
-enum StudyAction { web, document, tools }
+enum StudyAction { web, document, tools, continuous }
 
 Future<StudyAction?> studyActions(
   BuildContext context,
@@ -28,6 +28,7 @@ Future<StudyAction?> studyActions(
   bool enabled,
 ) => showModalBottomSheet<StudyAction>(
   context: context,
+  isScrollControlled: true,
   useSafeArea: true,
   showDragHandle: true,
   builder: (c) => SafeArea(
@@ -57,6 +58,12 @@ Future<StudyAction?> studyActions(
             onChanged: supported
                 ? (_) => Navigator.pop(c, StudyAction.tools)
                 : null,
+          ),
+          ListTile(
+            leading: const Icon(Icons.account_tree_outlined),
+            title: const Text('连续任务'),
+            subtitle: const Text('逐步查资料和计算，发送前逐次核对，可能多次计费'),
+            onTap: () => Navigator.pop(c, StudyAction.continuous),
           ),
         ],
       ),

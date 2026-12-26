@@ -1,0 +1,15 @@
+{
+  "feature": "agent-card",
+  "type": "SEC",
+  "goal": "在模型对话中启动可逐步核对的连续任务并查看执行过程",
+  "files": [
+    "lib/presentation/agent_card.dart",
+    "lib/presentation/model_chat.dart",
+    "lib/presentation/study_agent.dart",
+    "test/agent_card_test.dart"
+  ],
+  "visible": true,
+  "sensitive": true,
+  "acceptance": "连续任务可查网页、文档、计算与补充资料，逐步核对授权。暂停、停止或切换模型阻断迟到许可，完成后对话中保留答案。",
+  "rollback": "回退本次合并提交"
+}
