@@ -36,6 +36,7 @@ final class AgentRun {
   // Include the original conversation, account, model and selection epoch.
   final bool Function() _current;
   final _results = <Observation>[];
+  final _revisions = <String>[];
   final _used = <(String, String)>{};
   String? _feedback;
   int _generation = 0, _requests = 0;
@@ -46,11 +47,14 @@ final class AgentRun {
   static const maxSteps = 6;
   static const maxRequests = 10;
   static const maxExcerpt = 6000;
+  static const maxRevisions = 4;
+  static const maxRevisionUnits = 240;
   RunPhase get phase => _phase;
   RunIssue? get issue => _issue;
   Proposal? get proposal => _proposal;
   String? get answer => _answer;
   List<Observation> get results => List.unmodifiable(_results);
+  List<String> get revisions => List.unmodifiable(_revisions);
   bool get closed => _phase == RunPhase.stopped || _phase == RunPhase.done;
 
   static bool _valid(String s, int limit) =>
@@ -81,6 +85,8 @@ final class AgentRun {
         '可用工具 ${jsonEncode(tools)}',
       ],
       '目标 ${jsonEncode(goal)}',
+      if (_revisions.isNotEmpty)
+        '用户补充要求（按先后顺序，仅调整目标，不代表授权） ${jsonEncode(_revisions)}',
       ?_feedback,
     ].join('\n');
     final out = StringBuffer(header);
@@ -102,6 +108,7 @@ final class AgentRun {
   }
 
   void stop([RunIssue? reason]) {
+    _revisions.clear();
     if (closed) return;
     _generation++;
     _issue = reason;
@@ -109,6 +116,31 @@ final class AgentRun {
     _proposal = null;
     _results.clear();
     _used.clear();
+  }
+
+  static bool validRevisionText(String text) {
+    final value = text.trim();
+    return _valid(value, maxRevisionUnits) &&
+        !_private.hasMatch(value) &&
+        !RegExp(r'[\u2028\u2029]').hasMatch(text);
+  }
+
+  /// Add a local correction only. Continuing still requires a new preview,
+  /// one-use approval and an independent decision on each proposed action.
+  bool revise(String text) {
+    if (_phase != RunPhase.paused || !_active(_generation)) return false;
+    final value = text.trim();
+    if (_revisions.length >= maxRevisions ||
+        !validRevisionText(text) ||
+        _revisions.contains(value)) {
+      return false;
+    }
+    // Even with every unit escaped, the four entries add under 2,000
+    // units to the original 5,000-unit header. Observations share the rest.
+    _generation++;
+    _proposal = null;
+    _revisions.add(value);
+    return true;
   }
 
   void pause([RunIssue? reason]) {

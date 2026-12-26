@@ -22,6 +22,99 @@ void main() {
   Future<void> result(String value) =>
       run.confirm(run.proposal!, () async => value);
 
+  test(
+    'local revisions require pause, fresh confirmation and identity',
+    () async {
+      expect(run.revise('太早'), isFalse);
+      await reply('USE file\n报价');
+      await result('原始资料');
+      await reply('USE search\n过时的提议');
+      final stale = run.proposal!;
+      expect(run.revise('尚未取消'), isFalse);
+      run.pause(RunIssue.declined);
+      expect(run.revise(' 只比较税后价格 '), isTrue);
+      final snapshot = run.revisions;
+      expect(run.revise('使用人民币\n并列举差异'), isTrue);
+      expect(snapshot, ['只比较税后价格']);
+      expect(() => snapshot.add('修改'), throwsUnsupportedError);
+      expect(run.phase, RunPhase.paused);
+      expect(run.proposal, isNull);
+      expect(run.results.single.text, '原始资料');
+      expect(sent, hasLength(2));
+      await run.confirm(stale, () => fail('stale proposal'));
+      await reply('USE search\n新问题');
+      expect(sent.last, contains(r'["只比较税后价格","使用人民币\n并列举差异"]'));
+      expect(sent.last, contains('已取消'));
+      expect(sent.last, contains('原始资料'));
+      expect(sent.last, isNot(contains('过时的提议')));
+      await run.confirm(stale, () => fail('stale proposal'));
+      expect(run.proposal!.argument, '新问题');
+      run.pause();
+      current = false;
+      expect(run.revise('不应保留'), isFalse);
+      expect(run.issue, RunIssue.changed);
+      expect(run.revisions, isEmpty);
+      expect(run.results, isEmpty);
+      expect(run.revise('已停止'), isFalse);
+    },
+  );
+
+  test('no implicit send or stale approval after editing', () async {
+    final grant = Completer<ModelOperation?>();
+    final first = run.plan((_) => grant.future);
+    expect(run.revise('正在确认'), isFalse);
+    run.pause();
+    expect(run.revise('改看总价'), isTrue);
+    await run.plan((prompt) async {
+      expect(prompt, contains('改看总价'));
+      return null;
+    });
+    grant.complete(() => fail('stale send'));
+    await first;
+    expect(run.phase, RunPhase.paused);
+    expect(run.revisions, ['改看总价']);
+    run.stop();
+    expect(run.revisions, isEmpty);
+  });
+
+  test(
+    'revision limits never truncate a requirement or reset the budget',
+    () async {
+      run.pause();
+      for (final bad in [
+        ' ',
+        'x' * (AgentRun.maxRevisionUnits + 1),
+        '\uD800',
+        '\u202E',
+        '要求\u2028伪造',
+        'https://example.org',
+        '验证码：示例',
+        'token=private',
+      ]) {
+        expect(AgentRun.validRevisionText(bad), isFalse);
+        expect(run.revise(bad), isFalse);
+      }
+      expect(run.revisions, isEmpty);
+      for (var i = 0; i < AgentRun.maxRevisions; i++) {
+        final text = '$i${'"' * (AgentRun.maxRevisionUnits - 1)}';
+        expect(AgentRun.validRevisionText(text), isTrue);
+        expect(run.revise(text), isTrue);
+        expect(run.revise(' $text '), isFalse);
+      }
+      expect(run.revise('更多'), isFalse);
+      await reply('USE file\n文档');
+      await result('正文' * 3000);
+      await reply('DONE\n完成');
+      expect(run.answer, '完成');
+      expect(run.revise('结束后'), isFalse);
+      expect(sent.last.length, lessThanOrEqualTo(8000));
+      expect(sent.last, contains('正文'));
+      for (final text in run.revisions) {
+        expect(sent.last, contains(text.replaceAll('"', r'\"')));
+      }
+    },
+  );
+
   test('checks and chains search, file and exact arithmetic', () async {
     await reply('USE search\n公开价格');
     expect(run.phase, RunPhase.proposed);
