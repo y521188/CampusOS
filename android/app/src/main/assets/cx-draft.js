@@ -43,7 +43,9 @@
     if(!q||!old||q.number!==n||old.number!==n||q.stem!==old.stem||q.kind!==old.kind||
        q.media!==old.media||q.formula!==old.formula||JSON.stringify(q.options)!==JSON.stringify(old.options))return denied;
     if(!plan.has(n)){
-      if(q.answered!==old.answered)return denied;
+      // Snapshots intentionally omit previous answers. Two "answered" flags
+      // cannot distinguish an unchanged answer from a different selection.
+      if(old.answered!==false||q.answered!==false)return denied;
       continue;
     }
     const buttons=[...rows[i].querySelectorAll('[role=radio],[role=checkbox]')];

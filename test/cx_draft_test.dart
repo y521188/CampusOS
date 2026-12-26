@@ -40,6 +40,15 @@ role='radio';a.equal(run(),'blocked');role='checkbox';
 hidden=true;a.equal(run(),'blocked');hidden=false;
 completed=true;a.equal(run(),'blocked');completed=false;
 focus=false;a.equal(run(),'blocked');focus=true;
+// The other question was answered before reading. A different selection
+// keeps its answered flag true. No existing answer is available to compare.
+const twoRows={...doc,querySelectorAll:()=>[...doc.querySelectorAll(),{querySelectorAll:()=>opt}]};
+const compare=vm.runInNewContext(source,{document:twoRows,getComputedStyle:()=>({visibility:'visible'})});
+const two=(first,answered)=>({...sheet,questions:[first,{...question,number:2,answered,writable:!answered}]});
+for(const before of [true,false])for(const after of [true,false]){
+  const result=compare(()=>two(read().questions[0],after),two(question,before),plan);
+  a.equal(result.state,before||after?'blocked':'verified');
+}
 selected.add('B');a.equal(run(),'blocked');
 a.equal(saves,0);a.equal(submits,0);
 """,
