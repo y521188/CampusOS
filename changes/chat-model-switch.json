@@ -1,0 +1,15 @@
+{
+  "feature": "chat-model-switch",
+  "type": "SEC",
+  "goal": "在模型对话中切换临时模型并允许明确复制草稿",
+  "files": [
+    "lib/presentation/chat_model_switch.dart",
+    "lib/presentation/model_chat.dart",
+    "lib/presentation/study_agent.dart",
+    "test/chat_model_switch_test.dart"
+  ],
+  "visible": true,
+  "sensitive": true,
+  "acceptance": "保留默认模型和原草稿，历史与记忆按模型和账号隔离，明确复制时新建对话且不发送。请求中锁定切换，失效授权不可执行。",
+  "rollback": "回退本次合并提交"
+}
