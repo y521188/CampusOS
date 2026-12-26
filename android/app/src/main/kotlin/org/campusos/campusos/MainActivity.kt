@@ -42,6 +42,33 @@ class MainActivity : FlutterActivity() {
     private var research: PublicResearch? = null
     private val loginCode = 4192
     private var reading = false
+    private var cxMode = false
+
+    private fun study(args: Map<*,*>?, reply: MethodChannel.Result) {
+        val mode = args?.get("mode") as? String
+        val ticket = args?.get("ticket") as? String
+        val plan = args?.get("plan") as? String
+        val reviewingDraft = mode == "draft"
+        if (pending != null || Build.VERSION.SDK_INT < 28 || isFinishing || isDestroyed ||
+            !hasWindowFocus() || mode !in listOf("courses","tasks","sheet","draft") ||
+            args?.keys != (if(reviewingDraft) setOf("mode","ticket","plan") else setOf("mode")) ||
+            reviewingDraft && (ticket?.matches(Regex("[a-f0-9-]{36}")) != true ||
+                plan == null || plan.length !in 9..4096)) return reply.success(null)
+        val request = Intent(this,ChaoxingLogin::class.java)
+            .putExtra("cx",mode).putExtra("cxTask",ticket).putExtra("cxPlan",plan)
+            .putExtra("title","学习通")
+            .putStringArrayListExtra("domains",arrayListOf("passport2.chaoxing.com","i.chaoxing.com",
+                "i.mooc.chaoxing.com","mooc1.chaoxing.com","mooc1-1.chaoxing.com","mooc2-ans.chaoxing.com"))
+        pending = reply
+        cxMode = true
+        try {
+            startActivityForResult(request,loginCode)
+        } catch (_: Exception) {
+            pending = null
+            cxMode = false
+            reply.success(null)
+        }
+    }
 
     override fun configureFlutterEngine(engine: FlutterEngine) {
         super.configureFlutterEngine(engine)
@@ -69,6 +96,7 @@ class MainActivity : FlutterActivity() {
                     }
                     return@setMethodCallHandler result.success(prefs.getString("theme", "system"))
                 }
+                if (call.method == "cx") return@setMethodCallHandler study(call.arguments as? Map<*,*>,result)
                 if (call.method !in setOf("open", "readPage")) return@setMethodCallHandler result.notImplemented()
                 val target = when (call.argument<String>("campus")) {
                     "chaoxing" -> ChaoxingLogin::class.java
@@ -100,7 +128,10 @@ class MainActivity : FlutterActivity() {
         if (requestCode == loginCode) {
             val reply = pending
             pending = null
-            if (reading) {
+            if (cxMode) {
+                cxMode = false
+                reply?.success(if(resultCode==RESULT_OK) data?.getStringExtra("cxData") else null)
+            } else if (reading) {
                 reply?.success(if (resultCode == RESULT_OK) data?.getStringExtra("page") else null)
             } else {
                 val hint = data?.getStringExtra("hint")
