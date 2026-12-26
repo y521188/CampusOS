@@ -1,0 +1,17 @@
+{
+  "feature": "mobile-keyboard",
+  "type": "SEC",
+  "goal": "恢复首页和普通文本框的手机键盘输入，首页问题可带入模型对话核对",
+  "files": [
+    "lib/presentation/chat_archive.dart",
+    "lib/presentation/home.dart",
+    "lib/presentation/model_chat.dart",
+    "lib/presentation/study_documents.dart",
+    "lib/presentation/web_research.dart",
+    "test/mobile_keyboard_test.dart"
+  ],
+  "visible": true,
+  "sensitive": true,
+  "acceptance": "首页点击可输入，点箭头仅带入新对话，未配置或忙时保留草稿。演示和已有模型草稿独立。普通文本框允许中文候选，关闭纠错和个性化学习请求，凭据输入与发送确认保持原样。",
+  "rollback": "回退本次合并提交并保留历史清单"
+}

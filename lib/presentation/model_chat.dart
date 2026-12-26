@@ -30,6 +30,8 @@ class ModelSession {
   }
 
   final _chats = <ModelChoice, _Chats>{};
+  _Chats _chatsFor(ModelChoice choice) =>
+      _chats.putIfAbsent(choice, _Chats.new);
 }
 
 class _Conversation {
@@ -227,7 +229,7 @@ class _ModelSettingsState extends State<ModelSettings> {
               TextFormField(
                 controller: model,
                 autocorrect: false,
-                enableSuggestions: false,
+                enableIMEPersonalizedLearning: false,
                 decoration: const InputDecoration(
                   labelText: '模型名',
                   helperText: '填写服务商提供的模型 ID，勿填密钥',
@@ -246,7 +248,7 @@ class _ModelSettingsState extends State<ModelSettings> {
                 TextFormField(
                   controller: account,
                   autocorrect: false,
-                  enableSuggestions: false,
+                  enableIMEPersonalizedLearning: false,
                   decoration: const InputDecoration(
                     labelText: 'Cloudflare 账号编号',
                   ),
@@ -283,15 +285,38 @@ class _ModelSettingsState extends State<ModelSettings> {
   );
 }
 
-Future<void> modelChat(BuildContext c, ModelSession session) async {
+Future<void> modelChat(
+  BuildContext c,
+  ModelSession session, {
+  TextEditingController? homeDraft,
+}) async {
+  final question = homeDraft?.text;
   if (session.selected == null) {
     await Navigator.push<void>(
       c,
       MaterialPageRoute(builder: (_) => ModelSettings(session)),
     );
   }
-  if (!c.mounted || ModelScope.of(c) != session || session.selected == null) {
+  final choice = session.selected;
+  if (!c.mounted ||
+      ModalRoute.isCurrentOf(c) != true ||
+      ModelScope.of(c) != session ||
+      choice == null ||
+      !session.providers.contains(choice.provider)) {
     return;
+  }
+  if (homeDraft != null && question != null) {
+    if (question.trim().isEmpty || homeDraft.text != question) return;
+    final chats = session._chatsFor(choice);
+    if (chats.busy.value) {
+      ScaffoldMessenger.of(c)
+          .showSnackBar(const SnackBar(content: Text('模型对话正忙，草稿已保留，请稍后重试。')));
+      return;
+    }
+    // Keep the previous thread, its draft and tool selection separate.
+    chats.open(null);
+    chats.current.draft = question;
+    homeDraft.clear();
   }
   await Navigator.push<void>(
     c,
@@ -308,7 +333,7 @@ class _Chat extends StatefulWidget {
 
 class _ChatState extends State<_Chat> {
   late final choice = widget.session.selected!;
-  late final chats = widget.session._chats.putIfAbsent(choice, _Chats.new);
+  late final chats = widget.session._chatsFor(choice);
   late final input = TextEditingController(text: chats.current.draft);
   bool get busy => chats.busy.value;
   String? get error => chats.current.error;
@@ -749,7 +774,8 @@ class _ChatState extends State<_Chat> {
                                 controller: input,
                                 readOnly: busy,
                                 autocorrect: false,
-                                enableSuggestions: false,
+                                // On Android, disabling suggestions also marks
+                                // ordinary text as a visible password.
                                 enableIMEPersonalizedLearning: false,
                                 minLines: 1,
                                 maxLines: 3,

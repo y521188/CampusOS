@@ -310,7 +310,6 @@ class _ManagerState extends State<_Manager> {
                 hintText: '搜索提问和回答',
               ),
               onChanged: (text) => setState(() => query = text.trim()),
-              enableSuggestions: false,
               autocorrect: false,
               enableIMEPersonalizedLearning: false,
             ),
@@ -365,7 +364,6 @@ class _ManagerState extends State<_Manager> {
       TextField(
         controller: editor,
         enabled: !busy,
-        enableSuggestions: false,
         autocorrect: false,
         enableIMEPersonalizedLearning: false,
         maxLength: 120,
