@@ -67,13 +67,17 @@ internal class ModelGrant(private val now: () -> Long) {
                 """https?://|cookie\s*[:=]|bearer\s+|(?:password|token|密码|密钥)\s*[:=：]|[\w.-]+@[\w.-]+\.\w+|1[3-9]\d{9}|sk-[\w-]{10,}""",
                 RegexOption.IGNORE_CASE
             )
+            private val modelId = Regex("[a-zA-Z0-9@][a-zA-Z0-9._:/@-]{0,159}")
+            fun validModel(provider: String, model: String) =
+                provider in providers && modelId.matches(model) &&
+                    (provider != "gemini" || model.matches(Regex("[a-zA-Z0-9][a-zA-Z0-9_.-]{0,127}")))
+
             fun parse(args: Map<*, *>): Request? {
                 val provider = args["provider"] as? String ?: return null
                 val model = args["model"] as? String ?: return null
                 val question = args["question"] as? String ?: return null
                 val account = args["account"]
-                if (provider !in providers || !model.matches(Regex("[a-zA-Z0-9@][a-zA-Z0-9._:/@-]{0,159}")) ||
-                    (provider == "gemini" && !model.matches(Regex("[a-zA-Z0-9][a-zA-Z0-9_.-]{0,127}"))) ||
+                if (!validModel(provider, model) ||
                     question.length !in 1..8000 || question.isBlank() || blocked.containsMatchIn(question) ||
                     question.any { (it.isISOControl() && it !in "\n\t\r") ||
                         it in '\u202a'..'\u202e' || it in '\u2066'..'\u2069' } ||

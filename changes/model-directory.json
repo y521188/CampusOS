@@ -1,0 +1,17 @@
+{
+  "feature": "model-directory",
+  "type": "SEC",
+  "goal": "为模型设置提供三家固定目录的只读查询和可清除的本机选择偏好",
+  "files": [
+    "android/app/src/main/kotlin/org/campusos/campusos/MainActivity.kt",
+    "android/app/src/main/kotlin/org/campusos/campusos/ModelCatalog.kt",
+    "android/app/src/main/kotlin/org/campusos/campusos/ModelDirectory.kt",
+    "android/app/src/main/kotlin/org/campusos/campusos/ModelGrant.kt",
+    "android/app/src/main/kotlin/org/campusos/campusos/ModelPreference.kt",
+    "test/model_directory_test.dart"
+  ],
+  "visible": true,
+  "sensitive": true,
+  "acceptance": "仅查询用户选择的服务商，密钥留在原生一次性窗口，仅加密记住服务商与模型 ID。取消及后台切换中止查询。",
+  "rollback": "回退本次服务桥接提交，设置页仍可手填模型"
+}
