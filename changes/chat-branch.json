@@ -1,0 +1,14 @@
+{
+  "feature": "chat-branch",
+  "type": "SEC",
+  "goal": "从已完成回答新建当前模型的独立对话分支",
+  "files": [
+    "lib/presentation/model_chat.dart",
+    "lib/presentation/reply_actions.dart",
+    "test/chat_branch_test.dart"
+  ],
+  "visible": true,
+  "sensitive": true,
+  "acceptance": "仅在本机历史可用时展示，确认后复制到选中轮为止的完整问答。保留记忆开关及原对话草稿，后续轮次、待发草稿与工具结果不复制，不发模型请求。过期或保存失败时不切换。",
+  "rollback": "回退本次合并，分支仍可作为普通对话查看和独立删除"
+}

@@ -3,7 +3,7 @@ import 'package:flutter/services.dart';
 
 import 'design.dart';
 
-/// This control can only add visible text to the current draft or copy it.
+/// Local drafts, clipboard writes and explicitly confirmed conversation copies.
 /// It never sends a request, rewrites an existing turn or reads the clipboard.
 class ReplyActions extends StatelessWidget {
   const ReplyActions({
@@ -13,12 +13,14 @@ class ReplyActions extends StatelessWidget {
     required this.draft,
     required this.current,
     required this.append,
+    this.branch,
   });
 
   final String question, answer;
   final String Function() draft;
   final bool Function() current;
   final ValueChanged<String> append;
+  final VoidCallback? branch;
 
   Future<void> copy(BuildContext context) async {
     if (!current()) return;
@@ -61,6 +63,8 @@ class ReplyActions extends StatelessWidget {
         (Icons.copy_rounded, '复制回答原文', () => copy(context)),
         (Icons.format_quote_rounded, '引用回答', () => compose(context, true)),
         (Icons.edit_outlined, '重新编辑问题', () => compose(context, false)),
+        if (branch case final fork?)
+          (Icons.call_split_rounded, '从这里新建对话', fork),
       ])
         IconButton(
           tooltip: label,

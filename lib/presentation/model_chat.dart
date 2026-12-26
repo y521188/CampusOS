@@ -594,7 +594,7 @@ class _ChatState extends State<_Chat> {
                             : Icons.edit_note_rounded,
                       ),
                       title: Text(
-                        entry.title,
+                        entry.customTitle ?? entry.title,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                       ),
@@ -654,12 +654,84 @@ class _ChatState extends State<_Chat> {
     insertExcerpt(excerpt);
   }
 
-  Widget actionsFor(StudyTurn pair) {
+  Future<void> branchAt(int index) async {
+    final group = chats;
+    final thread = group.current;
+    final store = group.archive;
+    final before = input.text;
+    final selection = widget.session._selection;
+    bool valid() =>
+        mounted &&
+        chats == group &&
+        selection == widget.session._selection &&
+        current(thread, before) &&
+        index >= 0 &&
+        index < thread.history.length;
+    if (store == null || busy || !valid()) return;
+    final count = thread.history.length - index;
+    final focus = thread.history[index];
+    final approved = await showDialog<bool>(
+      context: context,
+      builder: (c) => AlertDialog(
+        scrollable: true,
+        title: const Text('从这里新建对话？'),
+        content: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(focus.question, maxLines: 2, overflow: TextOverflow.ellipsis),
+            const SizedBox(height: 12),
+            Text('复制到此为止的 $count 轮问答，沿用记忆开关。原对话和草稿会保留。'),
+            const SizedBox(height: 8),
+            const Text('新对话独立保存在本机。以后删除原对话时，副本也要单独删除。'),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(c),
+            child: const Text('取消'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(c, true),
+            child: const Text('新建分支'),
+          ),
+        ],
+      ),
+    );
+    if (approved != true ||
+        busy ||
+        !valid() ||
+        count != thread.history.length - index ||
+        focus != thread.history[index]) {
+      return;
+    }
+    final name = focus.question.trim().split('\n').first.characters.take(22);
+    final copy = _Conversation()
+      ..useNotes = thread.useNotes
+      ..customTitle = '分支 · 第 $count 轮 · $name'
+      ..history.addAll(thread.history.skip(index));
+    group.busy.value = true;
+    try {
+      group.remember();
+      await store.save([copy.archive(), ...group.snapshot]);
+      group.recent.insert(0, copy);
+    } catch (_) {
+      if (valid()) {
+        setState(() => error = '无法保存分支，请检查本机存储空间或历史容量。');
+      }
+      return;
+    } finally {
+      group.busy.value = false;
+    }
+    if (valid()) switchChat(copy);
+  }
+
+  Widget actionsFor(StudyTurn pair, int index) {
     final thread = chats.current;
     final epoch = widget.session._selection;
     return ReplyActions(
       question: pair.question,
       answer: pair.answer,
+      branch: chats.archive == null ? null : () => branchAt(index),
       draft: () => input.text,
       current: () =>
           mounted &&
@@ -945,7 +1017,7 @@ class _ChatState extends State<_Chat> {
                                 ),
                               ),
                               if (!busy && history[i].answer.isNotEmpty)
-                                actionsFor(history[i]),
+                                actionsFor(history[i], i),
                             ],
                           ),
                         ),
