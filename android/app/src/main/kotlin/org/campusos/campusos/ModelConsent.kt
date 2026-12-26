@@ -58,7 +58,9 @@ internal class ModelConsent(private val host: Activity) {
             if (call.method !in setOf("confirmText","confirmStudy")) return@setMethodCallHandler reply.notImplemented()
             if (sender == null || cancelPrompt != null || !ready()) return@setMethodCallHandler reply.success(null)
             cancel()
-            val request = (call.arguments as? Map<*, *>)?.let { ModelGrant.Request.parse(it) }
+            val request = (call.arguments as? Map<*, *>)?.let {
+                ModelGrant.Request.parse(it, allowEffort = call.method == "confirmText")
+            }
                 ?: return@setMethodCallHandler reply.success(null)
             val study = if (call.method == "confirmStudy") {
                 try { StudyPacket.create(request, call.arguments as Map<*, *>) }
@@ -86,6 +88,18 @@ internal class ModelConsent(private val host: Activity) {
                 fun line(value: String) { addView(TextView(host).apply { text = value; textSize = 16f }) }
                 line("服务商  ${request.provider}")
                 line("模型  ${request.model}")
+                request.effort?.let { effort ->
+                    val label = when (effort) {
+                        "none" -> "关闭"
+                        "low" -> "低"
+                        "medium" -> "中"
+                        "high" -> "高"
+                        "xhigh" -> "超高"
+                        "max" -> "最高"
+                        else -> error("Unsupported effort")
+                    }
+                    line("推理强度  $label ($effort)")
+                }
                 if (account != null) line("账号编号  $account")
                 line("\n本次发送原文")
                 line(request.question)
