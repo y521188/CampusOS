@@ -1,0 +1,13 @@
+{
+  "feature": "cx-answers",
+  "type": "SEC",
+  "goal": "核对题目、批量请求模型讲解和逐题勾选草稿",
+  "files": [
+    "lib/presentation/cx_paper.dart",
+    "test/cx_paper_test.dart"
+  ],
+  "visible": true,
+  "sensitive": true,
+  "acceptance": "用户逐次授权发送核对过的题目；回答只作建议，跳过已有答案、媒体和不完整题目，已有作答时仅展示草稿并说明限制，原先全空白时可在手动勾选后只读复核",
+  "rollback": "先撤下依赖此项的入口，再回退本次合并提交"
+}
