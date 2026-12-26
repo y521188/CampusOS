@@ -41,6 +41,17 @@ final class AndroidHost implements SessionHost {
         if (stream) 'stream': true,
       });
 
+  static Future<String?> confirmAgent(Map<String, String> fields) =>
+      const MethodChannel('org.campusos/consent')
+          .invokeMethod<String>('confirmAgent', fields);
+
+  static Future<Map<String, String>?> approvedAgentPost(
+    Map<String, String> fields,
+  ) =>
+      const MethodChannel('org.campusos/approved_model')
+          .invokeMapMethod<String, String>('ask', fields)
+          .timeout(const Duration(seconds: 65));
+
   @override
   Future<SessionHint> visit(
     Campus platform,
