@@ -35,6 +35,8 @@ class ModelSession {
     this.reasoningLevels,
     this.requestStream,
     this.supportsStream,
+    this.requestAgentTools,
+    this.supportsAgentTools,
   }) : providers = List.unmodifiable(ids.where(_labels.containsKey).toSet());
   final List<String> providers;
   final Future<ApprovedSend?> Function(ModelChoice, String) requestApproval;
@@ -44,6 +46,9 @@ class ModelSession {
   final Future<ApprovedStream?> Function(ModelChoice, String, String?)?
   requestStream;
   final bool Function(String, String)? supportsStream;
+  final Future<AgentOperation?> Function(ModelChoice, AgentPlan, String?)?
+  requestAgentTools;
+  final bool Function(String, String, String?)? supportsAgentTools;
   ModelChoice? _selected;
   int _selection = 0;
   ModelChoice? get selected => _selected;
@@ -580,8 +585,18 @@ class _ChatState extends State<_Chat> {
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    if (ModelScope.of(context) != widget.session ||
-        ModalRoute.isCurrentOf(context) != true) {
+    final detached = ModelScope.of(context) != widget.session;
+    if (detached && task != null) {
+      final owner = chats;
+      task!.stop(RunIssue.changed);
+      task = null;
+      owner.current.error = '模型服务已切换，任务已停止。草稿已保留。';
+      // A replaced host must retire pending results even if it later returns.
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        owner.busy.value = false;
+      });
+    }
+    if (detached || ModalRoute.isCurrentOf(context) != true) {
       _revision++;
       final stop = stopReply;
       if (stop != null) Future.microtask(stop);
@@ -890,20 +905,31 @@ class _ChatState extends State<_Chat> {
     if (chats.current.continuous) {
       final thread = chats.current;
       final selection = widget.session._selection;
+      final session = widget.session;
+      final source = choice;
+      final generation = chats.generation;
+      final effortGeneration = thread.effortGeneration;
+      final native = nativeTools;
       try {
         // The web form covers this route while the user checks a source.
-        _taskCurrent = () =>
+        bool owns() =>
             mounted &&
-            ModelScope.of(context) == widget.session &&
+            widget.session == session &&
+            ModelScope.of(context) == session &&
+            sameSelection &&
+            choice == source &&
             widget.session._selection == selection &&
+            chats.generation == generation &&
+            thread.effortGeneration == effortGeneration &&
             chats.current == thread &&
+            (!native || nativeTools) &&
             input.text == question;
+        _taskCurrent = owns;
         task = AgentRun(
           question,
           agentTools,
-          () =>
-              current(thread, question) &&
-              widget.session._selection == selection,
+          () => owns() && current(thread, question),
+          nativeTools: native,
         );
         completed = null;
         chats.busy.value = true;
@@ -1083,11 +1109,63 @@ class _ChatState extends State<_Chat> {
 
   late bool Function() _taskCurrent;
 
+  bool get nativeTools {
+    final session = widget.session;
+    final effort = chats.current.selectedEffort;
+    return choice.provider == 'deepseek' &&
+        choice.model == 'deepseek-flash' &&
+        choice.account == null &&
+        effort == 'none' &&
+        session._levels(choice).contains(effort) &&
+        session.requestAgentTools != null &&
+        session.supportsAgentTools?.call(
+              choice.provider,
+              choice.model,
+              effort,
+            ) ==
+            true;
+  }
+
+  int _agentGrant = 0;
+
+  Future<AgentOperation?> prepareAgent(AgentRun run, AgentPlan plan) async {
+    final revision = _revision;
+    final grant = ++_agentGrant;
+    bool valid() =>
+        mounted &&
+        task == run &&
+        run.nativeTools &&
+        run.phase == RunPhase.planning &&
+        plan.goal == run.goal &&
+        plan.tools.length == run.tools.length &&
+        plan.tools.toSet().containsAll(run.tools.keys) &&
+        _revision == revision &&
+        grant == _agentGrant &&
+        _taskCurrent() &&
+        ModalRoute.isCurrentOf(context) == true;
+    if (!valid()) return null;
+    final approved = await widget.session.requestAgentTools!(
+      choice,
+      plan,
+      chats.current.selectedEffort,
+    );
+    if (approved == null || !valid()) return null;
+    var used = false;
+    return () async {
+      if (used || !valid()) return null;
+      used = true;
+      final decision = await approved();
+      return valid() ? decision : null;
+    };
+  }
+
   Widget active(AgentRun run) => AgentCard(
     key: ObjectKey(run),
     current: _taskCurrent,
     run: run,
+    prepareTools: run.nativeTools ? (plan) => prepareAgent(run, plan) : null,
     prepare: (text) async {
+      if (run.nativeTools) return null;
       final send = await prepare(text);
       return send == null ? null : () async => (await send()).answer;
     },
@@ -1269,7 +1347,9 @@ class _ChatState extends State<_Chat> {
                             avatar: const Icon(Icons.build_outlined, size: 16),
                             label: Text(
                               chats.current.continuous
-                                  ? '连续任务 · 不带记忆'
+                                  ? nativeTools
+                                        ? '多轮工具 · 不带记忆'
+                                        : '连续任务 · 不带记忆'
                                   : '本轮工具 · 不带记忆',
                             ),
                             onDeleted: busy

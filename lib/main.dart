@@ -38,6 +38,8 @@ Widget configuredCampusApp(
     reasoningLevels: reasoningLevels,
     requestStream: approveModelStream,
     supportsStream: supportsModelStream,
+    requestAgentTools: approveAgentTools,
+    supportsAgentTools: supportsAgentTools,
   ),
   child: CampusApp(workspace: mobileWorkspace(), mode: mode, style: style),
 );

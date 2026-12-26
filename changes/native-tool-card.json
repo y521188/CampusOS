@@ -1,0 +1,15 @@
+{
+  "feature": "native-tool-card",
+  "type": "SEC",
+  "goal": "在已支持且明确关闭推理的 DeepSeek Flash 连续任务中逐步核对多轮工具提议与结果",
+  "files": [
+    "lib/main.dart",
+    "lib/presentation/agent_card.dart",
+    "lib/presentation/model_chat.dart",
+    "test/native_tool_card_test.dart"
+  ],
+  "visible": true,
+  "sensitive": true,
+  "acceptance": "仅明确关闭推理且接口可用的 deepseek-flash 标示多轮工具。每一步等用户确认，结果核对后才可请求下一步。暂停、换模型或取消时不复用旧许可、不自动重发或降级，其他模型和档位沿用原路径。",
+  "rollback": "回退本次合并提交"
+}
