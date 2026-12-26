@@ -1,3 +1,4 @@
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 
 import '../contracts/campus.dart' show StudyTask;
@@ -72,6 +73,52 @@ class _CampusAppState extends State<CampusApp> {
   WorkInbox? _inbox;
   Object _scope = Object();
 
+  // Only track touches that started outside the active text field. Let
+  // buttons, text selection and scrollables handle the same gesture.
+  EditableTextTapOutsideIntent? _outside;
+
+  Object? _beginTouch(EditableTextTapOutsideIntent intent) {
+    final node = intent.focusNode;
+    if (intent.pointerDownEvent.kind != PointerDeviceKind.touch) {
+      node.unfocus();
+    } else {
+      final editor = node.context
+          ?.findAncestorWidgetOfExactType<EditableText>();
+      if (editor?.readOnly == false) _outside = intent;
+    }
+    return null;
+  }
+
+  void _finishTouch(PointerEvent event) {
+    final intent = _outside;
+    if (intent == null || event.pointer != intent.pointerDownEvent.pointer) {
+      return;
+    }
+    if (event is PointerMoveEvent) {
+      final slop =
+          MediaQuery.gestureSettingsOf(context).touchSlop ?? kTouchSlop;
+      final delta = event.position - intent.pointerDownEvent.position;
+      if (delta.distance <= slop) return;
+    }
+    _outside = null;
+    if (event is! PointerCancelEvent && intent.focusNode.hasPrimaryFocus) {
+      intent.focusNode.unfocus();
+    }
+  }
+
+  Widget _keyboardArea(BuildContext c, Widget? child) => Listener(
+    onPointerMove: _finishTouch,
+    onPointerUp: _finishTouch,
+    onPointerCancel: _finishTouch,
+    child: Actions(
+      actions: {
+        EditableTextTapOutsideIntent:
+            CallbackAction<EditableTextTapOutsideIntent>(onInvoke: _beginTouch),
+      },
+      child: UpdateHost(child: child!),
+    ),
+  );
+
   @override
   void didUpdateWidget(CampusApp oldWidget) {
     super.didUpdateWidget(oldWidget);
@@ -103,7 +150,7 @@ class _CampusAppState extends State<CampusApp> {
           theme: theme(Brightness.light, glass(c)),
           darkTheme: theme(Brightness.dark, glass(c)),
           themeMode: value,
-          builder: (_, child) => UpdateHost(child: child!),
+          builder: _keyboardArea,
           home: Home(widget.workspace, mode),
         ),
       ),
@@ -134,12 +181,15 @@ class Home extends StatefulWidget {
 class _HomeState extends State<Home> {
   Workspace get data => widget.data;
   final input = TextEditingController();
+  final homeDraft = TextEditingController();
+  TextEditingController get composerInput => data.preview ? input : homeDraft;
   final scroll = ScrollController();
   final focus = FocusNode();
   bool expanded = true;
   @override
   void dispose() {
     input.dispose();
+    homeDraft.dispose();
     scroll.dispose();
     focus.dispose();
     super.dispose();
@@ -341,6 +391,7 @@ class _HomeState extends State<Home> {
             FilledButton(
               style: FilledButton.styleFrom(minimumSize: const Size(224, 52)),
               onPressed: () async {
+                focus.unfocus();
                 WorkScope.of(c)?.clear();
                 await data.startDemo();
                 if (mounted) {
@@ -492,12 +543,19 @@ class _HomeState extends State<Home> {
             padding: const EdgeInsets.only(left: pageInset),
             child: chip,
           ),
-        inputBar(c, glass(c) ? chip : null, radius),
+        TextFieldTapRegion(
+          child: inputBar(c, glass(c) ? chip : null, radius, ModelScope.of(c)),
+        ),
       ],
     );
   }
 
-  Widget inputBar(BuildContext c, Widget? chip, double radius) => Padding(
+  Widget inputBar(
+    BuildContext c,
+    Widget? chip,
+    double radius,
+    ModelSession? session,
+  ) => Padding(
     key: const ValueKey('composer'),
     padding: const EdgeInsets.fromLTRB(pageInset, 6, pageInset, pageInset),
     child: DecoratedBox(
@@ -523,33 +581,47 @@ class _HomeState extends State<Home> {
                 children: [
                   Expanded(
                     child: TextField(
+                      key: ValueKey(data.preview),
                       focusNode: focus,
-                      controller: input,
-                      enabled: data.preview,
+                      controller: composerInput,
+                      autocorrect: false,
+                      enableIMEPersonalizedLearning: false,
                       maxLines: 4,
                       minLines: 1,
-                      onChanged: (value) => data.current.draft = value,
+                      onChanged: data.preview
+                          ? (value) => data.current.draft = value
+                          : null,
                       decoration: InputDecoration(
                         border: InputBorder.none,
                         hintStyle: TextStyle(fontSize: 16, color: muted(c)),
-                        hintText: !data.preview
-                            ? '进入演示后可以体验对话'
-                            : '输入问题，或点选上方作业',
+                        hintText: data.preview
+                            ? '输入问题，或点选上方作业'
+                            : session == null
+                            ? '模型不可用，可先体验演示'
+                            : '输入问题，带到模型对话',
                       ),
                     ),
                   ),
                   ValueListenableBuilder(
-                    valueListenable: input,
-                    builder: (context, value, child) => IconButton.filled(
-                      tooltip: '发送',
-                      onPressed:
-                          data.preview &&
-                              value.text.trim().isNotEmpty &&
-                              !data.current.busy
-                          ? send
-                          : null,
-                      icon: const Icon(Icons.arrow_upward_rounded),
-                    ),
+                    valueListenable: composerInput,
+                    builder: (context, value, child) {
+                      VoidCallback? action;
+                      if (value.text.trim().isNotEmpty) {
+                        if (data.preview) {
+                          if (!data.current.busy) action = send;
+                        } else if (session != null) {
+                          action = () {
+                            focus.unfocus();
+                            modelChat(c, session, homeDraft: homeDraft);
+                          };
+                        }
+                      }
+                      return IconButton.filled(
+                        tooltip: data.preview ? '发送' : '带到模型对话',
+                        onPressed: action,
+                        icon: const Icon(Icons.arrow_upward_rounded),
+                      );
+                    },
                   ),
                 ],
               ),

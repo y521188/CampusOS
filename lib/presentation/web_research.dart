@@ -246,7 +246,6 @@ class _ResearchState extends State<_Research> with WidgetsBindingObserver {
             controller: field,
             enabled: !busy,
             autocorrect: false,
-            enableSuggestions: false,
             enableIMEPersonalizedLearning: false,
             minLines: 1,
             maxLines: 4,
@@ -377,7 +376,7 @@ class _ReviewState extends State<_Review> {
               textAlignVertical: TextAlignVertical.top,
               decoration: const InputDecoration(border: OutlineInputBorder()),
               autocorrect: false,
-              enableSuggestions: false,
+              enableIMEPersonalizedLearning: false,
             ),
             const SizedBox(height: 10),
             ValueListenableBuilder(

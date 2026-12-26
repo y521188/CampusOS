@@ -211,7 +211,6 @@ class _ReviewState extends State<_Review> {
                     maxLength: 30000,
                     maxLengthEnforcement: MaxLengthEnforcement.enforced,
                     autocorrect: false,
-                    enableSuggestions: false,
                     enableIMEPersonalizedLearning: false,
                     decoration: InputDecoration(
                       hintText: '本页没有可用文字，可手动输入或切换页面',

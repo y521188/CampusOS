@@ -110,7 +110,7 @@ class _ModelPickerState extends State<ModelPicker> {
                 controller: search,
                 enabled: rows.isNotEmpty,
                 autocorrect: false,
-                enableSuggestions: false,
+                enableIMEPersonalizedLearning: false,
                 onChanged: (_) => setState(() {}),
                 decoration: InputDecoration(
                   prefixIcon: const Icon(Icons.search),
