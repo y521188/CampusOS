@@ -13,6 +13,7 @@ import 'model_picker.dart';
 import 'partial_reply.dart';
 import 'phone_control.dart';
 import 'study_agent.dart';
+import 'task_tools.dart';
 import 'voice_composer.dart';
 
 typedef ModelChoice = ({String provider, String model, String? account});
@@ -159,7 +160,8 @@ class _Conversation {
     _tools = value;
   }
 
-  bool continuous = false;
+  Set<TaskTool>? taskTools;
+  bool get continuous => taskTools != null;
   String? error;
 
   bool get empty => history.isEmpty && draft.trim().isEmpty && partial == null;
@@ -868,18 +870,43 @@ class _ChatState extends State<_Chat> {
       return;
     }
     if (action == StudyAction.tools) {
-      thread.continuous = false;
+      thread.taskTools = null;
       setState(() => thread.tools = !thread.tools);
       return;
     }
     if (action == StudyAction.continuous) {
       thread.tools = false;
-      setState(() => thread.continuous = true);
+      setState(() => thread.taskTools ??= TaskTool.defaults);
       return;
     }
     final excerpt = await studyExcerpt(context, action);
     if (!mounted || excerpt == null || busy || !current(thread, before)) return;
     insertExcerpt(excerpt);
+  }
+
+  Future<void> chooseTaskTools() async {
+    if (!mounted || busy) return;
+    final session = widget.session;
+    final thread = chats.current;
+    final selected = thread.taskTools;
+    final draft = input.text;
+    final source = choice;
+    final generation = chats.generation;
+    final effort = thread.effortGeneration;
+    bool valid() =>
+        mounted &&
+        !busy &&
+        widget.session == session &&
+        choice == source &&
+        generation == chats.generation &&
+        effort == thread.effortGeneration &&
+        identical(thread.taskTools, selected) &&
+        current(thread, draft);
+    if (selected == null || !valid()) return;
+    FocusScope.of(context).unfocus();
+    final next = await pickTaskTools(context, selected);
+    if (next == null || next.isEmpty || !valid()) return;
+    setState(() => thread.taskTools = next);
   }
 
   void insertExcerpt(String excerpt) {
@@ -927,13 +954,13 @@ class _ChatState extends State<_Chat> {
         _taskCurrent = owns;
         task = AgentRun(
           question,
-          agentTools,
+          TaskTool.catalogue(thread.taskTools!),
           () => owns() && current(thread, question),
           nativeTools: native,
         );
         completed = null;
         chats.busy.value = true;
-        thread.continuous = false;
+        thread.taskTools = null;
         error = null;
       } on FormatException {
         error = '请精简到 1800 字以内，去掉链接和敏感内容。';
@@ -1344,20 +1371,33 @@ class _ChatState extends State<_Chat> {
                         Align(
                           alignment: Alignment.centerLeft,
                           child: InputChip(
-                            avatar: const Icon(Icons.build_outlined, size: 16),
+                            avatar: Icon(
+                              chats.current.continuous
+                                  ? Icons.tune
+                                  : Icons.build_outlined,
+                              size: 16,
+                            ),
                             label: Text(
                               chats.current.continuous
-                                  ? nativeTools
-                                        ? '多轮工具 · 不带记忆'
-                                        : '连续任务 · 不带记忆'
+                                  ? '${nativeTools ? '多轮工具 · 已选' : '连续任务 · 工具'} '
+                                        '${chats.current.taskTools!.length}/${TaskTool.values.length} · 不带记忆'
                                   : '本轮工具 · 不带记忆',
                             ),
+                            tooltip: chats.current.continuous
+                                ? '选择本次任务可用工具'
+                                : null,
+                            onPressed:
+                                chats.current.continuous &&
+                                    !busy &&
+                                    sameSelection
+                                ? chooseTaskTools
+                                : null,
                             onDeleted: busy
                                 ? null
-                                : () => setState(
-                                    () => chats.current.tools =
-                                        chats.current.continuous = false,
-                                  ),
+                                : () => setState(() {
+                                    chats.current.tools = false;
+                                    chats.current.taskTools = null;
+                                  }),
                           ),
                         ),
                       if (marker != null && compact)
