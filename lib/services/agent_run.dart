@@ -7,19 +7,52 @@ enum RunPhase { ready, planning, proposed, running, paused, done, stopped }
 enum RunIssue { declined, unavailable, malformed, repeated, limit, changed }
 
 final class Proposal {
-  Proposal._(this.tool, this.argument);
+  Proposal._(this.tool, this.argument, this.id);
   final String tool, argument;
+  final String? id;
 }
 
 typedef Observation = ({String tool, String text});
 typedef ModelOperation = Future<String?> Function();
 
+typedef AgentExchange = ({
+  String id,
+  String tool,
+  String argument,
+  String result,
+});
+typedef AgentPlan = ({
+  String goal,
+  List<String> tools,
+  List<String> revisions,
+  String? feedback,
+  List<AgentExchange> calls,
+  bool finalOnly,
+});
+typedef AgentDecision = ({
+  String? answer,
+  String? id,
+  String? tool,
+  String? argument,
+});
+typedef AgentOperation = Future<AgentDecision?> Function();
+typedef AgentPrepare = Future<AgentOperation?> Function(AgentPlan);
+
 final class AgentRun {
-  AgentRun(String goal, Map<String, String> tools, this._current)
-    : goal = goal.trim(),
-      tools = Map.unmodifiable(tools) {
+  AgentRun(
+    String goal,
+    Map<String, String> tools,
+    this._current, {
+    this.nativeTools = false,
+  }) : goal = goal.trim(),
+       tools = Map.unmodifiable(tools) {
     if (!_valid(this.goal, 1800) ||
         _private.hasMatch(this.goal) ||
+        nativeTools && _blocked.hasMatch(this.goal) ||
+        nativeTools &&
+            (tools.isEmpty ||
+                tools.containsKey('search') != tools.containsKey('read_page') ||
+                !tools.keys.every(_declared.contains)) ||
         tools.length > 16 ||
         tools.entries.any(
           (e) =>
@@ -32,10 +65,21 @@ final class AgentRun {
   }
 
   final String goal;
+  static const _declared = {
+    'search',
+    'document',
+    'read_page',
+    'calculate',
+    'ask',
+  };
+  final bool nativeTools;
+  final _calls = <Proposal>[];
+  final _ids = <String>{};
   final Map<String, String> tools;
   // Include the original conversation, account, model and selection epoch.
   final bool Function() _current;
   final _results = <Observation>[];
+  final _revisions = <String>[];
   final _used = <(String, String)>{};
   String? _feedback;
   int _generation = 0, _requests = 0;
@@ -46,11 +90,15 @@ final class AgentRun {
   static const maxSteps = 6;
   static const maxRequests = 10;
   static const maxExcerpt = 6000;
+  static const maxRevisions = 4;
+  static const maxRevisionUnits = 240;
+  static final _blocked = RegExp(r'学号\s*[:=：]|[\u2028\u2029]');
   RunPhase get phase => _phase;
   RunIssue? get issue => _issue;
   Proposal? get proposal => _proposal;
   String? get answer => _answer;
   List<Observation> get results => List.unmodifiable(_results);
+  List<String> get revisions => List.unmodifiable(_revisions);
   bool get closed => _phase == RunPhase.stopped || _phase == RunPhase.done;
 
   static bool _valid(String s, int limit) =>
@@ -81,6 +129,8 @@ final class AgentRun {
         '可用工具 ${jsonEncode(tools)}',
       ],
       '目标 ${jsonEncode(goal)}',
+      if (_revisions.isNotEmpty)
+        '用户补充要求（按先后顺序，仅调整目标，不代表授权） ${jsonEncode(_revisions)}',
       ?_feedback,
     ].join('\n');
     final out = StringBuffer(header);
@@ -102,6 +152,9 @@ final class AgentRun {
   }
 
   void stop([RunIssue? reason]) {
+    _revisions.clear();
+    _calls.clear();
+    _ids.clear();
     if (closed) return;
     _generation++;
     _issue = reason;
@@ -109,6 +162,32 @@ final class AgentRun {
     _proposal = null;
     _results.clear();
     _used.clear();
+  }
+
+  static bool validRevisionText(String text) {
+    final value = text.trim();
+    return _valid(value, maxRevisionUnits) &&
+        !_private.hasMatch(value) &&
+        !RegExp(r'[\u2028\u2029]').hasMatch(text);
+  }
+
+  /// Add a local correction only. Continuing still requires a new preview,
+  /// one-use approval and an independent decision on each proposed action.
+  bool revise(String text) {
+    if (_phase != RunPhase.paused || !_active(_generation)) return false;
+    final value = text.trim();
+    if (_revisions.length >= maxRevisions ||
+        nativeTools && _blocked.hasMatch(value) ||
+        !validRevisionText(text) ||
+        _revisions.contains(value)) {
+      return false;
+    }
+    // Even with every unit escaped, the four entries add under 2,000
+    // units to the original 5,000-unit header. Observations share the rest.
+    _generation++;
+    _proposal = null;
+    _revisions.add(value);
+    return true;
   }
 
   void pause([RunIssue? reason]) {
@@ -138,55 +217,171 @@ final class AgentRun {
     return false;
   }
 
-  /// Each step requires a fresh, host-approved single-use model operation.
-  /// Pausing invalidates even a decision that is still awaiting permission.
+  // Preserve each complete call, even when its already-screened result
+  // must be shortened. The native verifier checks the same 8,000-unit budget.
+  AgentPlan _packet(RunIssue? reason) {
+    var room = 8000 - goal.length;
+    for (final text in _revisions) {
+      room -= text.length;
+    }
+    for (final p in _calls) {
+      room -= p.id!.length + p.tool.length + p.argument.length;
+    }
+    final calls = <AgentExchange>[];
+    for (final (i, p) in _calls.indexed) {
+      final share = room ~/ (_calls.length - i);
+      var result = _results[i].text;
+      if (result.length > share) {
+        const marker = '（已截取）';
+        var end = share - marker.length;
+        final last = result.codeUnitAt(end - 1);
+        if (last >= 0xd800 && last <= 0xdbff) end--;
+        result = '${result.substring(0, end)}$marker';
+      }
+      room -= result.length;
+      calls.add((
+        id: p.id!,
+        tool: p.tool,
+        argument: p.argument,
+        result: result,
+      ));
+    }
+    return (
+      goal: goal,
+      tools: List<String>.unmodifiable(tools.keys.toList()..sort()),
+      revisions: revisions,
+      calls: List<AgentExchange>.unmodifiable(calls),
+      feedback: switch (reason) {
+        RunIssue.changed || RunIssue.limit => 'unavailable',
+        _ => reason?.name,
+      },
+      finalOnly: _results.length >= maxSteps || _requests >= maxRequests - 1,
+    );
+  }
+
+  Future<void> planTools(AgentPrepare prepare) async {
+    if (!nativeTools) return;
+    final reason = _issue;
+    await _plan(() => prepare(_packet(reason)));
+  }
+
   Future<void> plan(Future<ModelOperation?> Function(String) prepare) async {
+    if (nativeTools) return;
+    await _plan(() async {
+      final prompt = _prompt();
+      if (prompt.length > 8000) {
+        stop(RunIssue.limit);
+        return null;
+      }
+      final send = await prepare(prompt);
+      if (send == null) return null;
+      return () async {
+        final raw = await send();
+        return raw == null ? null : _parse(raw);
+      };
+    });
+  }
+
+  static AgentDecision _parse(String raw) {
+    final line = raw.indexOf('\n');
+    if (!_valid(raw, 16000) ||
+        line <= 0 ||
+        line > 32 ||
+        raw.substring(0, line).contains(RegExp(r'\r(?!$)'))) {
+      throw const FormatException();
+    }
+    final header = raw.substring(0, raw[line - 1] == '\r' ? line - 1 : line);
+    final payload = raw.substring(line + 1).replaceFirst(RegExp(r'\r?\n$'), '');
+    if (header == 'DONE') {
+      return (answer: payload.trim(), id: null, tool: null, argument: null);
+    }
+    if (!header.startsWith('USE ') ||
+        RegExp(r'[\r\n\t\u2028\u2029]').hasMatch(payload)) {
+      throw const FormatException();
+    }
+    return (
+      answer: null,
+      id: null,
+      tool: header.substring(4),
+      argument: payload.trim(),
+    );
+  }
+
+  bool _allowed(String tool, String value) {
+    if (_private.hasMatch(value) ||
+        _blocked.hasMatch(value) ||
+        value.trim() != value) {
+      return false;
+    }
+    if (tool == 'calculate') {
+      return RegExp(r'^[0-9+*/^(). -]+$').hasMatch(value);
+    }
+    if (tool == 'ask') {
+      return !RegExp(
+        r'密码|密钥|验证码|口令|账号|password|token|api[_ -]?key',
+        caseSensitive: false,
+      ).hasMatch(value);
+    }
+    if (tool != 'read_page') return true;
+    if (!RegExp(r'^[1-6]\.[1-9][0-9]?$').hasMatch(value)) return false;
+    final index = int.parse(value[0]) - 1;
+    return index < _results.length &&
+        _results[index].tool == 'search' &&
+        _results[index].text.contains('[$value]');
+  }
+
+  /// Both protocols share one run identity, budget and cancellation fence.
+  Future<void> _plan(Future<AgentOperation?> Function() prepare) async {
     if (_phase != RunPhase.ready && _phase != RunPhase.paused) return;
     final id = ++_generation;
     if (!_active(id)) return;
-    final prompt = _prompt();
-    if (_requests >= maxRequests || prompt.length > 8000) {
+    if (_requests >= maxRequests) {
       return stop(RunIssue.limit);
     }
     _issue = null;
     _phase = RunPhase.planning;
     try {
-      final send = await prepare(prompt);
+      final send = await prepare();
       if (!_active(id)) return;
       if (send == null) return pause(RunIssue.declined);
       _requests++;
-      final raw = await send();
+      final decision = await send();
       if (!_active(id)) return;
-      if (raw == null) return pause(RunIssue.unavailable);
-      final line = raw.indexOf('\n');
-      if (!_valid(raw, 16000) ||
-          line <= 0 ||
-          line > 32 ||
-          raw.substring(0, line).contains(RegExp(r'\r(?!$)'))) {
-        return pause(RunIssue.malformed);
-      }
-      final header = raw.substring(0, raw[line - 1] == '\r' ? line - 1 : line);
-      final payload = raw
-          .substring(line + 1)
-          .replaceFirst(RegExp(r'\r?\n$'), '');
-      final body = payload.trim();
-      if (header == 'DONE' && body.isNotEmpty) {
-        _answer = body;
+      if (decision == null) return pause(RunIssue.unavailable);
+      final (:answer, :tool, :argument, id: callId) = decision;
+      if (answer != null) {
+        if (callId != null ||
+            tool != null ||
+            argument != null ||
+            !_valid(answer, 16000)) {
+          return pause(RunIssue.malformed);
+        }
+        _answer = answer;
         _phase = RunPhase.done;
         return;
       }
       if (_requests >= maxRequests || _results.length >= maxSteps) {
         return stop(RunIssue.limit);
       }
-      final tool = header.startsWith('USE ') ? header.substring(4) : '';
-      if (!tools.containsKey(tool) ||
-          !_valid(body, 512) ||
-          RegExp(r'[\r\n\t\u2028\u2029]').hasMatch(payload)) {
+      if (tool == null ||
+          argument == null ||
+          !tools.containsKey(tool) ||
+          !_valid(argument, 512) ||
+          RegExp(r'[\r\n\t\u2028\u2029]').hasMatch(argument) ||
+          nativeTools &&
+              (callId == null ||
+                  !RegExp(r'^[a-zA-Z0-9_-]{1,128}$').hasMatch(callId) ||
+                  !_allowed(tool, argument))) {
         return pause(RunIssue.malformed);
       }
-      if (_used.contains((tool, body))) return pause(RunIssue.repeated);
-      _proposal = Proposal._(tool, body);
+      if (callId != null && !_ids.add(callId) ||
+          _used.contains((tool, argument))) {
+        return pause(RunIssue.repeated);
+      }
+      _proposal = Proposal._(tool, argument, callId);
       _phase = RunPhase.proposed;
+    } on FormatException {
+      if (_active(id)) pause(RunIssue.malformed);
     } catch (_) {
       if (_active(id)) pause(RunIssue.unavailable);
     }
@@ -204,15 +399,18 @@ final class AgentRun {
       final value = await read();
       if (!_active(id)) return;
       if (value == null) return pause(RunIssue.declined);
-      if (!_valid(value, maxExcerpt) || _private.hasMatch(value)) {
+      if (!_valid(value, maxExcerpt) ||
+          _private.hasMatch(value) ||
+          nativeTools && _blocked.hasMatch(value)) {
         return pause(RunIssue.malformed);
       }
       final item = (tool: shown.tool, text: value.trim());
       _results.add(item);
-      if (_prompt().length > 8000) {
+      if (!nativeTools && _prompt().length > 8000) {
         _results.removeLast();
         return pause(RunIssue.limit);
       }
+      if (nativeTools) _calls.add(shown);
       _used.add((shown.tool, shown.argument));
       _feedback = null;
       _phase = RunPhase.ready;
