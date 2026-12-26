@@ -1,0 +1,15 @@
+{
+  "feature": "conversation-effort",
+  "type": "SEC",
+  "goal": "在模型对话的加号面板选择当前会话的推理强度，核对后仅按所选档位发送",
+  "files": [
+    "lib/presentation/effort_picker.dart",
+    "lib/presentation/model_chat.dart",
+    "lib/presentation/study_agent.dart",
+    "test/effort_picker_test.dart"
+  ],
+  "visible": true,
+  "sensitive": true,
+  "acceptance": "只展示当前模型可用档位，默认和关闭独立。选择在本次运行按对话生效。切换模型或对话后旧确认失效，单次工具模式不套用设置。",
+  "rollback": "回退本次合并提交"
+}
