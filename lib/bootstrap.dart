@@ -6,6 +6,7 @@ import 'external/portal.dart';
 import 'external/work_reader.dart';
 import 'monitoring/counters.dart';
 import 'services/campus_service.dart';
+import 'services/reasoning_options.dart';
 import 'services/workspace.dart';
 
 StudyService demoStudy({DateTime Function()? clock}) =>
@@ -42,16 +43,36 @@ typedef ApprovedModelReply = ({String? answer, String? error});
 Future<Future<ApprovedModelReply> Function()?> approveModelText(
   ApprovedModelChoice choice,
   String text,
+) => _prepareModel(choice, text, null);
+
+Future<Future<ApprovedModelReply> Function()?> approveModelWithEffort(
+  ApprovedModelChoice choice,
+  String text,
+  String effort,
+) => _prepareModel(choice, text, effort);
+
+Future<Future<ApprovedModelReply> Function()?> _prepareModel(
+  ApprovedModelChoice choice,
+  String text,
+  String? effort,
 ) async {
-  if (!modelProviders().contains(choice.provider)) {
+  if (!modelProviders().contains(choice.provider) ||
+      effort != null &&
+          !reasoningLevels(choice.provider, choice.model).contains(effort)) {
     return () async => (answer: null, error: 'invalid');
   }
   final api = ModelApi(
     Provider.values.byName(choice.provider),
     choice.model,
-    (provider, model, question, account) =>
-        AndroidHost.confirmText(provider.name, model, question, account),
+    (provider, model, question, account) => AndroidHost.confirmText(
+      provider.name,
+      model,
+      question,
+      account,
+      effort: effort,
+    ),
     account: choice.account,
+    effort: effort,
   );
   try {
     final send = await api.prepare(text);

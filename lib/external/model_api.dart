@@ -33,10 +33,17 @@ enum ApiFailure { invalid, denied, unavailable }
 /// Only the trusted composition root supplies the per-request approver.
 /// No browser state, task context, tools, arbitrary URL or message history.
 final class ModelApi {
-  ModelApi(this.provider, this.model, this._authorize, {this.account});
+  ModelApi(
+    this.provider,
+    this.model,
+    this._authorize, {
+    this.account,
+    this.effort,
+  });
   final Provider provider;
   final String model;
   final String? account;
+  final String? effort;
   final Future<String?> Function(Provider, String, String, String?) _authorize;
 
   Future<String> ask(String question) async => (await prepare(question))();
@@ -45,6 +52,9 @@ final class ModelApi {
   /// operation, after rechecking the selected model, route and prompt.
   Future<Future<String> Function()> prepare(String question) async {
     if (question.trim().isEmpty ||
+        effort != null &&
+            provider != Provider.deepseek &&
+            provider != Provider.openai ||
         question.length > 8000 ||
         !RegExp(r'^[a-zA-Z0-9@][a-zA-Z0-9._:/@-]{0,159}$').hasMatch(model) ||
         (provider == Provider.gemini &&
@@ -71,7 +81,20 @@ final class ModelApi {
         {'role': 'user', 'content': question},
       ];
       final request = switch (provider) {
-        Provider.openai => {'model': model, 'input': question, 'store': false},
+        Provider.openai => {
+          'model': model,
+          'input': question,
+          'store': false,
+          if (effort != null) 'reasoning': {'effort': effort},
+        },
+        Provider.deepseek => {
+          'model': model,
+          'messages': messages,
+          if (effort == 'none')
+            'thinking': {'type': 'disabled'}
+          else if (effort != null)
+            'reasoning_effort': effort,
+        },
         Provider.anthropic => {
           'model': model,
           'messages': messages,
@@ -113,6 +136,7 @@ final class ModelApi {
         'model': model,
         'key': receipt,
         'account': account,
+        'effort': ?effort,
         'body': body,
       }).timeout(const Duration(seconds: 65));
       if (answer.trim().isEmpty || answer.contains(receipt)) {
