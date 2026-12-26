@@ -4,6 +4,7 @@ import 'package:flutter/services.dart' show PlatformException;
 import '../services/agent_run.dart';
 import '../services/study_context.dart';
 import 'agent_card.dart';
+import 'answer_body.dart';
 import 'chat_archive.dart';
 import 'cx_entry.dart';
 import 'design.dart';
@@ -915,9 +916,9 @@ class _ChatState extends State<_Chat> {
                                 padding: const EdgeInsets.symmetric(
                                   vertical: 14,
                                 ),
-                                child: SelectableText(
+                                child: AnswerBody(
                                   history[i].answer,
-                                  style: const TextStyle(height: 1.55),
+                                  key: ObjectKey(history[i]),
                                 ),
                               ),
                             ],

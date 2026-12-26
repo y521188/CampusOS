@@ -1,0 +1,14 @@
+{
+  "feature": "chat-answer-view",
+  "type": "SEC",
+  "goal": "在模型对话中离线排版已完成回答里的 Markdown、公式、表格和代码",
+  "files": [
+    "lib/presentation/answer_body.dart",
+    "lib/presentation/model_chat.dart",
+    "test/answer_body_test.dart"
+  ],
+  "visible": true,
+  "sensitive": true,
+  "acceptance": "普通对话和连续任务的回答可选取，表格、长公式和代码可横滚。代码仅在点击时复制，图片和链接不外连。用户原文和归档不变，过长或过深内容展示原文。",
+  "rollback": "回退本次合并提交，历史原文保持不变"
+}
