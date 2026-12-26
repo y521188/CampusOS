@@ -1,0 +1,14 @@
+{
+  "feature": "tool-bridge",
+  "type": "SEC",
+  "goal": "为明确关闭思考的 DeepSeek Flash 连续任务装配原生多轮工具通道",
+  "files": [
+    "lib/bootstrap.dart",
+    "lib/external/android_host.dart",
+    "test/tool_bridge_test.dart"
+  ],
+  "visible": false,
+  "sensitive": true,
+  "acceptance": "调用前冻结原文、已启用工具、补充和已确认的调用结果，每轮绑定一次性授权，确认与请求只差回执。拒绝未启用工具、过期回调、错误和混合结果，不降级、不重发。",
+  "rollback": "先回退依赖此装配的入口，再回退本次提交。"
+}
