@@ -153,8 +153,12 @@ internal object ModelTransport : ModelConsent.Sender {
                 }
             }
             val raw = out.toString("UTF-8")
-            return if (mode == null) modelText(provider, raw, credential)
-                else StudyTools.response(raw, credential, mode == "plan")
+            return when (mode) {
+                null -> modelText(provider, raw, credential)
+                "agent", "agentFinal" -> AgentPacket.response(raw, credential, mode == "agent",
+                    args["allowed"] as String)
+                else -> StudyTools.response(raw, credential, mode == "plan")
+            }
         } finally {
             conn.disconnect()
         }
