@@ -68,6 +68,7 @@ class ModelSession {
         _selection == epoch &&
         chats.generation == generation &&
         thread.effortGeneration == effortGeneration &&
+        !thread.tools &&
         chats.current == thread &&
         thread.selectedEffort == level &&
         (level == null || _levels(choice).contains(level));
@@ -127,7 +128,14 @@ class _Conversation {
   );
 
   String draft = '';
-  bool tools = false;
+  // One-off tools use confirmStudy, never the conversation's effort adapter.
+  bool _tools = false;
+  bool get tools => _tools;
+  set tools(bool value) {
+    if (_tools != value) effortGeneration++;
+    _tools = value;
+  }
+
   bool continuous = false;
   String? error;
 
@@ -538,7 +546,8 @@ class _ChatState extends State<_Chat> {
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    if (ModalRoute.isCurrentOf(context) != true) {
+    if (ModelScope.of(context) != widget.session ||
+        ModalRoute.isCurrentOf(context) != true) {
       _revision++;
       if (task?.phase == RunPhase.planning ||
           task?.phase == RunPhase.proposed) {
@@ -807,6 +816,7 @@ class _ChatState extends State<_Chat> {
     thread.error = null;
     chats.busy.value = true;
     if (thread.tools) {
+      // Both tool rounds take this separate path, without an effort argument.
       thread.tools = false;
       return finish(thread, question, await useTool(thread, question));
     }

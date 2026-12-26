@@ -100,6 +100,61 @@ void main() {
   });
 
   testWidgets(
+    'single tool mode revokes normal grants and omits effort on both requests',
+    (t) async {
+      const consent = MethodChannel('org.campusos/consent');
+      const sender = MethodChannel('org.campusos/approved_model');
+      final mock = t.binding.defaultBinaryMessenger.setMockMethodCallHandler;
+      final requests = <MethodCall>[];
+      mock(consent, (call) async {
+        requests.add(call);
+        return 'one-use-${call.arguments['mode']}';
+      });
+      mock(sender, (call) async {
+        requests.add(call);
+        return call.arguments['mode'] == 'plan'
+            ? {'name': 'calculate', 'value': '6*7', 'id': 'c1'}
+            : {'answer': '四十二'};
+      });
+      addTearDown(() {
+        mock(consent, null);
+        mock(sender, null);
+      });
+      await open(t, session);
+      await pick(t, '高');
+      await t.enterText(field, '算一算');
+      final prior = await session.prepareConversation(first, 'old');
+      await button(t, '添加资料或工具');
+      await tap(t, '让 AI 选工具');
+      expect(await session.prepareConversation(first, 'wrong mode'), isNull);
+      await t.tap(find.byTooltip('核对发送'));
+      await t.pump();
+      await t.pump(const Duration(seconds: 1));
+      await tap(t, '计算');
+      expect(find.text('四十二'), findsOneWidget);
+      expect(requests.map((c) => c.method), [
+        'confirmStudy',
+        'ask',
+        'confirmStudy',
+        'ask',
+      ]);
+      expect(requests.map((c) => c.arguments['mode']), [
+        'plan',
+        'plan',
+        'result',
+        'result',
+      ]);
+      for (final call in requests) {
+        expect((call.arguments as Map).containsKey('effort'), isFalse);
+      }
+      expect((await prior!()).error, 'denied');
+      expect(calls, ['high/old']);
+      await button(t, '添加资料或工具');
+      expect(find.text('高'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
     'unsupported model and one-off tools never show a false active level',
     (t) async {
       await open(t, session);
