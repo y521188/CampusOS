@@ -9,6 +9,7 @@ import 'cx_entry.dart';
 import 'design.dart';
 import 'model_picker.dart';
 import 'phone_control.dart';
+import 'reply_actions.dart';
 import 'study_agent.dart';
 import 'voice_composer.dart';
 
@@ -653,6 +654,29 @@ class _ChatState extends State<_Chat> {
     insertExcerpt(excerpt);
   }
 
+  Widget actionsFor(StudyTurn pair) {
+    final thread = chats.current;
+    final epoch = widget.session._selection;
+    return ReplyActions(
+      question: pair.question,
+      answer: pair.answer,
+      draft: () => input.text,
+      current: () =>
+          mounted &&
+          !busy &&
+          epoch == widget.session._selection &&
+          current(thread, input.text) &&
+          thread.history.contains(pair),
+      append: (text) {
+        input.value = TextEditingValue(
+          text: text,
+          selection: TextSelection.collapsed(offset: text.length),
+        );
+        setState(() => error = null);
+      },
+    );
+  }
+
   void insertExcerpt(String excerpt) {
     final before = input.text;
     final next = before.isEmpty ? '$excerpt\n' : '$before\n\n$excerpt\n';
@@ -920,6 +944,8 @@ class _ChatState extends State<_Chat> {
                                   style: const TextStyle(height: 1.55),
                                 ),
                               ),
+                              if (!busy && history[i].answer.isNotEmpty)
+                                actionsFor(history[i]),
                             ],
                           ),
                         ),
