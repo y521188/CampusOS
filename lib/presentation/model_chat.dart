@@ -60,9 +60,14 @@ class ModelSession {
     final epoch = _selection;
     final chats = _chatsFor(choice);
     final thread = chats.current;
+    // Returning to the same thread or level cannot revive an older consent.
+    final generation = chats.generation;
+    final effortGeneration = thread.effortGeneration;
     final level = thread.selectedEffort;
     bool valid() =>
         _selection == epoch &&
+        chats.generation == generation &&
+        thread.effortGeneration == effortGeneration &&
         chats.current == thread &&
         thread.selectedEffort == level &&
         (level == null || _levels(choice).contains(level));
@@ -89,7 +94,14 @@ class _Conversation {
   String effort = 'none';
   // Legacy archives used "none" even for the provider default.
   // Only an explicit selection in this live conversation can override it.
-  String? selectedEffort;
+  int effortGeneration = 0;
+  String? _selectedEffort;
+  String? get selectedEffort => _selectedEffort;
+  set selectedEffort(String? value) {
+    effortGeneration++;
+    _selectedEffort = value;
+  }
+
   String? customTitle;
   final history = <StudyTurn>[];
 
@@ -175,7 +187,13 @@ class _Chats {
 
   final recent = <_Conversation>[];
   final busy = ValueNotifier(false);
-  _Conversation current = _Conversation();
+  int generation = 0;
+  _Conversation _current = _Conversation();
+  _Conversation get current => _current;
+  set current(_Conversation value) {
+    generation++;
+    _current = value;
+  }
 
   void remember() {
     recent.remove(current);
