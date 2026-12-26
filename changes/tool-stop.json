@@ -1,0 +1,19 @@
+{
+  "feature": "tool-stop",
+  "type": "SEC",
+  "goal": "暂停或停止原生工具连续任务时按单次授权撤销请求并断开连接",
+  "files": [
+    "android/app/src/main/kotlin/org/campusos/campusos/AgentTransfer.kt",
+    "android/app/src/main/kotlin/org/campusos/campusos/ModelConsent.kt",
+    "android/app/src/main/kotlin/org/campusos/campusos/ModelGrant.kt",
+    "lib/bootstrap.dart",
+    "lib/external/android_host.dart",
+    "lib/services/agent_run.dart",
+    "test/agent_packet_test.dart",
+    "test/tool_bridge_test.dart"
+  ],
+  "visible": true,
+  "sensitive": true,
+  "acceptance": "暂停、停止和宿主退出均撤销本轮授权或中断网络，迟到回执与结果不影响新请求。恢复仍需重新确认，普通流式回答和旧任务沿用现有通道。",
+  "rollback": "回退本次合并提交，保留原连续任务的迟到结果隔离。"
+}

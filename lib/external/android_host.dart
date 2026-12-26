@@ -52,6 +52,15 @@ final class AndroidHost implements SessionHost {
           .invokeMapMethod<String, String>('ask', fields)
           .timeout(const Duration(seconds: 65));
 
+  static Future<void> stopAgent(String receipt) async {
+    try {
+      await const MethodChannel('org.campusos/approved_model')
+          .invokeMethod<void>('stopAgent', receipt);
+    } catch (_) {
+      // Never retry or surface transport details. The run is already retired.
+    }
+  }
+
   @override
   Future<SessionHint> visit(
     Campus platform,

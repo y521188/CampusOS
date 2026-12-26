@@ -26,12 +26,14 @@ internal class ModelConsent(private val host: Activity) {
     private var cancelPrompt: (() -> Unit)? = null
     private var streamId: String? = null
     private var stopStream: (() -> Unit)? = null
+    private val agent = AgentTransfer()
 
     fun cancel() {
         main.removeCallbacks(expire)
         grant.revoke()
         cancelPrompt?.invoke()
         stopStream?.invoke()
+        agent.cancel()
     }
 
     // An unregistered build cannot request a credential or start a transport.
@@ -45,6 +47,11 @@ internal class ModelConsent(private val host: Activity) {
     fun bind(messenger: BinaryMessenger, sender: Sender? = null) {
         val channel = MethodChannel(messenger, "org.campusos/approved_model")
         channel.setMethodCallHandler { call, reply ->
+            if (call.method == "stopAgent") {
+                grant.stopAgent(call.arguments)
+                agent.stop(call.arguments)
+                return@setMethodCallHandler reply.success(null)
+            }
             if (call.method == "stop") {
                 grant.stop(call.arguments)
                 if (call.arguments == streamId) stopStream?.invoke()
@@ -58,7 +65,19 @@ internal class ModelConsent(private val host: Activity) {
                 return@setMethodCallHandler reply.error("denied", null, null)
             }
             val approved = grant.dispatch(args) { verified, credential ->
-                if (verified["stream"] != true) sender.post(verified, credential, reply)
+                if (verified["mode"] == "agent" || verified["mode"] == "agentFinal") {
+                    if (sender !== ModelTransport) return@dispatch reply.error("denied", null, null)
+                    agent.start(args["key"] as String, { value, error ->
+                        if (error == null) reply.success(value) else reply.error(error, null, null)
+                    }) { finish ->
+                        ModelTransport.cancellable(verified, credential, object : MethodChannel.Result {
+                            override fun success(value: Any?) = finish(value, null)
+                            override fun error(code: String, message: String?, details: Any?) = finish(null, code)
+                            override fun notImplemented() = finish(null, "unavailable")
+                        })
+                    }
+                }
+                else if (verified["stream"] != true) sender.post(verified, credential, reply)
                 else if (sender !== ModelTransport || streamId != null) reply.error("denied", null, null)
                 else {
                     val id = args["key"] as String
@@ -87,7 +106,7 @@ internal class ModelConsent(private val host: Activity) {
         MethodChannel(messenger, "org.campusos/consent").setMethodCallHandler { call, reply ->
             if (call.method !in setOf("confirmText","confirmStudy","confirmAgent"))
                 return@setMethodCallHandler reply.notImplemented()
-            if (sender == null || streamId != null || cancelPrompt != null || !ready())
+            if (sender == null || streamId != null || agent.busy || cancelPrompt != null || !ready())
                 return@setMethodCallHandler reply.success(null)
             cancel()
             val fields = call.arguments as? Map<*, *> ?: return@setMethodCallHandler reply.success(null)

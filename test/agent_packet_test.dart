@@ -76,6 +76,66 @@ fun main() {
     })
     check(!grant.dispatch(ok){ _,_ -> error("replay") })
 
+    for(mode in listOf("agent","agentFinal")) {
+        val fields = follow + ("mode" to mode)
+        fun ticket() = grant.approve(request,key,packet(fields))!!
+        val cancelled = ticket()
+        grant.stopAgent(cancelled)
+        check(!grant.dispatch(fields + ("key" to cancelled)){ _,_ -> error("revoked") })
+        val next = ticket()
+        grant.stopAgent(cancelled)
+        grant.stop(next)
+        check(grant.dispatch(fields + ("key" to next)){ verified,_ -> check(verified["mode"]==mode) })
+    }
+    val ordinary = mapOf("provider" to "deepseek","model" to "deepseek-flash","question" to "hello")
+    val stream = ModelGrant.Request.parse(ordinary + ("stream" to true),allowEffort=true)!!
+    val streamId = grant.approve(stream,key)!!
+    grant.stopAgent(streamId)
+    check(grant.dispatch(ordinary + mapOf("key" to streamId,"body" to stream.body,"stream" to true)){
+        fields,_ -> check(fields["stream"]==true)
+    })
+
+    val transfer = AgentTransfer()
+    val done = mutableListOf<String>()
+    val replies = mutableListOf<(Any?,String?) -> Unit>()
+    var aborted = 0
+    fun start(id: String) = transfer.start(id, { value,error -> done.add(error ?: value as String) }) { finish ->
+        replies.add(finish)
+        return@start { aborted++; finish("after abort",null) }
+    }
+    start("a")
+    start("overlap")
+    transfer.stop("other")
+    check(transfer.busy && aborted==0 && done==listOf("busy") && replies.size==1)
+    transfer.stop("a")
+    transfer.stop("a")
+    check(!transfer.busy && aborted==1 && done.last()=="stopped")
+    start("new")
+    transfer.stop("a")
+    replies.first()("late",null)
+    check(transfer.busy && done.size==2)
+    replies.last()("fresh",null)
+    replies.last()(null,"late")
+    transfer.stop("new")
+    check(!transfer.busy && aborted==1 && done.last()=="fresh" && done.size==3)
+    start("host")
+    transfer.cancel()
+    transfer.cancel()
+    check(done.last()=="stopped" && aborted==2 && !transfer.busy)
+    transfer.start("early", { _,e -> check(e=="stopped") }) {
+        transfer.cancel()
+        return@start { aborted++ }
+    }
+    check(aborted==3 && !transfer.busy)
+    transfer.start("sync", { _,e -> check(e=="busy") }) { finish ->
+        finish(null,"busy")
+        return@start { error("already finished") }
+    }
+    transfer.cancel()
+    check(!transfer.busy)
+    transfer.start("error", { _,e -> check(e=="unavailable") }) { error("send failed") }
+    check(!transfer.busy)
+
     val fn=JSONObject().put("name","calculate").put("arguments","""{"value":"2+2"}""")
     val call=JSONObject().put("id","call_1").put("type","function").put("function",fn)
     val calls=JSONArray().put(call)
@@ -129,6 +189,7 @@ fun main() {
         out,
         runner.path,
         'android/app/src/main/kotlin/org/campusos/campusos/AgentPacket.kt',
+        'android/app/src/main/kotlin/org/campusos/campusos/AgentTransfer.kt',
         'android/app/src/main/kotlin/org/campusos/campusos/ModelGrant.kt',
       ]);
       expect(compile.exitCode, 0, reason: 'Native fixture compilation failed');
