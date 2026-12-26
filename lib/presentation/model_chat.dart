@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart' show PlatformException;
 
 import '../services/agent_run.dart';
+import '../services/prompt_library.dart';
 import '../services/study_context.dart';
 import 'agent_card.dart';
 import 'chat_archive.dart';
@@ -12,6 +13,7 @@ import 'effort_picker.dart';
 import 'model_picker.dart';
 import 'partial_reply.dart';
 import 'phone_control.dart';
+import 'prompt_picker.dart';
 import 'study_agent.dart';
 import 'voice_composer.dart';
 
@@ -226,7 +228,13 @@ class _Chats {
 }
 
 class ModelScope extends InheritedWidget {
-  const ModelScope({required this.session, required super.child, super.key});
+  const ModelScope({
+    required this.session,
+    this.prompts,
+    required super.child,
+    super.key,
+  });
+  final PromptLibrary Function(ModelChoice)? prompts;
   final ModelSession session;
   static ModelSession? of(BuildContext c) {
     final value = c.dependOnInheritedWidgetOfExactType<ModelScope>()?.session;
@@ -234,7 +242,8 @@ class ModelScope extends InheritedWidget {
   }
 
   @override
-  bool updateShouldNotify(ModelScope old) => session != old.session;
+  bool updateShouldNotify(ModelScope old) =>
+      session != old.session || prompts != old.prompts;
 }
 
 const _labels = {
@@ -805,10 +814,15 @@ class _ChatState extends State<_Chat> {
     final session = widget.session;
     final epoch = session._selection;
     final levels = session._levels(choice);
+    final target = choice;
+    final generation = chats.generation;
+    final scope = context.dependOnInheritedWidgetOfExactType<ModelScope>();
+    final prompts = scope?.prompts;
     final action = await studyActions(
       context,
       supportsTools(choice.provider, choice.account),
       thread.tools,
+      prompts: prompts != null,
       modelTile: (c) => ChatModelTile(
         label(choice),
         () => Navigator.pop(c, StudyAction.model),
@@ -824,6 +838,27 @@ class _ChatState extends State<_Chat> {
     );
     if (!mounted || action == null || busy || !current(thread, before)) return;
     if (action == StudyAction.model) return changeModel();
+    if (action == StudyAction.prompt && prompts != null) {
+      bool bound() =>
+          mounted &&
+          !busy &&
+          sameSelection &&
+          context.getInheritedWidgetOfExactType<ModelScope>() == scope &&
+          session == widget.session &&
+          session._selection == epoch &&
+          choice == target &&
+          chats.generation == generation &&
+          chats.current == thread &&
+          thread.draft == before &&
+          input.text == before;
+      if (!bound()) return;
+      final room = 8000 - before.length - (before.isEmpty ? 1 : 3);
+      final text = await pickPrompt(context, prompts(target), bound, room);
+      if (text != null && bound() && current(thread, before)) {
+        insertExcerpt(text);
+      }
+      return;
+    }
     if (action == StudyAction.effort) {
       bool canChange() =>
           mounted &&

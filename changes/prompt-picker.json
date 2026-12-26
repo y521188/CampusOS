@@ -1,0 +1,16 @@
+{
+  "feature": "prompt-picker",
+  "type": "SEC",
+  "goal": "从模型对话的加号面板预览、管理并引用当前账号和模型的常用指令",
+  "files": [
+    "lib/main.dart",
+    "lib/presentation/model_chat.dart",
+    "lib/presentation/prompt_picker.dart",
+    "lib/presentation/study_agent.dart",
+    "test/prompt_picker_test.dart"
+  ],
+  "visible": true,
+  "sensitive": true,
+  "acceptance": "仅在本机查找、手动保存和确认删除。加入草稿前重验版本、账号、模型和对话，保留原稿。切换或隐藏后旧选择失效，不自动执行或发送。",
+  "rollback": "回退本次合并提交。已存指令由独立本机存储保留。"
+}
