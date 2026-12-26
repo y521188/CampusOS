@@ -5,10 +5,12 @@ import '../services/agent_run.dart';
 import '../services/study_context.dart';
 import 'agent_card.dart';
 import 'chat_archive.dart';
+import 'chat_model_switch.dart';
 import 'cx_entry.dart';
 import 'design.dart';
 import 'effort_picker.dart';
 import 'model_picker.dart';
+import 'partial_reply.dart';
 import 'phone_control.dart';
 import 'study_agent.dart';
 import 'voice_composer.dart';
@@ -20,6 +22,10 @@ typedef ModelReply = ({String? answer, String? error});
 /// provider, model and the exact question. Cancellation returns null.
 /// Without an installed adapter the app omits both entries.
 typedef ApprovedSend = Future<ModelReply> Function();
+typedef ApprovedStream = ({
+  Future<ModelReply> Function(ValueChanged<String>) start,
+  VoidCallback stop,
+});
 
 class ModelSession {
   ModelSession(
@@ -27,12 +33,17 @@ class ModelSession {
     this.requestApproval, {
     this.requestWithEffort,
     this.reasoningLevels,
+    this.requestStream,
+    this.supportsStream,
   }) : providers = List.unmodifiable(ids.where(_labels.containsKey).toSet());
   final List<String> providers;
   final Future<ApprovedSend?> Function(ModelChoice, String) requestApproval;
   final Future<ApprovedSend?> Function(ModelChoice, String, String)?
   requestWithEffort;
   final List<String> Function(String, String)? reasoningLevels;
+  final Future<ApprovedStream?> Function(ModelChoice, String, String?)?
+  requestStream;
+  final bool Function(String, String)? supportsStream;
   ModelChoice? _selected;
   int _selection = 0;
   ModelChoice? get selected => _selected;
@@ -52,11 +63,15 @@ class ModelSession {
   }
 
   /// The caller also checks the visible route and draft before dispatch.
-  Future<ApprovedSend?> prepareConversation(
+  Future<ApprovedSend?> prepareConversation(ModelChoice choice, String text) =>
+      _prepareBound(choice, text, () => selected == choice);
+
+  Future<ApprovedSend?> _prepareBound(
     ModelChoice choice,
     String text,
+    bool Function() owns,
   ) async {
-    if (selected != choice || !providers.contains(choice.provider)) return null;
+    if (!providers.contains(choice.provider)) return null;
     final epoch = _selection;
     final chats = _chatsFor(choice);
     final thread = chats.current;
@@ -65,6 +80,7 @@ class ModelSession {
     final effortGeneration = thread.effortGeneration;
     final level = thread.selectedEffort;
     bool valid() =>
+        owns() &&
         _selection == epoch &&
         chats.generation == generation &&
         thread.effortGeneration == effortGeneration &&
@@ -105,6 +121,8 @@ class _Conversation {
 
   String? customTitle;
   final history = <StudyTurn>[];
+  // A visible, incomplete response is never a turn, even after cancellation.
+  ReplyDraft? partial;
 
   factory _Conversation.restore(ArchivedChat item) {
     final chat = _Conversation(id: item.id)
@@ -139,11 +157,12 @@ class _Conversation {
   bool continuous = false;
   String? error;
 
-  bool get empty => history.isEmpty && draft.trim().isEmpty;
-  String get title => (history.isEmpty ? draft : history.last.question)
-      .trim()
-      .split('\n')
-      .first;
+  bool get empty => history.isEmpty && draft.trim().isEmpty && partial == null;
+  String get title =>
+      (history.isEmpty ? partial?.question ?? draft : history.last.question)
+          .trim()
+          .split('\n')
+          .first;
 }
 
 /// Each model/account gets its own client, revision and in-memory drafts.
@@ -253,14 +272,15 @@ const _labels = {
 };
 
 class ModelSettings extends StatefulWidget {
-  const ModelSettings(this.session, {super.key});
+  const ModelSettings(this.session, {this.local, super.key});
+  final ModelChoice? local;
   final ModelSession session;
   @override
   State<ModelSettings> createState() => _ModelSettingsState();
 }
 
 class _ModelSettingsState extends State<ModelSettings> {
-  late final current = widget.session.selected;
+  late final current = widget.local ?? widget.session.selected;
   late String provider = current?.provider ?? widget.session.providers.first;
   late final model = TextEditingController(text: current?.model);
   late final account = TextEditingController(text: current?.account);
@@ -304,6 +324,7 @@ class _ModelSettingsState extends State<ModelSettings> {
   }
 
   Future<void> clearChoice() async {
+    if (widget.local != null) return;
     setState(() => busy = true);
     try {
       await modelDirectory
@@ -344,6 +365,10 @@ class _ModelSettingsState extends State<ModelSettings> {
       model: model.text.trim(),
       account: provider == 'cloudflare' ? account.text.trim() : null,
     );
+    if (widget.local != null) {
+      Navigator.pop(context, choice);
+      return;
+    }
     if (connected) {
       setState(() => busy = true);
       try {
@@ -374,7 +399,7 @@ class _ModelSettingsState extends State<ModelSettings> {
 
   @override
   Widget build(BuildContext c) => Scaffold(
-    appBar: AppBar(title: const Text('模型服务')),
+    appBar: AppBar(title: Text(widget.local == null ? '模型服务' : '切换模型')),
     body: PopScope(
       canPop: !busy,
       child: loading || busy
@@ -452,7 +477,9 @@ class _ModelSettingsState extends State<ModelSettings> {
                 ),
               const SizedBox(height: 24),
               Text(
-                connected
+                widget.local != null
+                    ? '仅在本次对话中切换，默认模型不变。不同模型和账号的历史与记忆相互独立。每次发送前仍需核对原文并输入密钥，可能产生费用。'
+                    : connected
                     ? '本机只记住上次使用的服务商和模型 ID。每次发送前仍需核对原文并输入密钥，可能产生费用。'
                     : '模型目录暂不可用，手填选择仅本次有效。每次发送前仍需核对原文并输入密钥，可能产生费用。',
                 style: TextStyle(color: muted(c), height: 1.6),
@@ -463,7 +490,7 @@ class _ModelSettingsState extends State<ModelSettings> {
                 onPressed: busy ? null : useModel,
                 child: const Text('使用此模型'),
               ),
-              if (saved || warning != null)
+              if (widget.local == null && (saved || warning != null))
                 TextButton(
                   onPressed: busy ? null : clearChoice,
                   child: const Text('清除上次选择'),
@@ -523,10 +550,16 @@ class _Chat extends StatefulWidget {
 }
 
 class _ChatState extends State<_Chat> {
-  late final choice = widget.session.selected!;
-  late final chats = widget.session._chatsFor(choice);
+  late final global = widget.session.selected!;
+  late final int openedAt;
+  late ModelChoice choice = global;
+  late _Chats chats = widget.session._chatsFor(choice);
+  bool get sameSelection =>
+      widget.session._selection == openedAt &&
+      widget.session.selected == global;
   late final input = TextEditingController(text: chats.current.draft);
   AgentRun? task;
+  VoidCallback? stopReply;
   AgentRun? completed;
   int completedAt = 0;
   bool get busy => chats.busy.value || task != null;
@@ -536,6 +569,7 @@ class _ChatState extends State<_Chat> {
   @override
   void initState() {
     super.initState();
+    openedAt = widget.session._selection;
     chats.restore(choice);
     input.addListener(saveDraft);
     chats.busy.addListener(refresh);
@@ -549,6 +583,8 @@ class _ChatState extends State<_Chat> {
     if (ModelScope.of(context) != widget.session ||
         ModalRoute.isCurrentOf(context) != true) {
       _revision++;
+      final stop = stopReply;
+      if (stop != null) Future.microtask(stop);
       if (task?.phase == RunPhase.planning ||
           task?.phase == RunPhase.proposed) {
         task?.pause();
@@ -576,6 +612,7 @@ class _ChatState extends State<_Chat> {
   void dispose() {
     task?.stop();
     chats.busy.removeListener(refresh);
+    stopReply?.call();
     if (task != null) chats.busy.value = false;
     input.dispose();
     super.dispose();
@@ -695,9 +732,79 @@ class _ChatState extends State<_Chat> {
       mounted &&
       ModalRoute.of(context)?.isCurrent == true &&
       ModelScope.of(context) == widget.session &&
-      widget.session.selected == choice &&
+      sameSelection &&
       chats.current == thread &&
       input.text == question;
+
+  Future<ApprovedSend?> prepare(String text) {
+    final target = choice;
+    final revision = _revision;
+    return widget.session._prepareBound(
+      target,
+      text,
+      () =>
+          mounted && sameSelection && choice == target && _revision == revision,
+    );
+  }
+
+  String label(ModelChoice model) {
+    final id = model.account;
+    final suffix = id == null || id.length < 4
+        ? ''
+        : ' · …${id.substring(id.length - 4)}';
+    return '${_labels[model.provider]}$suffix · ${model.model}';
+  }
+
+  Future<void> changeModel({bool reset = false}) async {
+    final source = choice;
+    final thread = chats.current;
+    final level = thread.selectedEffort;
+    final draft = input.text;
+    bool valid() =>
+        !busy &&
+        choice == source &&
+        thread.selectedEffort == level &&
+        current(thread, draft);
+    if (!valid()) return;
+    FocusScope.of(context).unfocus();
+    final target = reset
+        ? global
+        : await Navigator.push<ModelChoice>(
+            context,
+            MaterialPageRoute(
+              builder: (_) => ModelSettings(widget.session, local: source),
+            ),
+          );
+    if (!mounted ||
+        target == null ||
+        target == source ||
+        !valid() ||
+        !widget.session.providers.contains(target.provider)) {
+      return;
+    }
+    final copy = draft.trim().isEmpty
+        ? false
+        : await confirmCarry(context, label(target));
+    if (copy == null || !valid()) return;
+    final next = widget.session._chatsFor(target);
+    if (next.busy.value) {
+      setState(() => error = '目标模型正忙，请稍后切换。');
+      return;
+    }
+    chats.busy.removeListener(refresh);
+    chats.remember();
+    _revision++;
+    completed = null;
+    choice = target;
+    chats = next;
+    if (copy) {
+      chats.open(null);
+      chats.current.draft = draft;
+    }
+    chats.restore(choice);
+    chats.busy.addListener(refresh);
+    refresh();
+  }
 
   Future<void> addStudy() async {
     if (busy) return;
@@ -711,6 +818,10 @@ class _ChatState extends State<_Chat> {
       context,
       supportsTools(choice.provider, choice.account),
       thread.tools,
+      modelTile: (c) => ChatModelTile(
+        label(choice),
+        () => Navigator.pop(c, StudyAction.model),
+      ),
       effortTile: levels.isEmpty
           ? null
           : (c) => EffortTile(
@@ -721,6 +832,7 @@ class _ChatState extends State<_Chat> {
             ),
     );
     if (!mounted || action == null || busy || !current(thread, before)) return;
+    if (action == StudyAction.model) return changeModel();
     if (action == StudyAction.effort) {
       bool canChange() =>
           mounted &&
@@ -769,7 +881,7 @@ class _ChatState extends State<_Chat> {
     final question = input.text;
     if (busy || question.trim().isEmpty) return;
     if (ModelScope.of(context) != widget.session ||
-        widget.session.selected != choice ||
+        !sameSelection ||
         !widget.session.providers.contains(choice.provider)) {
       setState(() => error = '模型设置已更改，请重新进入对话。');
       return;
@@ -803,7 +915,7 @@ class _ChatState extends State<_Chat> {
           busy ||
           input.text != question ||
           ModelScope.of(context) != widget.session ||
-          widget.session.selected != choice ||
+          !sameSelection ||
           ModalRoute.isCurrentOf(context) != true) {
         return;
       }
@@ -820,19 +932,17 @@ class _ChatState extends State<_Chat> {
       thread.tools = false;
       return finish(thread, question, await useTool(thread, question));
     }
+    if (canStream) return streamReply(thread, question);
     ModelReply reply;
     try {
       final revision = _revision;
-      final sendApproved = await widget.session.prepareConversation(
-        choice,
-        chats.prompt(question),
-      );
+      final sendApproved = await prepare(chats.prompt(question));
       if (!mounted ||
           sendApproved == null ||
           _revision != revision ||
           chats.current != thread ||
           ModelScope.of(context) != widget.session ||
-          widget.session.selected != choice ||
+          !sameSelection ||
           input.text != question ||
           ModalRoute.of(context)?.isCurrent != true) {
         reply = (answer: null, error: 'denied');
@@ -841,6 +951,85 @@ class _ChatState extends State<_Chat> {
       }
     } catch (_) {
       reply = (answer: null, error: 'unavailable');
+    }
+    return finish(thread, question, reply);
+  }
+
+  bool get canStream =>
+      choice.account == null &&
+      widget.session.requestStream != null &&
+      widget.session.supportsStream?.call(choice.provider, choice.model) ==
+          true;
+
+  Future<void> streamReply(_Conversation thread, String question) async {
+    final revision = _revision;
+    final target = choice;
+    final session = widget.session;
+    final level = thread.selectedEffort;
+    bool valid() =>
+        mounted &&
+        _revision == revision &&
+        widget.session == session &&
+        choice == target &&
+        current(thread, question) &&
+        canStream &&
+        session.providers.contains(target.provider) &&
+        thread.selectedEffort == level &&
+        (level == null || session._levels(target).contains(level));
+
+    ApprovedStream? handle;
+    try {
+      if (valid()) {
+        handle = await session.requestStream!(
+          target,
+          chats.prompt(question),
+          level,
+        );
+      }
+    } catch (_) {
+      return finish(thread, question, (answer: null, error: 'unavailable'));
+    }
+    final approved = handle;
+    if (approved == null || !valid()) {
+      approved?.stop();
+      return finish(thread, question, (answer: null, error: 'denied'));
+    }
+    final pending = ReplyDraft(question);
+    // Invalidate before stopping the host. A late callback must not release
+    // the busy state or replace the draft of a subsequent approved request.
+    void stop() {
+      if (stopReply != stop) return;
+      stopReply = null;
+      pending.status = '已停止 · 未完成';
+      chats.busy.value = false;
+      approved.stop();
+    }
+
+    final previous = thread.partial;
+    thread.partial = pending;
+    setState(() => stopReply = stop);
+    ModelReply reply;
+    try {
+      reply = await approved.start((text) {
+        if (stopReply != stop) return;
+        if (!valid()) return stop();
+        pending.answer.value = text;
+      });
+    } catch (_) {
+      reply = (answer: null, error: 'unavailable');
+    }
+    if (stopReply != stop) return;
+    if (!valid() || reply.error == 'stopped') return stop();
+    stopReply = null;
+    if (pending.answer.value.isEmpty &&
+        (reply.error == 'invalid' || reply.error == 'denied')) {
+      thread.partial = previous;
+      return finish(thread, question, (answer: null, error: reply.error));
+    }
+    if (reply.error != null || reply.answer == null) {
+      pending.status = '回答中断 · 未完成';
+      chats.busy.value = false;
+      return;
     }
     return finish(thread, question, reply);
   }
@@ -869,6 +1058,7 @@ class _ChatState extends State<_Chat> {
     ModelReply reply,
   ) async {
     if (reply.answer case final text?) {
+      thread.partial = null;
       thread.history.insert(0, (question: question, answer: text));
       thread.draft = '';
       await chats.persist();
@@ -888,7 +1078,7 @@ class _ChatState extends State<_Chat> {
     key: ObjectKey(run),
     run: run,
     prepare: (text) async {
-      final send = await widget.session.prepareConversation(choice, text);
+      final send = await prepare(text);
       return send == null ? null : () async => (await send()).answer;
     },
     finish: () {
@@ -905,6 +1095,7 @@ class _ChatState extends State<_Chat> {
   @override
   Widget build(BuildContext c) {
     final config = choice;
+    final pending = task == null ? chats.current.partial : null;
     final history = task == null
         ? chats.current.history
         : [(question: task!.goal, answer: ''), ...chats.current.history];
@@ -936,7 +1127,8 @@ class _ChatState extends State<_Chat> {
                         draft: input.text,
                         current: () =>
                             mounted &&
-                            widget.session.selected == config &&
+                            sameSelection &&
+                            choice == config &&
                             !busy,
                       ),
                     ),
@@ -953,7 +1145,18 @@ class _ChatState extends State<_Chat> {
         key: ObjectKey(chats.current),
         child: LayoutBuilder(
           builder: (context, box) {
+            final compact =
+                box.maxWidth < 472 ||
+                MediaQuery.textScalerOf(context).scale(1) > 1.25;
+            final marker = choice == global
+                ? null
+                : ChatModelChip(
+                    model: choice.model,
+                    onChange: busy ? null : changeModel,
+                    onReset: busy ? null : () => changeModel(reset: true),
+                  );
             final minHeight =
+                (marker != null && compact ? 48 : 0) +
                 (chats.archive == null ? 90 : 186) +
                 MediaQuery.textScalerOf(context).scale(200);
             return SingleChildScrollView(
@@ -966,7 +1169,7 @@ class _ChatState extends State<_Chat> {
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
                       Text(
-                        '${_labels[config.provider] ?? config.provider} · ${config.model}',
+                        label(config),
                         style: rowTitle,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
@@ -999,9 +1202,20 @@ class _ChatState extends State<_Chat> {
                           ),
                         ),
                       Expanded(
-                        child: ListView.builder(
+                        child: ReplyList(
                           key: ObjectKey(task),
-                          reverse: true,
+                          latest: pending == null
+                              ? null
+                              : PartialReply(
+                                  pending,
+                                  input,
+                                  retry:
+                                      busy ||
+                                          chats.current.tools ||
+                                          chats.current.continuous
+                                      ? null
+                                      : send,
+                                ),
                           itemCount: history.length,
                           itemBuilder: (_, i) => Column(
                             crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1056,6 +1270,8 @@ class _ChatState extends State<_Chat> {
                                   ),
                           ),
                         ),
+                      if (marker != null && compact)
+                        Align(alignment: Alignment.centerLeft, child: marker),
                       VoiceComposer(
                         controller: input,
                         enabled: !busy,
@@ -1066,10 +1282,21 @@ class _ChatState extends State<_Chat> {
                               onPressed: busy ? null : addStudy,
                               icon: const Icon(Icons.add_circle_outline),
                             ),
+                            if (marker != null && !compact) ...[
+                              ConstrainedBox(
+                                constraints: const BoxConstraints(
+                                  maxWidth: 144,
+                                ),
+                                child: marker,
+                              ),
+                              const SizedBox(width: 8),
+                            ],
                             Expanded(
                               child: TextField(
-                                key: ObjectKey(task),
-                                controller: task == null ? input : null,
+                                key: ObjectKey(task ?? stopReply),
+                                controller: task == null && stopReply == null
+                                    ? input
+                                    : null,
                                 readOnly: busy,
                                 autocorrect: false,
                                 // On Android, disabling suggestions also marks
@@ -1078,18 +1305,24 @@ class _ChatState extends State<_Chat> {
                                 minLines: 1,
                                 maxLines: 3,
                                 decoration: InputDecoration(
-                                  hintText: task == null
-                                      ? '输入要发给模型的问题'
-                                      : '连续任务中',
+                                  hintText: task != null
+                                      ? '连续任务中'
+                                      : stopReply != null
+                                      ? '正在回答…'
+                                      : '输入要发给模型的问题',
                                 ),
                               ),
                             ),
                           ],
                         ),
                         sendButton: IconButton.filled(
-                          tooltip: '核对发送',
-                          onPressed: busy ? null : send,
-                          icon: const Icon(Icons.arrow_upward),
+                          tooltip: stopReply == null ? '核对发送' : '停止生成',
+                          onPressed: stopReply ?? (busy ? null : send),
+                          icon: Icon(
+                            stopReply == null
+                                ? Icons.arrow_upward
+                                : Icons.stop_rounded,
+                          ),
                         ),
                       ),
                     ],

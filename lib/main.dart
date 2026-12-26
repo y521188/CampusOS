@@ -36,6 +36,8 @@ Widget configuredCampusApp(
     approveModelText,
     requestWithEffort: approveModelWithEffort,
     reasoningLevels: reasoningLevels,
+    requestStream: approveModelStream,
+    supportsStream: supportsModelStream,
   ),
   child: CampusApp(workspace: mobileWorkspace(), mode: mode, style: style),
 );
