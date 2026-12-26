@@ -9,7 +9,7 @@ import 'web_research.dart';
 
 const agentTools = {
   'search': '检索公开资料，参数为关键词',
-  'read_page': '阅读一个公开网页，参数为 HTTPS 地址',
+  'read_page': '追读已核对的搜索摘要。只填方括号内的资料编号，如 1.2，勿猜网址。也可由用户手填公开 HTTPS 地址',
   'document': '由用户选择文档并摘录，参数为要查的内容',
   'calculate': '精确计算，参数只用数字、小数点、括号和 +-*/^',
   'ask': '请用户补充条件，参数为一个问题，不得索要私密信息',
@@ -62,10 +62,12 @@ class AgentCard extends StatefulWidget {
   const AgentCard({
     super.key,
     required this.run,
+    required this.current,
     required this.prepare,
     required this.finish,
   });
   final AgentRun run;
+  final bool Function() current;
   final Future<ModelOperation?> Function(String) prepare;
   final VoidCallback finish;
   @override
@@ -77,6 +79,13 @@ class _AgentCardState extends State<AgentCard>
   @override
   bool get wantKeepAlive => true;
   AgentRun get run => widget.run;
+  final _links = <String, String>{};
+
+  @override
+  void didUpdateWidget(AgentCard oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.run != run) _links.clear();
+  }
 
   @override
   void initState() {
@@ -100,6 +109,7 @@ class _AgentCardState extends State<AgentCard>
 
   @override
   void dispose() {
+    _links.clear();
     WidgetsBinding.instance.removeObserver(this);
     super.dispose();
   }
@@ -112,11 +122,6 @@ class _AgentCardState extends State<AgentCard>
         return '$value = ${calculateStudyExpression(value)}';
       case 'document':
         return pickStudyDocument(c);
-      case 'read_page':
-        if (Uri.tryParse(value)?.scheme != 'https') return null;
-        return webResearch(c, url: value);
-      case 'search':
-        return webResearch(c, query: value);
       case 'ask':
         String input = '';
         return showDialog<String>(
@@ -159,22 +164,66 @@ class _AgentCardState extends State<AgentCard>
   }
 
   Future<void> step([Proposal? p]) async {
+    final owner = run;
+    final index = owner.results.length + 1;
+    WebExcerpt? excerpt;
+    Future<String?> execute() async {
+      if (p == null) return null;
+      if (p.tool != 'search' && p.tool != 'read_page') return read(p);
+      final search = p.tool == 'search';
+      final arg = p.argument;
+      final direct = arg.startsWith('https://');
+      // Match only an exact key issued by this card. Never parse a binding
+      // from the model's text or from untrusted search snippets.
+      excerpt = await webExcerpt(
+        context,
+        step: index,
+        query: search ? arg : null,
+        url: search ? null : (direct ? arg : _links[arg] ?? ''),
+        reference: search || direct ? null : arg,
+        active: () =>
+            mounted &&
+            owner == run &&
+            owner.phase == RunPhase.running &&
+            widget.current(),
+      );
+      return excerpt?.text;
+    }
+
     final work = p == null
-        ? run.plan(widget.prepare)
-        : run.confirm(p, () => read(p));
+        ? owner.plan(widget.prepare)
+        : owner.confirm(p, execute);
     setState(() {});
     await work;
-    if (!mounted) return;
+    if (!mounted || run != owner) return;
     if (run.closed) {
+      _links.clear();
       widget.finish();
     } else {
+      final accepted = excerpt;
+      if (accepted != null &&
+          run.phase == RunPhase.ready &&
+          run.results.length == index &&
+          run.results.last.text == accepted.text) {
+        _links.addAll(accepted.links);
+      }
       setState(() {});
     }
   }
 
   void stop() {
+    _links.clear();
     run.stop();
     widget.finish();
+  }
+
+  String preview(Proposal p) {
+    final value = p.argument;
+    if (p.tool != 'read_page' || value.startsWith('https://')) return value;
+    final url = _links[value];
+    return url == null
+        ? '编号不可用，可手填公开网址。'
+        : '资料 $value · ${Uri.parse(url).host}';
   }
 
   @override
@@ -198,7 +247,9 @@ class _AgentCardState extends State<AgentCard>
           if (proposal != null || issue != null)
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 16),
-              child: SelectableText(proposal?.argument ?? issue!),
+              child: SelectableText(
+                proposal == null ? issue! : preview(proposal),
+              ),
             ),
           Padding(
             padding: const EdgeInsets.all(8),
