@@ -1,0 +1,15 @@
+{
+  "feature": "compile-before-package",
+  "type": "INFRA",
+  "goal": "统一 PR 与主线的日常验证，原生代码只编译，交付时再打 APK",
+  "files": [
+    ".github/workflows/ci.yml",
+    "CONTRIBUTING.md",
+    "tool/android_compile.py",
+    "tool/test_check.py"
+  ],
+  "visible": false,
+  "sensitive": true,
+  "acceptance": "Dart 保留分析和测试，原生验证编译与资源链接，不生成 APK，失败即停止，验签与评审不变",
+  "rollback": "回退本次合并提交，保留历史清单"
+}

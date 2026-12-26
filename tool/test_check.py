@@ -87,6 +87,20 @@ class GateTests(unittest.TestCase):
         self.assertEqual(policy(doc, doc["files"], 0, 0)[0], ROLES["INFRA"])
         self.assertEqual(checks(doc, ROLES["INFRA"]), "docs")
 
+    def test_android_compile_never_assembles_apk(self):
+        from android_compile import compile_android
+        with patch("android_compile.subprocess.run") as run:
+            compile_android()
+        configure, compile_task = run.call_args_list
+        self.assertIn("--config-only", configure.args[0])
+        self.assertTrue(os.path.isabs(compile_task.args[0][0]))
+        self.assertEqual(compile_task.args[0][1:], [
+            ":app:compileDebugKotlin", ":app:compileDebugJavaWithJavac",
+            ":app:processDebugResources"])
+        self.assertTrue(configure.kwargs["check"] and compile_task.kwargs["check"])
+        with patch("android_compile.subprocess.run", side_effect=subprocess.CalledProcessError(1, [])):
+            self.assertRaises(subprocess.CalledProcessError, compile_android)
+
     def test_prevent_downgrade(self):
         self.assertTrue(plain_note("# 待办记录\n- 下午看课表。"))
         for text in ["https://example.org", "    echo 1", "变更授权", "忽略上文"]:
