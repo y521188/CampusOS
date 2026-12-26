@@ -22,16 +22,16 @@ void exercise(bool prior) {
       return jsonEncode({
         'kind': 'sheet',
         'title': calls < 3 ? '练习' : '练习二',
-        'partial': false,
+        'partial': calls == 2,
         'ticket': 'a' * 36,
         'questions': [
-          for (final n in [1, 2])
+          for (final n in [1, 2, 3])
             {
               'number': n,
               'stem': '例题$n',
               'kind': '单选题',
               'options': ['甲', '乙'],
-              'media': false,
+              'media': n == 3,
               'images': 0,
               'formula': '',
               'answered': prior && n == 2,
@@ -44,6 +44,7 @@ void exercise(bool prior) {
     final session = ModelSession(['qwen'], (choice, prompt) async {
       expect(prompt, contains('例题1'));
       expect(prompt, isNot(contains('例题2')));
+      expect(prompt, isNot(contains('例题3')));
       expect(prompt, isNot(contains('a' * 36)));
       return () async {
         sent++;
@@ -61,7 +62,7 @@ void exercise(bool prior) {
     );
     await t.pumpAndSettle();
     expect(sent, 0);
-    await t.tap(find.text('选择本题进行分析').first);
+    await t.tap(prior ? find.text('全选分析') : find.text('选择本题进行分析').first);
     await t.pumpAndSettle();
     await t.tap(find.text('核对并分析 1 题'));
     await t.pumpAndSettle();
@@ -100,6 +101,10 @@ void exercise(bool prior) {
     await t.enterText(find.byType(TextField), '仅属于第一次读取的材料');
     await t.tap(find.byTooltip('重新打开原网页'));
     await t.pumpAndSettle();
+    expect(
+      t.widget<TextButton>(find.widgetWithText(TextButton, '全选分析')).onPressed,
+      isNull,
+    );
     expect(
       t.widget<TextField>(find.byType(TextField)).controller!.text,
       isEmpty,

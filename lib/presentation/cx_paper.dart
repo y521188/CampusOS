@@ -46,17 +46,17 @@ class _Question {
   final List<String> options;
   String explanation = '', answer = '', marks = '';
   bool ask = false, selected = false;
-  bool get writable =>
-      eligible &&
+  bool get choice => const ['单选题', '判断题', '多选题'].contains(kind);
+  bool get textOnly =>
       !answered &&
       !media &&
       formula.isEmpty &&
       ocr.isEmpty &&
       images == 0 &&
-      options.length >= 2 &&
-      options.length <= 8 &&
-      options.every((e) => e.isNotEmpty) &&
-      const ['单选题', '判断题', '多选题'].contains(kind);
+      (!choice || options.length >= 2) &&
+      (kind != '判断题' || options.length == 2) &&
+      options.every((e) => e.isNotEmpty);
+  bool get writable => eligible && textOnly && choice && options.length <= 8;
   String letter(int i) => String.fromCharCode(65 + i);
   bool accepts(String v) =>
       v.isNotEmpty &&
@@ -72,9 +72,6 @@ class _Question {
     'kind': kind,
     'question': stem,
     'choices': {for (final (i, s) in options.indexed) letter(i): s},
-    if (formula.isNotEmpty) 'formula': formula,
-    if (ocr.isNotEmpty) 'ocr': ocr,
-    if (media) 'mediaMayBeIncomplete': true,
   };
 }
 
@@ -171,8 +168,10 @@ class _CxPaperState extends State<CxPaper> with WidgetsBindingObserver {
     }
   }
 
+  bool canAsk(_Question q) => !partial && q.textOnly;
+
   Future<void> ask() async {
-    final chosen = questions.where((q) => q.ask).toList();
+    final chosen = questions.where(canAsk).where((q) => q.ask).toList();
     if (busy || chosen.isEmpty || !current(revision)) return;
     final session = ModelScope.of(context);
     if (session == null) {
@@ -336,9 +335,11 @@ class _CxPaperState extends State<CxPaper> with WidgetsBindingObserver {
           CheckboxListTile(
             contentPadding: EdgeInsets.zero,
             title: Text('第 ${q.n} 题 · ${q.kind}', style: rowTitle),
-            subtitle: Text(q.answered ? '原题已有作答 · 保留' : '选择本题进行分析'),
+            subtitle: Text(canAsk(q) ? '选择本题进行分析' : '仅本机查看'),
             value: q.ask,
-            onChanged: busy ? null : (v) => setState(() => q.ask = v!),
+            onChanged: busy || !canAsk(q)
+                ? null
+                : (v) => setState(() => q.ask = v!),
           ),
           Text(q.stem, style: const TextStyle(fontSize: 16, height: 1.5)),
           if (q.formula.isNotEmpty) Text('公式或图片说明  ${q.formula}'),
@@ -404,7 +405,8 @@ class _CxPaperState extends State<CxPaper> with WidgetsBindingObserver {
 
   @override
   Widget build(BuildContext context) {
-    final count = questions.where((e) => e.ask).length;
+    final available = questions.where(canAsk).toList();
+    final count = available.where((e) => e.ask).length;
     final draftCount = questions.where((e) => e.selected).length;
     return Scaffold(
       appBar: AppBar(
@@ -453,15 +455,17 @@ class _CxPaperState extends State<CxPaper> with WidgetsBindingObserver {
                             ),
                           ),
                           TextButton(
-                            onPressed: busy
+                            onPressed: busy || available.isEmpty
                                 ? null
                                 : () => setState(() {
-                                    for (final q in questions) {
-                                      q.ask = count != questions.length;
+                                    for (final q in available) {
+                                      q.ask = count != available.length;
                                     }
                                   }),
                             child: Text(
-                              count == questions.length ? '取消全选' : '全选分析',
+                              count > 0 && count == available.length
+                                  ? '取消全选'
+                                  : '全选分析',
                             ),
                           ),
                         ],
