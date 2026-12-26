@@ -163,6 +163,50 @@ void main() {
     },
   );
 
+  testWidgets(
+    'a round trip to another thread revokes both pending and ready grants',
+    (t) async {
+      late Completer<ApprovedSend?> pending;
+      Future<ApprovedSend?> grant(String text) async {
+        if (text == 'waiting') return pending.future;
+        return () => fail('dispatched an outdated request');
+      }
+
+      final s = ModelSession(
+        ['deepseek'],
+        (_, text) => grant(text),
+        requestWithEffort: (_, text, _) => grant(text),
+        reasoningLevels: (_, _) => levels,
+      );
+      await open(t, s);
+      await t.enterText(field, '原来的问题');
+      for (final high in [false, true]) {
+        pending = Completer<ApprovedSend?>();
+        if (high) await pick(t, '高');
+        final ready = await s.prepareConversation(first, 'ready');
+        final waiting = s.prepareConversation(first, 'waiting');
+        await button(t, '新对话');
+        await button(t, '历史对话');
+        await tap(t, '原来的问题');
+        pending.complete(() => fail('late send'));
+        expect(await waiting, isNull);
+        expect((await ready!()).error, 'denied');
+        expect(find.text('原来的问题'), findsOneWidget);
+      }
+    },
+  );
+
+  testWidgets('changing effort back never reactivates a prepared send', (
+    t,
+  ) async {
+    await open(t, session);
+    await pick(t, '低');
+    final ready = await session.prepareConversation(first, '原始文本');
+    await pick(t, '高');
+    await pick(t, '低');
+    expect((await ready!()).error, 'denied');
+  });
+
   testWidgets('narrow screens can reach the last choice', (t) async {
     t.view.devicePixelRatio = 1;
     t.view.physicalSize = const Size(320, 568);
