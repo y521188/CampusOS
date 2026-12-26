@@ -1,0 +1,13 @@
+{
+  "feature": "agent-run",
+  "type": "SEC",
+  "goal": "为通用对话提供有界的多步决策、工具提议与结果核对状态机",
+  "files": [
+    "lib/services/agent_run.dart",
+    "test/agent_run_test.dart"
+  ],
+  "visible": false,
+  "sensitive": true,
+  "acceptance": "跨工具结果可用于下一轮，拒绝未知工具、重复动作和过期授权，暂停及取消使迟到回复失效。无界面和实际外部调用。",
+  "rollback": "回退本次合并提交"
+}
