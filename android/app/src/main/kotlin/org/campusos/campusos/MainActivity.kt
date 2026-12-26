@@ -12,8 +12,11 @@ class MainActivity : FlutterActivity() {
     private var pending: MethodChannel.Result? = null
     private val consent = ModelConsent(this)
     private val dictation = Dictation(this)
+    private val phone = PhoneAccess(this) { PhoneService.current }
 
     override fun cleanUpFlutterEngine(flutterEngine: FlutterEngine) {
+        phone.pause()
+        PhoneService.current?.stop()
         archive.close()
         documents.close()
         AppUpdates.detach(this)
@@ -28,6 +31,7 @@ class MainActivity : FlutterActivity() {
     }
 
     override fun onPause() {
+        phone.pause()
         AppUpdates.pause(this)
         research?.pause()
         dictation.pause()
@@ -44,6 +48,7 @@ class MainActivity : FlutterActivity() {
         archive.bind(engine.dartExecutor.binaryMessenger)
         documents.bind(engine.dartExecutor.binaryMessenger)
         AppUpdates.bind(this, engine.dartExecutor.binaryMessenger)
+        phone.bind(engine.dartExecutor.binaryMessenger)
         dictation.bind(engine.dartExecutor.binaryMessenger)
         consent.bind(engine.dartExecutor.binaryMessenger, ModelTransport)
         research = PublicResearch(this).also { it.bind(engine.dartExecutor.binaryMessenger) }

@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="phone_access_title">CampusOS 操作手机</string>
+    <string name="phone_access_description">仅在你确认任务后，读取所选应用的界面控件，向所选模型发送筛选后的标签，执行导航和滚动。填入文字需另行确认。你可以随时在浮条上停止任务。</string>
+</resources>
