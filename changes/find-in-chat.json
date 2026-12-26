@@ -1,0 +1,14 @@
+{
+  "feature": "find-in-chat",
+  "type": "SEC",
+  "goal": "在本机查找当前对话中的消息并显式引用选中文字",
+  "files": [
+    "lib/presentation/message_search.dart",
+    "lib/presentation/model_chat.dart",
+    "test/message_search_test.dart"
+  ],
+  "visible": true,
+  "sensitive": true,
+  "acceptance": "入口位于历史对话面板。仅搜索当前已完成的问答，按角色过滤并定位命中，引用仅追加到原会话草稿。切换账号、模型或草稿变化则丢弃。",
+  "rollback": "回退本次合并提交，无新归档数据"
+}
