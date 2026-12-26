@@ -1,9 +1,11 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart' show PlatformException;
 
 import '../services/study_context.dart';
 import 'chat_archive.dart';
 import 'cx_entry.dart';
 import 'design.dart';
+import 'model_picker.dart';
 import 'phone_control.dart';
 import 'study_agent.dart';
 import 'voice_composer.dart';
@@ -190,6 +192,105 @@ class _ModelSettingsState extends State<ModelSettings> {
   late final account = TextEditingController(text: current?.account);
   final form = GlobalKey<FormState>();
 
+  bool loading = true;
+  bool busy = false;
+  bool saved = false;
+  bool connected = false;
+  bool get canFetch => connected && ModelPicker.supported.contains(provider);
+  String? warning;
+
+  @override
+  void initState() {
+    super.initState();
+    restore();
+  }
+
+  Future<void> restore() async {
+    try {
+      final pair = await modelDirectory
+          .invokeMapMethod<String, String>('load')
+          .timeout(const Duration(seconds: 4));
+      if (!mounted) return;
+      connected = pair != null;
+      saved = pair != null && pair.isNotEmpty;
+      if (current == null &&
+          saved &&
+          widget.session.providers.contains(pair!['provider'])) {
+        provider = pair['provider']!;
+        model.text = pair['model']!;
+      }
+    } on PlatformException catch (e) {
+      connected = e.code == 'storage';
+      if (connected) warning = '未能读取上次选择，仍可手动设置。';
+    } catch (_) {
+      connected = false;
+    } finally {
+      if (mounted) setState(() => loading = false);
+    }
+  }
+
+  Future<void> clearChoice() async {
+    setState(() => busy = true);
+    try {
+      await modelDirectory
+          .invokeMethod<void>('clear')
+          .timeout(const Duration(seconds: 4));
+      if (!mounted) return;
+      widget.session.selected = null;
+      saved = false;
+      warning = null;
+      provider = widget.session.providers.first;
+      model.clear();
+      account.clear();
+    } catch (_) {
+      warning = '未能清除上次选择，请重试。';
+    } finally {
+      if (mounted) setState(() => busy = false);
+    }
+  }
+
+  Future<void> selectModel() async {
+    FocusScope.of(context).unfocus();
+    final original = provider;
+    final id = await Navigator.push<String>(
+      context,
+      MaterialPageRoute(
+        builder: (_) =>
+            ModelPicker(original, _labels[original]!, model.text.trim()),
+      ),
+    );
+    if (!mounted || id == null || provider != original) return;
+    model.text = id;
+  }
+
+  Future<void> useModel() async {
+    if (busy || !form.currentState!.validate()) return;
+    final choice = (
+      provider: provider,
+      model: model.text.trim(),
+      account: provider == 'cloudflare' ? account.text.trim() : null,
+    );
+    if (connected) {
+      setState(() => busy = true);
+      try {
+        await modelDirectory
+            .invokeMethod<void>('save', {
+              'provider': choice.provider,
+              'model': choice.model,
+            })
+            .timeout(const Duration(seconds: 4));
+      } catch (_) {
+        if (mounted) {
+          ScaffoldMessenger.of(context)
+              .showSnackBar(const SnackBar(content: Text('未能确认保存，本次仍可使用')));
+        }
+      }
+      if (!mounted) return;
+    }
+    widget.session.selected = choice;
+    Navigator.pop(context);
+  }
+
   @override
   void dispose() {
     account.dispose();
@@ -200,7 +301,16 @@ class _ModelSettingsState extends State<ModelSettings> {
   @override
   Widget build(BuildContext c) => Scaffold(
     appBar: AppBar(title: const Text('模型服务')),
-    body: Form(
+    body: PopScope(
+      canPop: !busy,
+      child: loading || busy
+          ? const Center(child: CircularProgressIndicator())
+          : settings(c),
+    ),
+  );
+
+  Widget settings(BuildContext c) {
+    return Form(
       key: form,
       child: SafeArea(
         child: SingleChildScrollView(
@@ -209,6 +319,7 @@ class _ModelSettingsState extends State<ModelSettings> {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               DropdownButtonFormField<String>(
+                key: ValueKey(provider),
                 initialValue: provider,
                 isExpanded: true,
                 decoration: const InputDecoration(labelText: '服务商'),
@@ -230,16 +341,24 @@ class _ModelSettingsState extends State<ModelSettings> {
                 controller: model,
                 autocorrect: false,
                 enableIMEPersonalizedLearning: false,
-                decoration: const InputDecoration(
+                decoration: InputDecoration(
                   labelText: '模型名',
-                  helperText: '填写服务商提供的模型 ID，勿填密钥',
+                  helperMaxLines: 3,
+                  helperText: canFetch ? '可直接填模型 ID，勿填密钥' : '请手填模型 ID，勿填密钥',
+                  suffixIcon: canFetch
+                      ? TextButton(
+                          onPressed: selectModel,
+                          child: const Text('获取模型'),
+                        )
+                      : null,
                 ),
                 validator: (value) {
                   final id = value?.trim() ?? '';
                   final shape = provider == 'gemini'
                       ? RegExp(r'^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,127}$')
                       : RegExp(r'^[a-zA-Z0-9@][a-zA-Z0-9._:/@-]{0,159}$');
-                  return !shape.hasMatch(id) || id.startsWith('sk-')
+                  return !shape.hasMatch(id) ||
+                          id.toLowerCase().startsWith('sk-')
                       ? '请检查模型名'
                       : null;
                 },
@@ -259,30 +378,28 @@ class _ModelSettingsState extends State<ModelSettings> {
                 ),
               const SizedBox(height: 24),
               Text(
-                '配置仅在本次运行有效。每次发送前核对原文并输入密钥，可能产生服务费用。',
+                connected
+                    ? '本机只记住上次使用的服务商和模型 ID。每次发送前仍需核对原文并输入密钥，可能产生费用。'
+                    : '模型目录暂不可用，手填选择仅本次有效。每次发送前仍需核对原文并输入密钥，可能产生费用。',
                 style: TextStyle(color: muted(c), height: 1.6),
               ),
+              if (warning != null) Text(warning!),
               const SizedBox(height: 16),
               FilledButton(
-                onPressed: () {
-                  if (!form.currentState!.validate()) return;
-                  widget.session.selected = (
-                    provider: provider,
-                    model: model.text.trim(),
-                    account: provider == 'cloudflare'
-                        ? account.text.trim()
-                        : null,
-                  );
-                  Navigator.pop(c);
-                },
+                onPressed: busy ? null : useModel,
                 child: const Text('使用此模型'),
               ),
+              if (saved || warning != null)
+                TextButton(
+                  onPressed: busy ? null : clearChoice,
+                  child: const Text('清除上次选择'),
+                ),
             ],
           ),
         ),
       ),
-    ),
-  );
+    );
+  }
 }
 
 Future<void> modelChat(

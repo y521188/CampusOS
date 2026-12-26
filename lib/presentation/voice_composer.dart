@@ -178,7 +178,9 @@ class _VoiceComposerState extends State<VoiceComposer>
   }
 
   @override
-  Widget build(BuildContext c) {
+  Widget build(BuildContext c) => TextFieldTapRegion(child: bar(c));
+
+  Widget bar(BuildContext c) {
     final active = capture != null;
     final color = cancel && active ? Theme.of(c).colorScheme.error : accent(c);
     final icon = cancel || released ? Icons.close : Icons.mic;

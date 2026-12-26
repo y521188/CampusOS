@@ -45,6 +45,61 @@ void main() {
     await t.pumpAndSettle();
   }
 
+  testWidgets('switching fields keeps the keyboard and both values', (t) async {
+    await start(t, ModelSession(['cloudflare'], (_, _) => fail('unexpected')));
+    await tap(t, '模型对话');
+    await t.enterText(field.first, 'example');
+    await t.tap(field.last);
+    await t.pumpAndSettle();
+    expect(t.testTextInput.isVisible, isTrue);
+    t.testTextInput.enterText('123');
+    await t.pump();
+    await t.tap(find.text('模型服务'));
+    await t.pumpAndSettle();
+    expect(t.testTextInput.isVisible, isFalse);
+    expect(find.text('example'), findsOneWidget);
+    expect(find.text('123'), findsOneWidget);
+  });
+
+  testWidgets('tap outside or drag dismisses without consuming the gesture', (
+    t,
+  ) async {
+    final session = ModelSession(['deepseek'], (_, _) => fail('unexpected'))
+      ..selected = choice;
+    await start(t, session);
+    await type(t, '保留这份草稿');
+    await t.tap(field);
+    await t.pumpAndSettle();
+    expect(t.testTextInput.isVisible, isTrue);
+    await t.tap(find.text('CampusOS'));
+    await t.pumpAndSettle();
+    expect(t.testTextInput.isVisible, isFalse);
+    expect(find.text('保留这份草稿'), findsOneWidget);
+    await t.tap(field);
+    await t.pumpAndSettle();
+    await transfer(t);
+    await type(t, '对话草稿');
+    final drag = await t.startGesture(const Offset(180, 330));
+    await drag.moveBy(const Offset(0, 2));
+    await t.pump();
+    expect(t.testTextInput.isVisible, isTrue);
+    await drag.moveBy(const Offset(0, 48));
+    await t.pump();
+    expect(t.testTextInput.isVisible, isFalse);
+    await drag.up();
+    await t.tap(field);
+    await t.pumpAndSettle();
+    await t.tapAt(const Offset(180, 330));
+    await t.pumpAndSettle();
+    expect(t.testTextInput.isVisible, isFalse);
+    expect(find.text('对话草稿'), findsOneWidget);
+    await t.tap(field);
+    await t.pumpAndSettle();
+    await t.tap(find.byTooltip('历史对话'));
+    await t.pumpAndSettle();
+    expect(find.byType(BottomSheet), findsOneWidget);
+  });
+
   testWidgets('home tap opens keyboard and only transfers after setup', (
     t,
   ) async {

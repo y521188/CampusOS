@@ -1,3 +1,4 @@
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 
 import '../contracts/campus.dart' show StudyTask;
@@ -72,6 +73,52 @@ class _CampusAppState extends State<CampusApp> {
   WorkInbox? _inbox;
   Object _scope = Object();
 
+  // Only track touches that started outside the active text field. Let
+  // buttons, text selection and scrollables handle the same gesture.
+  EditableTextTapOutsideIntent? _outside;
+
+  Object? _beginTouch(EditableTextTapOutsideIntent intent) {
+    final node = intent.focusNode;
+    if (intent.pointerDownEvent.kind != PointerDeviceKind.touch) {
+      node.unfocus();
+    } else {
+      final editor = node.context
+          ?.findAncestorWidgetOfExactType<EditableText>();
+      if (editor?.readOnly == false) _outside = intent;
+    }
+    return null;
+  }
+
+  void _finishTouch(PointerEvent event) {
+    final intent = _outside;
+    if (intent == null || event.pointer != intent.pointerDownEvent.pointer) {
+      return;
+    }
+    if (event is PointerMoveEvent) {
+      final slop =
+          MediaQuery.gestureSettingsOf(context).touchSlop ?? kTouchSlop;
+      final delta = event.position - intent.pointerDownEvent.position;
+      if (delta.distance <= slop) return;
+    }
+    _outside = null;
+    if (event is! PointerCancelEvent && intent.focusNode.hasPrimaryFocus) {
+      intent.focusNode.unfocus();
+    }
+  }
+
+  Widget _keyboardArea(BuildContext c, Widget? child) => Listener(
+    onPointerMove: _finishTouch,
+    onPointerUp: _finishTouch,
+    onPointerCancel: _finishTouch,
+    child: Actions(
+      actions: {
+        EditableTextTapOutsideIntent:
+            CallbackAction<EditableTextTapOutsideIntent>(onInvoke: _beginTouch),
+      },
+      child: UpdateHost(child: child!),
+    ),
+  );
+
   @override
   void didUpdateWidget(CampusApp oldWidget) {
     super.didUpdateWidget(oldWidget);
@@ -103,7 +150,7 @@ class _CampusAppState extends State<CampusApp> {
           theme: theme(Brightness.light, glass(c)),
           darkTheme: theme(Brightness.dark, glass(c)),
           themeMode: value,
-          builder: (_, child) => UpdateHost(child: child!),
+          builder: _keyboardArea,
           home: Home(widget.workspace, mode),
         ),
       ),
@@ -496,7 +543,9 @@ class _HomeState extends State<Home> {
             padding: const EdgeInsets.only(left: pageInset),
             child: chip,
           ),
-        inputBar(c, glass(c) ? chip : null, radius, ModelScope.of(c)),
+        TextFieldTapRegion(
+          child: inputBar(c, glass(c) ? chip : null, radius, ModelScope.of(c)),
+        ),
       ],
     );
   }

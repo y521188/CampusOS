@@ -1,0 +1,14 @@
+{
+  "feature": "model-picker",
+  "type": "SEC",
+  "goal": "在模型服务页按服务商获取列表，按名称或 ID 搜索回填，并管理上次选择",
+  "files": [
+    "lib/presentation/model_chat.dart",
+    "lib/presentation/model_picker.dart",
+    "test/model_picker_test.dart"
+  ],
+  "visible": true,
+  "sensitive": true,
+  "acceptance": "三个服务商支持点击查询、筛选和刷新，回填后需再次确认使用。保留手填，可清除上次选择，不发送提问或保存账号。",
+  "rollback": "回退本次界面提交即可恢复仅手填模型"
+}
