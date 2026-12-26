@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart' show PlatformException;
 
+import '../services/agent_run.dart';
 import '../services/study_context.dart';
+import 'agent_card.dart';
 import 'chat_archive.dart';
 import 'cx_entry.dart';
 import 'design.dart';
@@ -69,6 +71,7 @@ class _Conversation {
 
   String draft = '';
   bool tools = false;
+  bool continuous = false;
   String? error;
 
   bool get empty => history.isEmpty && draft.trim().isEmpty;
@@ -452,7 +455,10 @@ class _ChatState extends State<_Chat> {
   late final choice = widget.session.selected!;
   late final chats = widget.session._chatsFor(choice);
   late final input = TextEditingController(text: chats.current.draft);
-  bool get busy => chats.busy.value;
+  AgentRun? task;
+  AgentRun? completed;
+  int completedAt = 0;
+  bool get busy => chats.busy.value || task != null;
   String? get error => chats.current.error;
   set error(String? value) => chats.current.error = value;
 
@@ -469,7 +475,13 @@ class _ChatState extends State<_Chat> {
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    if (ModalRoute.isCurrentOf(context) != true) _revision++;
+    if (ModalRoute.isCurrentOf(context) != true) {
+      _revision++;
+      if (task?.phase == RunPhase.planning ||
+          task?.phase == RunPhase.proposed) {
+        task?.pause();
+      }
+    }
   }
 
   @override
@@ -490,7 +502,9 @@ class _ChatState extends State<_Chat> {
 
   @override
   void dispose() {
+    task?.stop();
     chats.busy.removeListener(refresh);
+    if (task != null) chats.busy.value = false;
     input.dispose();
     super.dispose();
   }
@@ -503,6 +517,7 @@ class _ChatState extends State<_Chat> {
     }
     FocusScope.of(context).unfocus();
     chats.open(next);
+    completed = null;
     refresh();
   }
 
@@ -624,7 +639,13 @@ class _ChatState extends State<_Chat> {
     );
     if (!mounted || action == null || busy || !current(thread, before)) return;
     if (action == StudyAction.tools) {
+      thread.continuous = false;
       setState(() => thread.tools = !thread.tools);
+      return;
+    }
+    if (action == StudyAction.continuous) {
+      thread.tools = false;
+      setState(() => thread.continuous = true);
       return;
     }
     final excerpt = await studyExcerpt(context, action);
@@ -652,6 +673,27 @@ class _ChatState extends State<_Chat> {
       return;
     }
     FocusScope.of(context).unfocus();
+    if (chats.current.continuous) {
+      final thread = chats.current;
+      final selection = widget.session._selection;
+      try {
+        task = AgentRun(
+          question,
+          agentTools,
+          () =>
+              current(thread, question) &&
+              widget.session._selection == selection,
+        );
+        completed = null;
+        chats.busy.value = true;
+        thread.continuous = false;
+        error = null;
+      } on FormatException {
+        error = '请精简到 1800 字以内，去掉链接和敏感内容。';
+      }
+      setState(() {});
+      return;
+    }
     if (looksLikeCxQuery(question)) {
       final local = await chooseCx(context);
       if (!mounted ||
@@ -737,10 +779,30 @@ class _ChatState extends State<_Chat> {
     chats.busy.value = false;
   }
 
+  Widget active(AgentRun run) => AgentCard(
+    key: ObjectKey(run),
+    run: run,
+    prepare: (text) async {
+      final send = await widget.session.requestApproval(choice, text);
+      return send == null ? null : () async => (await send()).answer;
+    },
+    finish: () {
+      if (!mounted || task != run) return;
+      task = null;
+      if (run.answer != null) {
+        completed = run;
+        completedAt = chats.current.history.length + 1;
+      }
+      finish(chats.current, run.goal, (answer: run.answer, error: 'stopped'));
+    },
+  );
+
   @override
   Widget build(BuildContext c) {
     final config = choice;
-    final history = chats.current.history;
+    final history = task == null
+        ? chats.current.history
+        : [(question: task!.goal, answer: ''), ...chats.current.history];
     return Scaffold(
       appBar: AppBar(
         title: const Text('模型对话'),
@@ -812,7 +874,10 @@ class _ChatState extends State<_Chat> {
                                 : '已完成的问答加密保存在本机，草稿仅本次有效。'),
                         style: TextStyle(color: muted(c)),
                       ),
-                      if (chats.archive != null)
+                      if (task != null)
+                        const Text('本次不带入记忆。已发出的请求无法撤回。')
+                      else if (chats.archive != null &&
+                          !chats.current.continuous)
                         Align(
                           alignment: Alignment.centerLeft,
                           child: FilterChip(
@@ -830,6 +895,7 @@ class _ChatState extends State<_Chat> {
                         ),
                       Expanded(
                         child: ListView.builder(
+                          key: ObjectKey(task),
                           reverse: true,
                           itemCount: history.length,
                           itemBuilder: (_, i) => Column(
@@ -841,6 +907,10 @@ class _ChatState extends State<_Chat> {
                                 textAlign: TextAlign.end,
                                 style: TextStyle(color: accent(c)),
                               ),
+                              if (i == 0 && task != null) active(task!),
+                              if (completed != null &&
+                                  completedAt == history.length - i)
+                                TaskSteps(completed!),
                               Padding(
                                 padding: const EdgeInsets.symmetric(
                                   vertical: 14,
@@ -861,18 +931,23 @@ class _ChatState extends State<_Chat> {
                             color: Theme.of(c).colorScheme.error,
                           ),
                         ),
-                      if (busy) const LinearProgressIndicator(),
+                      if (busy && task == null) const LinearProgressIndicator(),
                       const SizedBox(height: 8),
-                      if (chats.current.tools)
+                      if (chats.current.tools || chats.current.continuous)
                         Align(
                           alignment: Alignment.centerLeft,
                           child: InputChip(
                             avatar: const Icon(Icons.build_outlined, size: 16),
-                            label: const Text('本轮工具 · 不带记忆'),
+                            label: Text(
+                              chats.current.continuous
+                                  ? '连续任务 · 不带记忆'
+                                  : '本轮工具 · 不带记忆',
+                            ),
                             onDeleted: busy
                                 ? null
                                 : () => setState(
-                                    () => chats.current.tools = false,
+                                    () => chats.current.tools =
+                                        chats.current.continuous = false,
                                   ),
                           ),
                         ),
@@ -888,7 +963,8 @@ class _ChatState extends State<_Chat> {
                             ),
                             Expanded(
                               child: TextField(
-                                controller: input,
+                                key: ObjectKey(task),
+                                controller: task == null ? input : null,
                                 readOnly: busy,
                                 autocorrect: false,
                                 // On Android, disabling suggestions also marks
@@ -896,8 +972,10 @@ class _ChatState extends State<_Chat> {
                                 enableIMEPersonalizedLearning: false,
                                 minLines: 1,
                                 maxLines: 3,
-                                decoration: const InputDecoration(
-                                  hintText: '输入要发给模型的问题',
+                                decoration: InputDecoration(
+                                  hintText: task == null
+                                      ? '输入要发给模型的问题'
+                                      : '连续任务中',
                                 ),
                               ),
                             ),
