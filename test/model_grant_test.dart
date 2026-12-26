@@ -68,6 +68,43 @@ fun main() {
     check(ModelGrant.Request.parse(args + change) == null)
  }
  check(gate.approve(request, "short") == null)
+ for ((provider, models, levels) in listOf(
+    Triple("deepseek",listOf("deepseek-flash","deepseek-v4-flash","deepseek-v4-pro"),
+        listOf("none","low","high","max")),
+    Triple("openai",listOf("gpt-5.4","gpt-5.4-2026-03-05"),
+        listOf("none","low","medium","high","xhigh"))
+ )) for (model in models) for (level in levels) {
+    val params = args + mapOf("provider" to provider, "model" to model,"effort" to level)
+    val parsed = ModelGrant.Request.parse(params, allowEffort = true)!!
+    check(ModelGrant.Request.parse(params) == null)
+    check(ModelGrant.Request.parse(params + ("mode" to "plan"),true) == null)
+    for (bad in listOf(null,false,"",level.uppercase(),"auto","$level\n",
+                       if (provider=="openai") "max" else "medium")) {
+       check(ModelGrant.Request.parse(params + ("effort" to bad),true) == null)
+    }
+    for (change in listOf("provider" to "openRouter","model" to "$model-test")) {
+       check(ModelGrant.Request.parse(params + change,true) == null)
+    }
+    val expected = if (provider=="openai")
+        """{"model":"$model","input":"问\n答","store":false,"reasoning":{"effort":"$level"}}"""
+    else {
+        val suffix = if(level=="none") "\"thinking\":{\"type\":\"disabled\"}"
+            else "\"reasoning_effort\":\"$level\""
+        """{"model":"$model","messages":[{"role":"user","content":"问\n答"}],$suffix}"""
+    }
+    check(parsed.body == expected)
+    fun issue() = params + mapOf("key" to gate.approve(parsed,example)!!,"body" to expected)
+    val okGrant = issue()
+    check(gate.dispatch(okGrant){ verified, _ -> check(verified["body"]==expected) })
+    check(!gate.dispatch(okGrant){ _,_ -> error("replay") })
+    for (change in listOf("effort" to "other","body" to body,"mode" to "plan")) {
+       val fresh = issue()
+       check(!gate.dispatch(fresh+change){ _,_ -> error("changed") })
+       check(!gate.dispatch(fresh){ _,_ -> error("reuse") })
+    }
+    check(!gate.dispatch(issue()-"effort"){ _,_ -> error("omitted") })
+ }
+ check(!gate.dispatch(ticket()+("effort" to "high")){ _,_ -> error("injected") })
 }
 ''');
       final out = '${temp.path}/out';

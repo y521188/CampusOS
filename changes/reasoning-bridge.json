@@ -1,0 +1,19 @@
+{
+  "feature": "reasoning-bridge",
+  "type": "SEC",
+  "goal": "为指定 DeepSeek 和 OpenAI 模型在每次文本发送前精确核对和绑定推理强度",
+  "files": [
+    "android/app/src/main/kotlin/org/campusos/campusos/ModelConsent.kt",
+    "android/app/src/main/kotlin/org/campusos/campusos/ModelGrant.kt",
+    "lib/bootstrap.dart",
+    "lib/external/android_host.dart",
+    "lib/external/model_api.dart",
+    "lib/services/reasoning_options.dart",
+    "test/model_api_test.dart",
+    "test/model_grant_test.dart"
+  ],
+  "sensitive": true,
+  "visible": true,
+  "acceptance": "默认省略参数，明确关闭按服务商协议编码，未知组合、档位被更改和重复发送被拒绝。原生确认框显示本次明确选择的档位。",
+  "rollback": "回退本次合并提交，依赖此显式档位的入口须先移除。"
+}

@@ -26,13 +26,15 @@ final class AndroidHost implements SessionHost {
     String provider,
     String model,
     String question,
-    String? account,
-  ) => const MethodChannel('org.campusos/consent')
+    String? account, {
+    String? effort,
+  }) => const MethodChannel('org.campusos/consent')
       .invokeMethod<String>('confirmText', {
         'provider': provider,
         'model': model,
         'question': question,
         'account': account,
+        'effort': ?effort,
       });
 
   @override
