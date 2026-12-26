@@ -10,6 +10,7 @@ class MainActivity : FlutterActivity() {
     private val archive by lazy { ChatArchive(this) }
     private val documents = StudyDocuments(this)
     private var pending: MethodChannel.Result? = null
+    private val directory = ModelDirectory(this)
     private val consent = ModelConsent(this)
     private val dictation = Dictation(this)
     private val phone = PhoneAccess(this) { PhoneService.current }
@@ -17,6 +18,7 @@ class MainActivity : FlutterActivity() {
     override fun cleanUpFlutterEngine(flutterEngine: FlutterEngine) {
         phone.pause()
         PhoneService.current?.stop()
+        directory.close()
         archive.close()
         documents.close()
         AppUpdates.detach(this)
@@ -35,6 +37,7 @@ class MainActivity : FlutterActivity() {
         AppUpdates.pause(this)
         research?.pause()
         dictation.pause()
+        directory.pause()
         consent.cancel()
         super.onPause()
     }
@@ -72,6 +75,7 @@ class MainActivity : FlutterActivity() {
 
     override fun configureFlutterEngine(engine: FlutterEngine) {
         super.configureFlutterEngine(engine)
+        directory.bind(engine.dartExecutor.binaryMessenger)
         archive.bind(engine.dartExecutor.binaryMessenger)
         documents.bind(engine.dartExecutor.binaryMessenger)
         AppUpdates.bind(this, engine.dartExecutor.binaryMessenger)
