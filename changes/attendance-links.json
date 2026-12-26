@@ -1,0 +1,10 @@
+{
+  "feature": "attendance-links",
+  "type": "INFRA",
+  "goal": "为学习通签到提供独立的跨设备邀请、双向解除和扫码前分组后端，逐人确认共享平台结果",
+  "files": ["attendance/README.md", "attendance/attendance_test.go", "attendance/batch.go", "attendance/go.mod", "attendance/go.sum", "attendance/main.go", "attendance/schema.sql"],
+  "visible": false,
+  "sensitive": true,
+  "acceptance": "两人并发领取仅一人成功，任一方解除后旧分组失效，无可信扫码记录不能发起，个人确认不能替代平台回执",
+  "rollback": "停用独立服务、撤销数据库访问并回退本次合并，单独保留数据以便按保留政策处理"
+}

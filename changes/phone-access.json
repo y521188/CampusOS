@@ -1,0 +1,16 @@
+{
+  "feature": "phone-access",
+  "type": "SEC",
+  "goal": "在模型对话中选择本次操作手机的应用、查看服务状态与发送范围，提供系统服务说明资源",
+  "files": [
+    "android/app/src/main/res/values/phone_access.xml",
+    "android/app/src/main/res/xml/phone_access.xml",
+    "lib/presentation/model_chat.dart",
+    "lib/presentation/phone_control.dart",
+    "test/phone_control_test.dart"
+  ],
+  "visible": true,
+  "sensitive": true,
+  "acceptance": "未授权不能开始，取消选择不生效，系统未接入时明确提示不可用，核对后仅将本次选择转交原生端",
+  "rollback": "先撤销依赖此项的接入，再按仓库流程回退本次合并提交。"
+}

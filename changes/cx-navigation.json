@@ -1,0 +1,13 @@
+{
+  "feature": "cx-navigation",
+  "type": "SEC",
+  "goal": "提供学习通限定应用的手机导航和手动接管",
+  "files": [
+    "lib/presentation/cx_navigation.dart",
+    "test/cx_navigation_test.dart"
+  ],
+  "visible": true,
+  "sensitive": true,
+  "acceptance": "只允许学习通固定包和三个导航目标，不传递题目或网页内容，未接入服务时引导返回",
+  "rollback": "先撤下依赖此项的入口，再回退本次合并提交"
+}
