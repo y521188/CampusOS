@@ -1,0 +1,13 @@
+{
+  "feature": "cx-study",
+  "type": "SEC",
+  "goal": "在学习通助手汇总课程、检索待办并按截止日期筛选",
+  "files": [
+    "lib/presentation/cx_shelf.dart",
+    "test/cx_shelf_test.dart"
+  ],
+  "visible": true,
+  "sensitive": true,
+  "acceptance": "收录由用户发起，跨页只合并相同会话；刷新、取消和换号时隔离旧内容，时间未知不误判完成",
+  "rollback": "先撤下依赖此项的入口，再回退本次合并提交"
+}
