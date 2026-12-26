@@ -6,6 +6,7 @@ import 'external/portal.dart';
 import 'external/work_reader.dart';
 import 'monitoring/counters.dart';
 import 'services/campus_service.dart';
+import 'services/prompt_library.dart';
 import 'services/reasoning_options.dart';
 import 'services/workspace.dart';
 
@@ -18,6 +19,16 @@ AccountService accounts(SessionHost host) =>
 AccountService androidAccounts() => accounts(AndroidHost());
 
 Future<String> appearance([String? choice]) => AndroidHost.theme(choice);
+
+PromptLibrary promptLibrary(ApprovedModelChoice choice) => PromptLibrary(
+  (revision, data) => AndroidHost.prompts(
+    choice.provider,
+    choice.model,
+    choice.account,
+    revision,
+    data,
+  ),
+);
 
 Workspace mobileWorkspace() {
   final start = DateTime.now();
