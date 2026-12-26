@@ -1,0 +1,13 @@
+{
+  "feature": "cx-draft",
+  "type": "SEC",
+  "goal": "只读比对学习通原页面的手动勾选结果与草稿",
+  "files": [
+    "android/app/src/main/assets/cx-draft.js",
+    "test/cx_draft_test.dart"
+  ],
+  "visible": true,
+  "sensitive": true,
+  "acceptance": "只核对原先空白的题目，存在既有答案或题面偏差时中断，不更改网页、不触发点击、保存或提交",
+  "rollback": "先撤下依赖此项的入口，再回退本次合并提交"
+}

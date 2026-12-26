@@ -1,0 +1,12 @@
+{
+  "feature": "cx-host",
+  "type": "SEC",
+  "goal": "限定学习通题面读取和草稿复核的账号、页面与有效期",
+  "files": [
+    "android/app/src/main/kotlin/org/campusos/campusos/CxStudy.kt"
+  ],
+  "visible": true,
+  "sensitive": true,
+  "acceptance": "仅在隔离进程内核实当前会话，展示本机草稿，用户手动勾选后主动复核，页面变化停止，不发起选项点击、保存或提交",
+  "rollback": "先撤下依赖此项的入口，再回退本次合并提交"
+}

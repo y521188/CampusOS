@@ -1,0 +1,13 @@
+{
+  "feature": "cx-answers",
+  "type": "SEC",
+  "goal": "提供题目核对、模型讲解和草稿组件，供 #68 的聊天与作业中心入口接入",
+  "files": [
+    "lib/presentation/cx_paper.dart",
+    "test/cx_paper_test.dart"
+  ],
+  "visible": true,
+  "sensitive": true,
+  "acceptance": "独立组件测试逐次授权与题面版本核对，排除已答题、媒体和不完整题目。已有作答时仅展示草稿，原先全空白时可手动勾选后只读复核。入口由 #68 组合验证",
+  "rollback": "先撤下依赖此项的入口，再回退本次合并提交"
+}

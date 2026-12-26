@@ -1,0 +1,15 @@
+{
+  "feature": "compile-before-package",
+  "type": "INFRA",
+  "goal": "日常验证编译与打包输入，显式交付时生成并验签 APK",
+  "files": [
+    ".github/workflows/ci.yml",
+    "CONTRIBUTING.md",
+    "tool/android_compile.py",
+    "tool/test_check.py"
+  ],
+  "visible": false,
+  "sensitive": true,
+  "acceptance": "日常验证不打包，主线保留应用集成编译，检查 Flutter 资源、原生编译、D8 转换与合并冲突，交付任务仅在主线按需生成并验签测试安装包，失败停止，保留独立评审",
+  "rollback": "回退本次合并提交，保留历史清单"
+}
