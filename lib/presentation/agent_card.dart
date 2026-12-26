@@ -5,11 +5,12 @@ import '../services/study_math.dart';
 import 'design.dart';
 import 'study_agent.dart';
 import 'study_documents.dart';
+import 'task_revision.dart';
 import 'web_research.dart';
 
 const agentTools = {
   'search': '检索公开资料，参数为关键词',
-  'read_page': '阅读一个公开网页，参数为 HTTPS 地址',
+  'read_page': '追读已核对的搜索摘要。只填方括号内的资料编号，如 1.2，勿猜网址。也可由用户手填公开 HTTPS 地址',
   'document': '由用户选择文档并摘录，参数为要查的内容',
   'calculate': '精确计算，参数只用数字、小数点、括号和 +-*/^',
   'ask': '请用户补充条件，参数为一个问题，不得索要私密信息',
@@ -24,6 +25,7 @@ class TaskSteps extends StatelessWidget {
   @override
   Widget build(BuildContext c) {
     final rows = run.results;
+    final revisions = run.revisions;
     return ExpansionTile(
       tilePadding: const EdgeInsets.symmetric(horizontal: 12),
       shape: const Border(),
@@ -39,12 +41,17 @@ class TaskSteps extends StatelessWidget {
         RunPhase.proposed => '等待确认 · ${_label(run.proposal!.tool)}',
         RunPhase.running => '等你选取资料',
         RunPhase.paused => '已暂停',
-        _ => '已结束',
+        _ => revisions.isEmpty ? '已结束' : '已结束 · ${revisions.length} 条补充要求',
       }),
       childrenPadding: const EdgeInsets.fromLTRB(14, 0, 14, 8),
       expandedCrossAxisAlignment: CrossAxisAlignment.start,
       children: [
         if (rows.isEmpty) const Text('还没有取得资料。每次发送前都要核对原文，可能多次计费。'),
+        for (final (i, text) in revisions.indexed) ...[
+          const Divider(),
+          Text('补充要求 ${i + 1}', style: TextStyle(color: accent(c))),
+          SelectableText(text),
+        ],
         for (final (i, row) in rows.indexed) ...[
           const Divider(),
           Text(
@@ -62,10 +69,12 @@ class AgentCard extends StatefulWidget {
   const AgentCard({
     super.key,
     required this.run,
+    required this.current,
     required this.prepare,
     required this.finish,
   });
   final AgentRun run;
+  final bool Function() current;
   final Future<ModelOperation?> Function(String) prepare;
   final VoidCallback finish;
   @override
@@ -77,6 +86,15 @@ class _AgentCardState extends State<AgentCard>
   @override
   bool get wantKeepAlive => true;
   AgentRun get run => widget.run;
+  final _links = <String, String>{};
+  bool editing = false;
+  String? revisionError;
+
+  @override
+  void didUpdateWidget(AgentCard oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.run != run) _links.clear();
+  }
 
   @override
   void initState() {
@@ -100,6 +118,7 @@ class _AgentCardState extends State<AgentCard>
 
   @override
   void dispose() {
+    _links.clear();
     WidgetsBinding.instance.removeObserver(this);
     super.dispose();
   }
@@ -112,11 +131,6 @@ class _AgentCardState extends State<AgentCard>
         return '$value = ${calculateStudyExpression(value)}';
       case 'document':
         return pickStudyDocument(c);
-      case 'read_page':
-        if (Uri.tryParse(value)?.scheme != 'https') return null;
-        return webResearch(c, url: value);
-      case 'search':
-        return webResearch(c, query: value);
       case 'ask':
         String input = '';
         return showDialog<String>(
@@ -159,22 +173,114 @@ class _AgentCardState extends State<AgentCard>
   }
 
   Future<void> step([Proposal? p]) async {
+    if (!mounted || editing || !identical(p, run.proposal)) return;
+    revisionError = null;
+    final owner = run;
+    final index = owner.results.length + 1;
+    WebExcerpt? excerpt;
+    Future<String?> execute() async {
+      if (p == null) return null;
+      if (p.tool != 'search' && p.tool != 'read_page') return read(p);
+      final search = p.tool == 'search';
+      final arg = p.argument;
+      final direct = arg.startsWith('https://');
+      // Match only an exact key issued by this card. Never parse a binding
+      // from the model's text or from untrusted search snippets.
+      excerpt = await webExcerpt(
+        context,
+        step: index,
+        query: search ? arg : null,
+        url: search ? null : (direct ? arg : _links[arg] ?? ''),
+        reference: search || direct ? null : arg,
+        active: () =>
+            mounted &&
+            owner == run &&
+            owner.phase == RunPhase.running &&
+            widget.current(),
+      );
+      return excerpt?.text;
+    }
+
     final work = p == null
-        ? run.plan(widget.prepare)
-        : run.confirm(p, () => read(p));
+        ? owner.plan(widget.prepare)
+        : owner.confirm(p, execute);
     setState(() {});
     await work;
-    if (!mounted) return;
+    if (!mounted || run != owner) return;
     if (run.closed) {
+      _links.clear();
       widget.finish();
     } else {
+      final accepted = excerpt;
+      if (accepted != null &&
+          run.phase == RunPhase.ready &&
+          run.results.length == index &&
+          run.results.last.text == accepted.text) {
+        _links.addAll(accepted.links);
+      }
       setState(() {});
     }
   }
 
   void stop() {
+    _links.clear();
     run.stop();
     widget.finish();
+  }
+
+  Future<void> revise(Proposal? shown) async {
+    final owner = run;
+    if (editing ||
+        owner.closed ||
+        !identical(owner.proposal, shown) ||
+        ModalRoute.isCurrentOf(context) != true) {
+      return;
+    }
+    if (shown == null &&
+        owner.phase != RunPhase.paused &&
+        owner.phase != RunPhase.ready) {
+      return;
+    }
+    if (!widget.current()) return stop();
+    // Invalidate the original proposal before opening another route.
+    setState(() {
+      revisionError = null;
+      if (shown != null) {
+        owner.pause(RunIssue.declined);
+      } else if (owner.phase == RunPhase.ready) {
+        owner.pause();
+      }
+    });
+    if (owner.revisions.length >= AgentRun.maxRevisions) return;
+    editing = true;
+    final choice = await editTaskRevision(
+      context,
+      owner,
+      shown == null ? null : _label(shown.tool),
+    );
+    editing = false;
+    if (!mounted ||
+        run != owner ||
+        owner.phase != RunPhase.paused ||
+        choice == null ||
+        ModalRoute.isCurrentOf(context) != true) {
+      return;
+    }
+    if (choice.takeOver || !widget.current()) return stop();
+    final saved = owner.revise(choice.text);
+    if (owner.closed) return stop();
+    setState(() {
+      revisionError = saved ? null : '要求未加入，请精简内容或换一种表达。';
+    });
+  }
+
+  String preview(Proposal p) {
+    final value = p.argument;
+    if (p.tool != 'read_page' || value.startsWith('https://')) return value;
+    final url = _links[value];
+    return url == null
+        ? '编号不可用，可手填公开网址。'
+        : '资料 $value · ${Uri.parse(url).host}';
   }
 
   @override
@@ -182,13 +288,17 @@ class _AgentCardState extends State<AgentCard>
     super.build(c);
     final proposal = run.proposal;
     final waiting = run.phase == RunPhase.ready || run.phase == RunPhase.paused;
-    final issue = switch (run.issue) {
-      RunIssue.malformed => '未识别到有效的指令或资料，请检查格式和敏感内容。',
-      RunIssue.declined => '已取消这一步。',
-      RunIssue.repeated => '模型重复了已有步骤，继续可请求换一种方法。',
-      RunIssue.unavailable => '上一步未完成，请检查参数和网络。',
-      _ => null,
-    };
+    final revisions = run.revisions;
+    final full = revisions.length >= AgentRun.maxRevisions;
+    final issue =
+        revisionError ??
+        switch (run.issue) {
+          RunIssue.malformed => '未识别到有效的指令或资料，请检查格式和敏感内容。',
+          RunIssue.declined => '已取消这一步。',
+          RunIssue.repeated => '模型重复了已有步骤，继续可请求换一种方法。',
+          RunIssue.unavailable => '上一步未完成，请检查参数和网络。',
+          _ => null,
+        };
     return Card.filled(
       margin: const EdgeInsets.only(top: 10),
       child: Column(
@@ -198,7 +308,27 @@ class _AgentCardState extends State<AgentCard>
           if (proposal != null || issue != null)
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 16),
-              child: SelectableText(proposal?.argument ?? issue!),
+              child: SelectableText(
+                proposal == null ? issue! : preview(proposal),
+              ),
+            ),
+          if (waiting && revisions.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    full ? '补充要求已满，展开查看' : '已补充 ${revisions.length} 条要求，继续前请核对',
+                    style: TextStyle(color: accent(c)),
+                  ),
+                  Text(
+                    revisions.last,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ],
+              ),
             ),
           Padding(
             padding: const EdgeInsets.all(8),
@@ -220,6 +350,17 @@ class _AgentCardState extends State<AgentCard>
                   TextButton(
                     onPressed: () => setState(() => run.pause()),
                     child: const Text('暂停'),
+                  ),
+                if (proposal != null || (waiting && !full))
+                  TextButton(
+                    onPressed: () => revise(proposal),
+                    child: Text(
+                      proposal == null
+                          ? '补充要求'
+                          : full
+                          ? '拒绝此步'
+                          : '拒绝并调整',
+                    ),
                   ),
                 TextButton(
                   onPressed: stop,

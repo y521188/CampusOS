@@ -891,6 +891,13 @@ class _ChatState extends State<_Chat> {
       final thread = chats.current;
       final selection = widget.session._selection;
       try {
+        // The web form covers this route while the user checks a source.
+        _taskCurrent = () =>
+            mounted &&
+            ModelScope.of(context) == widget.session &&
+            widget.session._selection == selection &&
+            chats.current == thread &&
+            input.text == question;
         task = AgentRun(
           question,
           agentTools,
@@ -1074,8 +1081,11 @@ class _ChatState extends State<_Chat> {
     chats.busy.value = false;
   }
 
+  late bool Function() _taskCurrent;
+
   Widget active(AgentRun run) => AgentCard(
     key: ObjectKey(run),
+    current: _taskCurrent,
     run: run,
     prepare: (text) async {
       final send = await prepare(text);
