@@ -94,10 +94,14 @@ class GateTests(unittest.TestCase):
         configure, compile_task = run.call_args_list
         self.assertIn("--config-only", configure.args[0])
         self.assertTrue(os.path.isabs(compile_task.args[0][0]))
-        self.assertEqual(compile_task.args[0][1:], [
-            ":app:compileDebugKotlin", ":app:compileDebugJavaWithJavac",
-            ":app:processDebugResources", ":app:checkDebugDuplicateClasses",
-            ":app:mergeDebugAssets", ":app:mergeDebugJavaResource", ":app:mergeDebugNativeLibs"])
+        tasks = set(compile_task.args[0][1:])
+        self.assertTrue({
+            ":app:DebugMinSdkCheck", ":app:compileDebugKotlin", ":app:compileDebugJavaWithJavac", ":app:processDebugResources",
+            ":app:checkDebugDuplicateClasses", ":app:mergeDebugJavaResource", ":app:mergeDebugNativeLibs",
+            ":app:compileFlutterBuildDebug", ":app:copyFlutterAssetsDebug", ":app:compressDebugAssets",
+            ":app:dexBuilderDebug", ":app:mergeExtDexDebug", ":app:mergeLibDexDebug", ":app:mergeProjectDexDebug",
+        } <= tasks)
+        self.assertFalse(tasks & {":app:assembleDebug", ":app:packageDebug", ":app:assembleRelease", ":app:packageRelease"})
         self.assertTrue(configure.kwargs["check"] and compile_task.kwargs["check"])
         with patch("android_compile.subprocess.run", side_effect=subprocess.CalledProcessError(1, [])):
             self.assertRaises(subprocess.CalledProcessError, compile_android)

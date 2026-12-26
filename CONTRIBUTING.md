@@ -52,9 +52,9 @@ Git 公共目录 campus-findings 下按 PR、候选和基线保存角色、级�
 | --- | --- |
 | docs | 检查清单、分层和格式，核对链接。主线核验身份和补丁 |
 | test | 运行 `python -B tool/test_check.py`、`flutter pub get --enforce-lockfile`、`dart analyze` 和 `flutter test --no-pub`。保留界面本地验收 |
-| full | test 后运行 `python -B tool/android_compile.py`。原生、资源、构建依赖、工程规则、契约和未知输入走此档，检查 Android 编译、资源链接、重复类及资源与原生库合并 |
+| full | test 后运行 `python -B tool/android_compile.py`。原生、资源、构建依赖、工程规则、契约和未知输入走此档。检查 Flutter 资源编译、复制与压缩、Android 资源链接、重复类、D8 转换与合并、原生库合并及调试签名配置 |
 
-评审与构建分别判定。纯 Dart 应用与常规测试改动在 PR 和主线都走 test。full 只生成构建配置并编译，不组装 APK。包含模型、登录等敏感逻辑时仍须标记敏感并由安全和后端评审。范围加审、界面验收、签名和自动合并条件不变。纯文档仍按原规则决定是否免评。
+评审与构建分别判定。纯 Dart 应用与常规测试改动在 PR 和主线都走 test。full 校验打包前的构建输入，不组装 APK。更换 Gradle 或插件时，用 `android/gradlew -p android :app:assembleDebug --dry-run` 对照编译脚本的任务图，核对打包前新增的依赖。包含模型、登录等敏感逻辑时仍须标记敏感并由安全和后端评审。范围加审、界面验收、签名和自动合并条件不变。纯文档仍按原规则决定是否免评。
 
 日常验证与安装包交付分开。日常检查通过仅说明测试或编译通过。逐项验收可使用组件测试截图，需核对实际版本、行为和基线。
 

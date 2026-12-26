@@ -11,10 +11,19 @@ def compile_android():
     subprocess.run([flutter, "build", "apk", "--debug", "--config-only", "--no-pub"],
                    cwd=root, check=True)
     wrapper = root / "android" / ("gradlew.bat" if os.name == "nt" else "gradlew")
-    subprocess.run([wrapper, ":app:compileDebugKotlin", ":app:compileDebugJavaWithJavac",
-                    ":app:processDebugResources", ":app:checkDebugDuplicateClasses",
-                    ":app:mergeDebugAssets", ":app:mergeDebugJavaResource",
-                    ":app:mergeDebugNativeLibs"], cwd=root / "android", check=True)
+    # Compile through D8 and process all packaged inputs. Do not assemble
+    # or sign an APK in routine CI. Use explicit tasks so failures propagate.
+    tasks = [
+        "DebugMinSdkCheck", "compileDebugKotlin", "compileDebugJavaWithJavac", "processDebugResources",
+        "checkDebugDuplicateClasses", "mergeDebugJavaResource",
+        "compileFlutterBuildDebug", "copyFlutterAssetsDebug", "compressDebugAssets",
+        "l8DexDesugarLibDebug", "desugarDebugFileDependencies", "dexBuilderDebug",
+        "mergeDebugGlobalSynthetics", "mergeExtDexDebug", "mergeLibDexDebug",
+        "mergeProjectDexDebug", "mergeDebugNativeDebugMetadata",
+        "mergeDebugNativeLibs", "stripDebugDebugSymbols",
+        "validateSigningDebug", "writeDebugAppMetadata", "writeDebugSigningConfigVersions",
+    ]
+    subprocess.run([wrapper, *[":app:" + task for task in tasks]], cwd=root / "android", check=True)
 
 
 if __name__ == "__main__":
