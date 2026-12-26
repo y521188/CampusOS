@@ -60,6 +60,8 @@ CI_PLAN_VERSION = 1
 PROTECTED = re.compile(
     r"auth|cookie|credential|token|session|portal|secret|login|permission|account|"
     r"password|api[_-]?key|webview|methodchannel|androidhost|model|browser|"
+    r"enableIMEPersonalizedLearning|enableSuggestions|autocorrect|autofillHints|"
+    r"obscureText|visiblePassword|draft|\bsend\s*\(|草稿|"
     r"consent|grant|submit|submission|work[_-]?(reader|writer|panel|list)|"
     r"transport|draftsync|syncdraft|writeanswer|fillanswer|回填|交卷|验证码|"
     r"accessibility|gesture|phone_?control|device_?action|privacy|personaldata|chat_?archive|keystore|clipboard|microphone|locationdata|"
@@ -116,7 +118,7 @@ def ordinary_test(body):
 
 
 def spacing_only(before, after):
-    old, new = before.splitlines(), after.splitlines()
+    old, new = before.split("\n"), after.split("\n")
     if len(old) != len(new) or old == new:
         return False
     style = re.compile(r"(\s*(?:padding|margin): (?:const )?EdgeInsets\.all\()([0-9]{1,2})(\),)")
@@ -126,6 +128,35 @@ def spacing_only(before, after):
             if not x or not y or x[1] != y[1] or max(int(x[2]), int(y[2])) > 32:
                 return False
     return True
+
+
+INTERACTION_VIEWS = {
+    "lib/presentation/" + name + ".dart" for name in
+    ("home", "model_chat", "model_picker", "chat_archive", "study_documents", "web_research")
+}
+UNFOCUS = r"(?:FocusScope\.of\((?:context|c)\)|FocusManager\.instance\.primaryFocus\?)\.unfocus\(\)"
+INTERACTION_OPTION = re.compile(
+    r"(?m)^[ \t]*(?:keyboardDismissBehavior: *(?:\n[ \t]+)?ScrollViewKeyboardDismissBehavior\.(?:manual|onDrag)"
+    r"|resizeToAvoidBottomInset: (?:true|false)"
+    r"|physics: const (?:Clamping|Bouncing|AlwaysScrollable)ScrollPhysics\(\)"
+    r"|scrollPadding: (?:const )?EdgeInsets\.all\((?:[0-9]|[12][0-9]|3[0-2])\)"
+    r"|onTap(?:Up)?Outside: \(_\) => " + UNFOCUS + r"),\n")
+# An inserted statement after an unbraced condition could change what it guards.
+FIRST_UNFOCUS = re.compile(r"(?m)^([^/\n]*\{\n)[ \t]+" + UNFOCUS + r";\n")
+TOUCH_SLOP = re.compile(
+    r"(?m)^[ \t]*final slop = *(?:\n[ \t]+)?MediaQuery\.gestureSettingsOf\(context\)\.touchSlop"
+    r" \?\? (?:kTouchSlop|[1-9]|[12][0-9]|3[0-2]);\n")
+
+
+def interaction_only(before, after):
+    # Compare the entire remaining source, including whitespace and control flow.
+    def unchanged(source):
+        source = TOUCH_SLOP.sub("\0slop\n", source)
+        source = FIRST_UNFOCUS.sub(r"\1", source)
+        return INTERACTION_OPTION.sub("", source)
+
+    return (before != after and all(marker not in source for source in (before, after)
+            for marker in ("/*", "'''", '"""', "\r", "\0")) and unchanged(before) == unchanged(after))
 
 
 def tier(spec, roles, ui):
@@ -144,7 +175,7 @@ def queueable(spec, roles):
 
 
 def policy(spec, files, lines, count, sensitive_diff=False, owner_notes=False,
-           new_tests=False, pure=(), spacing=False):
+           new_tests=False, pure=(), light_views=()):
     kind = spec["type"]
     require(kind in ROLES, "invalid type")
     require(spec["files"] == sorted(files), "files must list the exact sorted PR paths")
@@ -157,7 +188,7 @@ def policy(spec, files, lines, count, sensitive_diff=False, owner_notes=False,
     require(not ui or spec["visible"], "visible changes must set visible=true")
     protected = any(scope(p) in {"UI", "TEST", "DOC"} and (
         p == "lib/main.dart" or
-        (PROTECTED.search(p) and not (spacing and p == "lib/presentation/model_chat.dart"))
+        (PROTECTED.search(p) and p not in light_views)
         or re.match(r"android/app/src/main/res/(xml|raw)[/-]", p) or
         p.startswith("assets/") and p.lower().endswith((".js", ".html", ".wasm"))) for p in files)
     if "SEC" in groups or protected or sensitive_diff:
@@ -175,7 +206,7 @@ def policy(spec, files, lines, count, sensitive_diff=False, owner_notes=False,
         roles = []
     if (new_tests and scopes == {"TEST"} and not spec["sensitive"] and not ui):
         roles = ["reviewer"]
-    if kind == "UI" and (spacing or scopes & {"TEST", "DOC"}):
+    if kind == "UI" and (light_views or scopes & {"TEST", "DOC"}):
         roles = list(ROLES["BE"])
     if (lines > 300 or count > 8) and "reviewer" not in roles:
         roles.append("scope")
@@ -229,13 +260,17 @@ def assess(base, head, internal=False):
     require(0 < len(rows) <= 50, "empty or oversized PR")
     production = lines = 0
     notes = internal and all(scope(p) == "DOC" for p in rows)
-    tests = internal and all(scope(p) == "TEST" and re.fullmatch(r"test/[a-z_]+_test\.dart", p) for p in rows)
+    test_paths = {p for p in rows if scope(p) == "TEST"}
+    other = rows.keys() - test_paths
+    candidate = bool(other) and other <= INTERACTION_VIEWS
+    tests = (candidate or (internal and not other)) and all(
+        re.fullmatch(r"test/[a-z_]+_test\.dart", p) for p in test_paths)
     pure = set()
-    spacing = False
+    light_views = set()
     for path, (plus, minus) in rows.items():
         mode = git("ls-tree", head, "--", path)
         old = git("ls-tree", base, "--", path)
-        if tests:
+        if tests and path in test_paths:
             tests = (mode.startswith("100644 ") and ordinary_test(git("show", head + ":" + path))
                      and (not old or (old.startswith("100644 ") and
                           ordinary_test(git("show", base + ":" + path)))))
@@ -244,8 +279,11 @@ def assess(base, head, internal=False):
                     and not PROTECTED.search(path) and pure_service(git("show", head + ":" + path))
                     and (not old or pure_service(git("show", base + ":" + path)))):
                 pure.add(path)
-            if len(rows) == 1 and path == "lib/presentation/model_chat.dart" and old:
-                spacing = spacing_only(git("show", base + ":" + path), git("show", head + ":" + path))
+            if candidate and old and path in other:
+                before, after = git("show", base + ":" + path), git("show", head + ":" + path)
+                if interaction_only(before, after) or (len(rows) == 1 and
+                        path == "lib/presentation/model_chat.dart" and spacing_only(before, after)):
+                    light_views.add(path)
         if notes:
             notes = note_at(head, path, mode) and (not old or note_at(base, path, old))
         require(not mode or mode.startswith(("100644 ", "100755 ")), "links/submodules forbidden")
@@ -260,14 +298,19 @@ def assess(base, head, internal=False):
             return False
         delta = git("diff", "--no-ext-diff", "--no-textconv", "--no-renames", "-U0",
                     base, head, "--", *paths)
-        headers = {"+++ b/lib/presentation/model_chat.dart", "--- a/lib/presentation/model_chat.dart"} if spacing else set()
         return any(PROTECTED.search(s) or dart and "://" in s
-                   for s in delta.split("\n") if s.startswith(("+", "-"))
-                   and s not in headers)
+                   for s in delta.split("\n") if s.startswith(("+", "-")))
     risky = (risky_lines([p for p in rows if scope(p) == "DOC"]) or
              risky_lines([p for p in rows if p.endswith(".dart")], True))
-    roles, ui = policy(spec, rows, lines, production, risky, notes, tests, pure, spacing)
-    if not internal and (spacing or pure) and "security" not in roles:
+    # Only relax an existing path/gesture trigger for a completely proven PR.
+    if light_views and light_views == other and tests and (
+            risky or any(PROTECTED.search(p) for p in other)):
+        risky = risky_lines(sorted(test_paths), True)
+    else:
+        light_views.clear()
+    roles, ui = policy(spec, rows, lines, production, risky, notes,
+                       internal and not other and tests, pure, light_views)
+    if not internal and (light_views or pure) and "security" not in roles:
         roles.append("security")
     return spec, roles, ui
 

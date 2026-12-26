@@ -151,6 +151,89 @@ class GateTests(unittest.TestCase):
         self.assertEqual(tier(spec, ["reviewer"], False), "L2")
         self.assertEqual(tier(spec, ["reviewer", "scope"], False), "L3")
 
+    def test_interaction_only(self):
+        from check import interaction_only
+        page = "Widget build(context) {\n  return ListView(\n    children: items,\n  );\n}\n"
+        focus = "  FocusScope.of(context).unfocus();\n"
+        for option in [
+            "keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,",
+            "keyboardDismissBehavior:\n        ScrollViewKeyboardDismissBehavior.manual,",
+            "physics: const ClampingScrollPhysics(),",
+            "onTapOutside: (_) => FocusManager.instance.primaryFocus?.unfocus(),",
+            "resizeToAvoidBottomInset: false,", "scrollPadding: const EdgeInsets.all(12),",
+        ]:
+            new = page.replace("    children", "    " + option + "\n    children")
+            self.assertTrue(interaction_only(page, new), option)
+            self.assertTrue(interaction_only(new, page), option)
+        self.assertTrue(interaction_only(page, page.replace("  return", focus + "  return")))
+        guarded = "if (ok)\n  send();\n"
+        self.assertFalse(interaction_only(guarded, guarded.replace("  send", focus + "  send")))
+        for line in ["onTapOutside: (_) => send(),", "scrollPadding: EdgeInsets.all(99),",
+                     "enableSuggestions: true,", "autofocus: true,", "return;",
+                     "resizeToAvoidBottomInset: true, // more", "physics: custom(),"]:
+            self.assertFalse(interaction_only(page, page + line + "\n"))
+        for quote in ["'''", '"""', "/*"]:
+            self.assertFalse(interaction_only(quote + "\n", quote + "\nresizeToAvoidBottomInset: true,\n"))
+
+    def test_interaction_policy(self):
+        from pathlib import Path
+        from check import tier
+        def run(*args):
+            return subprocess.check_output(["git", "-c", "core.autocrlf=false",
+                                            "-c", "core.hooksPath=unused", *args]).decode().strip()
+
+        chat = "lib/presentation/model_chat.dart"
+        archive = "lib/presentation/chat_archive.dart"
+        home = "lib/presentation/home.dart"
+        view = "ListView(\n  padding: const EdgeInsets.all(8),\n);\n"
+        drag = view.replace("  padding", "  keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,\n  padding")
+        slop = "  final slop =\n      MediaQuery.gestureSettingsOf(context).touchSlop ?? kTouchSlop;\n"
+        manifest = "changes/interaction.json"
+
+        def tree(files, kind="UI", visible=True):
+            run("read-tree", base)
+            spec = self.spec(kind, files, feature="interaction", visible=visible, sensitive=kind == "SEC")
+            Path(manifest).write_text(json.dumps(spec), encoding="utf8")
+            for path, source in files.items():
+                Path(path).write_bytes(source.encode())
+            run("add", "--", manifest, *files)
+            return run("write-tree")
+
+        origin = os.getcwd()
+        with tempfile.TemporaryDirectory() as tmp:
+            try:
+                os.chdir(tmp)
+                run("init")
+                for folder in ["lib/presentation", "changes", "test"]:
+                    Path(folder).mkdir(parents=True)
+                for path in [chat, archive, home]:
+                    Path(path).write_bytes((slop + view if path == home else view).encode())
+                run("add", "lib")
+                base = run("write-tree")
+                files = {chat: drag, archive: drag, home: slop.replace("kTouchSlop", "12") + view}
+                head = tree(files)
+                spec, roles, ui = assess(base, head, True)
+                self.assertEqual((roles, ui, tier(spec, roles, ui)), (["reviewer"], True, "L1"))
+                self.assertEqual(set(assess(base, head)[1]), set(ROLES["SEC"]))
+                self.assertEqual(assess(base, tree(files, "SEC"), True)[1], ROLES["SEC"])
+                self.assertRaisesRegex(ValueError, "visible", assess, base, tree(files, visible=False), True)
+                self.assertEqual(assess(base, tree({chat: view.replace("8", "12")}), True)[1], ["reviewer"])
+                self.assertEqual(assess(base, tree({home: slop + drag}), True)[1], [])
+                test = "import 'package:flutter_test/flutter_test.dart';\nvoid main() {}"
+                self.assertEqual(assess(base, tree({chat: drag, "test/ui_test.dart": test}), True)[1], ["reviewer"])
+                for mixed in [
+                    {chat: drag, home: slop + "run();\n"},
+                    {chat: drag + "send();\n"}, {chat: drag, "test/ui_test.dart": test + "// token"},
+                    {chat: drag, "test/ui_test.dart": test + "// platform"},
+                    {home: slop + drag + "enableIMEPersonalizedLearning: true,\n"},
+                    {home: slop + drag + "enableSuggestions: false,\n"},
+                    {home: slop + drag + "saveDraft();\n"},
+                    {"lib/presentation/model_new.dart": drag},
+                ]:
+                    self.assertRaisesRegex(ValueError, "sensitive", assess, base, tree(mixed), True)
+            finally:
+                os.chdir(origin)
+
     def test_finding(self):
         from local_review import record
         from pathlib import Path
