@@ -5,6 +5,7 @@ import '../services/study_math.dart';
 import 'design.dart';
 import 'study_agent.dart';
 import 'study_documents.dart';
+import 'task_revision.dart';
 import 'web_research.dart';
 
 const agentTools = {
@@ -24,6 +25,7 @@ class TaskSteps extends StatelessWidget {
   @override
   Widget build(BuildContext c) {
     final rows = run.results;
+    final revisions = run.revisions;
     return ExpansionTile(
       tilePadding: const EdgeInsets.symmetric(horizontal: 12),
       shape: const Border(),
@@ -39,12 +41,17 @@ class TaskSteps extends StatelessWidget {
         RunPhase.proposed => '等待确认 · ${_label(run.proposal!.tool)}',
         RunPhase.running => '等你选取资料',
         RunPhase.paused => '已暂停',
-        _ => '已结束',
+        _ => revisions.isEmpty ? '已结束' : '已结束 · ${revisions.length} 条补充要求',
       }),
       childrenPadding: const EdgeInsets.fromLTRB(14, 0, 14, 8),
       expandedCrossAxisAlignment: CrossAxisAlignment.start,
       children: [
         if (rows.isEmpty) const Text('还没有取得资料。每次发送前都要核对原文，可能多次计费。'),
+        for (final (i, text) in revisions.indexed) ...[
+          const Divider(),
+          Text('补充要求 ${i + 1}', style: TextStyle(color: accent(c))),
+          SelectableText(text),
+        ],
         for (final (i, row) in rows.indexed) ...[
           const Divider(),
           Text(
@@ -80,6 +87,8 @@ class _AgentCardState extends State<AgentCard>
   bool get wantKeepAlive => true;
   AgentRun get run => widget.run;
   final _links = <String, String>{};
+  bool editing = false;
+  String? revisionError;
 
   @override
   void didUpdateWidget(AgentCard oldWidget) {
@@ -164,6 +173,8 @@ class _AgentCardState extends State<AgentCard>
   }
 
   Future<void> step([Proposal? p]) async {
+    if (!mounted || editing || !identical(p, run.proposal)) return;
+    revisionError = null;
     final owner = run;
     final index = owner.results.length + 1;
     WebExcerpt? excerpt;
@@ -217,6 +228,52 @@ class _AgentCardState extends State<AgentCard>
     widget.finish();
   }
 
+  Future<void> revise(Proposal? shown) async {
+    final owner = run;
+    if (editing ||
+        owner.closed ||
+        !identical(owner.proposal, shown) ||
+        ModalRoute.isCurrentOf(context) != true) {
+      return;
+    }
+    if (shown == null &&
+        owner.phase != RunPhase.paused &&
+        owner.phase != RunPhase.ready) {
+      return;
+    }
+    if (!widget.current()) return stop();
+    // Invalidate the original proposal before opening another route.
+    setState(() {
+      revisionError = null;
+      if (shown != null) {
+        owner.pause(RunIssue.declined);
+      } else if (owner.phase == RunPhase.ready) {
+        owner.pause();
+      }
+    });
+    if (owner.revisions.length >= AgentRun.maxRevisions) return;
+    editing = true;
+    final choice = await editTaskRevision(
+      context,
+      owner,
+      shown == null ? null : _label(shown.tool),
+    );
+    editing = false;
+    if (!mounted ||
+        run != owner ||
+        owner.phase != RunPhase.paused ||
+        choice == null ||
+        ModalRoute.isCurrentOf(context) != true) {
+      return;
+    }
+    if (choice.takeOver || !widget.current()) return stop();
+    final saved = owner.revise(choice.text);
+    if (owner.closed) return stop();
+    setState(() {
+      revisionError = saved ? null : '要求未加入，请精简内容或换一种表达。';
+    });
+  }
+
   String preview(Proposal p) {
     final value = p.argument;
     if (p.tool != 'read_page' || value.startsWith('https://')) return value;
@@ -231,13 +288,17 @@ class _AgentCardState extends State<AgentCard>
     super.build(c);
     final proposal = run.proposal;
     final waiting = run.phase == RunPhase.ready || run.phase == RunPhase.paused;
-    final issue = switch (run.issue) {
-      RunIssue.malformed => '未识别到有效的指令或资料，请检查格式和敏感内容。',
-      RunIssue.declined => '已取消这一步。',
-      RunIssue.repeated => '模型重复了已有步骤，继续可请求换一种方法。',
-      RunIssue.unavailable => '上一步未完成，请检查参数和网络。',
-      _ => null,
-    };
+    final revisions = run.revisions;
+    final full = revisions.length >= AgentRun.maxRevisions;
+    final issue =
+        revisionError ??
+        switch (run.issue) {
+          RunIssue.malformed => '未识别到有效的指令或资料，请检查格式和敏感内容。',
+          RunIssue.declined => '已取消这一步。',
+          RunIssue.repeated => '模型重复了已有步骤，继续可请求换一种方法。',
+          RunIssue.unavailable => '上一步未完成，请检查参数和网络。',
+          _ => null,
+        };
     return Card.filled(
       margin: const EdgeInsets.only(top: 10),
       child: Column(
@@ -249,6 +310,24 @@ class _AgentCardState extends State<AgentCard>
               padding: const EdgeInsets.symmetric(horizontal: 16),
               child: SelectableText(
                 proposal == null ? issue! : preview(proposal),
+              ),
+            ),
+          if (waiting && revisions.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    full ? '补充要求已满，展开查看' : '已补充 ${revisions.length} 条要求，继续前请核对',
+                    style: TextStyle(color: accent(c)),
+                  ),
+                  Text(
+                    revisions.last,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ],
               ),
             ),
           Padding(
@@ -271,6 +350,17 @@ class _AgentCardState extends State<AgentCard>
                   TextButton(
                     onPressed: () => setState(() => run.pause()),
                     child: const Text('暂停'),
+                  ),
+                if (proposal != null || (waiting && !full))
+                  TextButton(
+                    onPressed: () => revise(proposal),
+                    child: Text(
+                      proposal == null
+                          ? '补充要求'
+                          : full
+                          ? '拒绝此步'
+                          : '拒绝并调整',
+                    ),
                   ),
                 TextButton(
                   onPressed: stop,
