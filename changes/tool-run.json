@@ -1,0 +1,13 @@
+{
+  "feature": "tool-run",
+  "type": "SEC",
+  "goal": "在连续任务中按原生调用编号配对已确认的工具结果并核对后续请求",
+  "files": [
+    "lib/services/agent_run.dart",
+    "test/tool_run_test.dart"
+  ],
+  "visible": false,
+  "sensitive": true,
+  "acceptance": "两种协议互斥，默认沿用文本规划。原生只接收本次已启用工具的一项提议，确认成功后才将结果和调用编号配对，逐步授权，拒绝重放、迟到、隐私与跨会话结果。",
+  "rollback": "先回退依赖原生回合的入口，再回退本次合并提交。"
+}
