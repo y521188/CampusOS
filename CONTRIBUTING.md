@@ -38,7 +38,14 @@ git config core.hooksPath .githooks
 
 受信任工具按实际差异分级。L0 免评记录，L1 普通 UI 和单审测试，L2 普通 BE，L3 敏感、契约、工程双审及范围加审。风险不明升级，外部 PR 须所有者确认。所有等级保留清单和必需检查。
 
-纯计算服务放在 lib/services/pure/ 直属小写英文或下划线命名的 Dart 文件。仅限每行一个数值参数和数值表达式组成的函数，不允许导入，检查前后全文，按 BE 单审，评审者必须拒绝隐藏依赖、回调能力、敏感行为及规则规避。唯一界面路径例外为 model_chat.dart 只改独立行 EdgeInsets.all 的 padding 或 margin 常量（0 到 32），保留一次独立审核和界面验收。间距限单文件，外部例外加安全审。
+纯计算服务放在 lib/services/pure/ 直属小写英文或下划线命名的 Dart 文件。仅限每行一个数值参数和数值表达式组成的函数，不允许导入，检查前后全文，按 BE 单审，评审者必须拒绝隐藏依赖、回调能力、敏感行为及规则规避。
+
+所有者本仓库 PR 若仅因路径或手势触发敏感规则，工具对照修改前后全文确认以下任一情况时，按 UI 单审，设 visible=true，保留实际界面验收。外部 PR 加安全审。普通 UI 原有流程不变。
+
+- 间距限单个 model_chat.dart，只改独立行 EdgeInsets.all 的 padding 或 margin 常量（0 到 32）。
+- 纯交互限 lib/presentation 下已有的 home、model_chat、model_picker、chat_archive、study_documents、web_research Dart 页面。可同时修改多页，仅允许工具识别的独立键盘收起选项、失焦、滚动方式、滚动留白、避让键盘和触摸阈值。可附带满足上表普通测试条件的测试。其余代码须逐字一致。
+
+例如给模型对话列表加拖动收键盘可单审。涉及草稿传递、发送、输入法学习或建议、自动填充、凭据、设备操作等仍设 sensitive=true，按 SEC 双审。声称纯交互不能降低审核等级，工具无法确认时沿用原分级。
 
 独立评审每角色报告最严重的一条意见。Blocker（安全、数据损失）和 Major（功能、范围、兼容、必要检查）投拒绝，按原类型计票。Minor 和 Suggestion 通过并跟踪，Clear 表示无问题。严重程度与票不符则停止签发。拒绝必须指向编号补丁中的增删行，简述触发条件和后果，禁止引用私密内容、代码和指令。缺失位置、无效说明或命中敏感信息检测时停止签发。
 
@@ -46,7 +53,7 @@ Git 公共目录 campus-findings 下按 PR、候选和基线保存角色、级�
 
 用户可见改动设 visible=true。登录、凭据、隐私、授权和真实操作走 SEC 或契约、工程类型并设 sensitive=true。普通服务与敏感适配器同目标可合为 SEC，界面、契约和后端分开。功能评审兼查单一目标、规模和回退。超过 300 行或 8 文件且无功能评审时加派范围评审。超过 600 行或 15 文件须拆分，测试、文档和 pubspec.lock 单列。AI 评审完整补丁最多 24000 字节。
 
-暂存后运行 `python -B tool/check.py --plan origin/main`。除上述纯计算外的服务层、入口和装配也走 SEC。除上述间距特例外，路径、Dart 或文档命中敏感规则须标记 sensitive=true。
+暂存后运行 `python -B tool/check.py --plan origin/main`。除上述纯计算外的服务层、入口和装配也走 SEC。除上述界面特例外，路径、Dart 或文档命中敏感规则须标记 sensitive=true。
 
 | 输出 | 提交前的验证 |
 | --- | --- |

@@ -1,0 +1,15 @@
+{
+  "feature": "interaction-review",
+  "type": "INFRA",
+  "goal": "按实际差异识别仅改键盘和滚动交互的页面，保留隐私和安全审核",
+  "files": [
+    "AGENTS.md",
+    "CONTRIBUTING.md",
+    "tool/check.py",
+    "tool/test_check.py"
+  ],
+  "visible": false,
+  "sensitive": true,
+  "acceptance": "受保护页面纯交互改动单审并验收，混入敏感逻辑和外部来源继续安全审核",
+  "rollback": "回退本次工程规则合并，保留历史变更清单"
+}
