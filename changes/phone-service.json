@@ -1,0 +1,15 @@
+{
+  "feature": "phone-service",
+  "type": "SEC",
+  "goal": "连接无障碍服务、任务授权和逐轮手机操作，提供任务进度和随时停止浮条",
+  "files": [
+    "android/app/src/main/AndroidManifest.xml",
+    "android/app/src/main/kotlin/org/campusos/campusos/MainActivity.kt",
+    "android/app/src/main/kotlin/org/campusos/campusos/PhoneBar.kt",
+    "android/app/src/main/kotlin/org/campusos/campusos/PhoneService.kt"
+  ],
+  "visible": true,
+  "sensitive": true,
+  "acceptance": "用户授权后逐步核验应用、控件和结果，输入前单独确认，切换至未授权应用、锁屏、取消和超时后停止",
+  "rollback": "先撤销依赖此项的接入，再按仓库流程回退本次合并提交。"
+}
