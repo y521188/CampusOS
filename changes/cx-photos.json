@@ -1,0 +1,14 @@
+{
+  "feature": "cx-photos",
+  "type": "SEC",
+  "goal": "在学习通题目中本机识别已加载的图片文字",
+  "files": [
+    "android/app/src/main/assets/cx-image.js",
+    "android/app/src/main/kotlin/org/campusos/campusos/CxImages.kt",
+    "test/cx_image_test.dart"
+  ],
+  "visible": true,
+  "sensitive": true,
+  "acceptance": "仅对题面图片限量识别，跳过不可读或跨域受限图片，原图不传入聊天或存储",
+  "rollback": "先撤下依赖此项的入口，再回退本次合并提交"
+}

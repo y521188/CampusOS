@@ -1,0 +1,13 @@
+{
+  "feature": "cx-catalog",
+  "type": "SEC",
+  "goal": "提取学习通可见课程及跨课程待办摘要",
+  "files": [
+    "android/app/src/main/assets/cx-catalog.js",
+    "test/cx_catalog_test.dart"
+  ],
+  "visible": true,
+  "sensitive": true,
+  "acceptance": "只读取本次选定页面上的公开标签，跳过已交、敏感和隐藏条目，分页和未识别状态标明不完整",
+  "rollback": "先撤下依赖此项的入口，再回退本次合并提交"
+}
