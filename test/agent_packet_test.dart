@@ -1,0 +1,147 @@
+import 'dart:io';
+
+import 'package:flutter_test/flutter_test.dart';
+
+void main() {
+  final compiler = Platform.environment['CAMPUS_COMPILER'];
+  final runtime = Platform.environment['CAMPUS_RUNTIME'];
+  test(
+    'native tools bind every approved exchange and reject ambiguous replies',
+    () async {
+      final temp = await Directory.systemTemp.createTemp('agent_packet');
+      addTearDown(() => temp.delete(recursive: true));
+      final runner = File('${temp.path}/Run.kt');
+      await runner.writeAsString(r'''
+package org.campusos.campusos
+import org.json.JSONArray
+import org.json.JSONObject
+
+fun main() {
+    val allowed="ask,calculate,document,read_page,search"
+    val base = mapOf("question" to "比较总价", "provider" to "deepseek","allowed" to allowed,
+        "model" to "deepseek-flash", "effort" to "none", "mode" to "agent")
+    val request = ModelGrant.Request.parse(base - "effort")!!
+    fun packet(args:Map<String,String>) = AgentPacket.create(request,args)
+    val first = JSONObject(packet(base).body)
+    check(first.getJSONObject("thinking").get("type")=="disabled")
+    check(first.getJSONArray("tools").length()==5)
+    val narrow=packet(base+("allowed" to "calculate"))
+    check(JSONObject(narrow.body).getJSONArray("tools").length()==1 && !narrow.notice.contains("search"))
+    for(value in listOf("","ask,ask","search","read_page","bad","search,read_page")){
+        check(runCatching { packet(base+("allowed" to value)) }.isFailure)
+    }
+    check(first.getJSONArray("messages").length()==2)
+    val search = base + mapOf("id0" to "call_a","name0" to "search",
+        "value0" to "公开报价","result0" to "[1.1] 资料")
+    val page = search + mapOf("id1" to "call_b","name1" to "read_page",
+        "value1" to "1.1", "result1" to "价格 42 元")
+    val follow = page + mapOf("revision0" to "含税价格", "feedback" to "declined")
+    val plan = packet(follow)
+    val body=JSONObject(plan.body)
+    val messages = body.getJSONArray("messages")
+    check(body.has("tools") && messages.length()==8)
+    for(i in 0..1) {
+        val assistant=messages.getJSONObject(2+i*2)
+        val call=assistant.getJSONArray("tool_calls").getJSONObject(0)
+        val result=messages.getJSONObject(3+i*2)
+        check(assistant.get("role")=="assistant" && result.get("role")=="tool")
+        check(call.get("id")==follow["id$i"] && call.get("id")==result.get("tool_call_id"))
+        check(result.getString("content").endsWith(follow["result$i"]!!))
+        check(plan.notice.contains(follow["value$i"]!!) && plan.notice.contains(follow["result$i"]!!))
+    }
+    check(plan.notice.contains("含税价格") && plan.notice.contains("已取消"))
+    check(!JSONObject(packet(follow + ("mode" to "agentFinal")).body).has("tools"))
+    for(change in listOf("allowed" to "ask","mode" to "plan","provider" to "qwen","model" to "other",
+        "effort" to "high","role" to "system","body" to "{}","id1" to "call_a",
+        "result0" to "密码：示例", "revision2" to "遗漏","value1" to "2.1",
+        "value1" to "https://example.org", "feedback" to "fake",
+        "result1" to "字".repeat(6001))) {
+        check(runCatching { packet(follow+change) }.isFailure)
+    }
+    for(args in listOf(follow-"id0", follow-"name0",follow-"effort",follow-"result1",
+        follow+mapOf("result0" to "a".repeat(5000),"result1" to "b".repeat(4000)))) {
+        check(runCatching { packet(args) }.isFailure)
+    }
+    var time = 0L
+    val grant=ModelGrant { time }
+    val key="demo"+"-fixture"
+    fun issue()=follow+("key" to grant.approve(request,key,plan)!!)
+    for(field in follow.keys) check(!grant.dispatch(issue()+(field to "x")){ _,_ -> error("tamper") })
+    val late=issue()
+    time+=5000
+    check(!grant.dispatch(late){ _,_ -> error("expired") })
+    val ok=issue()
+    check(grant.dispatch(ok){fields,credential->
+        check(credential==key && fields["body"]==plan.body && fields["mode"]=="agent" && fields["allowed"]==allowed)
+    })
+    check(!grant.dispatch(ok){ _,_ -> error("replay") })
+
+    val fn=JSONObject().put("name","calculate").put("arguments","""{"value":"2+2"}""")
+    val call=JSONObject().put("id","call_1").put("type","function").put("function",fn)
+    val calls=JSONArray().put(call)
+    val msg=JSONObject().put("role","assistant").put("tool_calls",calls)
+    val choice=JSONObject().put("index",0).put("message",msg).put("finish_reason","tool_calls")
+    val root=JSONObject().put("choices",JSONArray().put(choice))
+    fun read(propose:Boolean=true)=AgentPacket.response(root.toString(),key,propose,allowed)
+    check(runCatching { AgentPacket.response(root.toString(),key,true,"ask") }.isFailure)
+    fun reject() = check(runCatching { read() }.isFailure)
+    check(read()==mapOf("name" to "calculate","value" to "2+2","id" to "call_1"))
+    check(runCatching { read(false) }.isFailure)
+    calls.put(call)
+    reject()
+    calls.remove(1)
+    for(reason in listOf("length","stop","content_filter")) {
+        choice.put("finish_reason",reason)
+        reject()
+    }
+    choice.put("finish_reason","tool_calls")
+    for(field in listOf("content","reasoning_content","refusal")) {
+        msg.put(field,"text")
+        reject()
+        msg.remove(field)
+    }
+    for(arg in listOf("""{"value":1}""","""{"value":"3","extra":1}""",
+        """{"value":"2","value":"3"}""","""{"value":"2"}junk""","{}","{")) {
+        fn.put("arguments",arg)
+        reject()
+    }
+    for((name,value) in listOf("ask" to "请提供验证码","read_page" to "https://example.org",
+        "search" to "a\nb","search" to key,"calculate" to "x","unknown" to "a")){
+        fn.put("name",name).put("arguments",JSONObject().put("value",value).toString())
+        reject()
+    }
+    msg.remove("tool_calls")
+    msg.put("content","结果为 4")
+    choice.put("finish_reason","stop")
+    check(read(false)==mapOf("answer" to "结果为 4"))
+}
+''');
+      final out = '${temp.path}/out';
+      final compile = await Process.run('java', [
+        '-cp',
+        compiler!,
+        'org.jetbrains.kotlin.cli.jvm.K2JVMCompiler',
+        '-no-stdlib',
+        '-no-reflect',
+        '-classpath',
+        runtime!,
+        '-d',
+        out,
+        runner.path,
+        'android/app/src/main/kotlin/org/campusos/campusos/AgentPacket.kt',
+        'android/app/src/main/kotlin/org/campusos/campusos/ModelGrant.kt',
+      ]);
+      expect(compile.exitCode, 0, reason: 'Native fixture compilation failed');
+      final run = await Process.run('java', [
+        '-cp',
+        out + (Platform.isWindows ? ';' : ':') + runtime,
+        'org.campusos.campusos.RunKt',
+      ]);
+      expect(run.exitCode, 0, reason: 'Unexpected tool acceptance');
+    },
+    skip: compiler == null || runtime == null
+        ? 'Set CAMPUS_COMPILER and CAMPUS_RUNTIME for Kotlin fixtures'
+        : false,
+    timeout: const Timeout(Duration(minutes: 2)),
+  );
+}
