@@ -96,7 +96,8 @@ class GateTests(unittest.TestCase):
         self.assertTrue(os.path.isabs(compile_task.args[0][0]))
         self.assertEqual(compile_task.args[0][1:], [
             ":app:compileDebugKotlin", ":app:compileDebugJavaWithJavac",
-            ":app:processDebugResources"])
+            ":app:processDebugResources", ":app:checkDebugDuplicateClasses",
+            ":app:mergeDebugAssets", ":app:mergeDebugJavaResource", ":app:mergeDebugNativeLibs"])
         self.assertTrue(configure.kwargs["check"] and compile_task.kwargs["check"])
         with patch("android_compile.subprocess.run", side_effect=subprocess.CalledProcessError(1, [])):
             self.assertRaises(subprocess.CalledProcessError, compile_android)

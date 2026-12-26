@@ -52,11 +52,16 @@ Git 公共目录 campus-findings 下按 PR、候选和基线保存角色、级�
 | --- | --- |
 | docs | 检查清单、分层和格式，核对链接。主线核验身份和补丁 |
 | test | 运行 `python -B tool/test_check.py`、`flutter pub get --enforce-lockfile`、`dart analyze` 和 `flutter test --no-pub`。保留界面本地验收 |
-| full | test 后运行 `python -B tool/android_compile.py`。原生、资源、构建依赖、工程规则、契约和未知输入走此档，检查 Android 源码编译和资源链接 |
+| full | test 后运行 `python -B tool/android_compile.py`。原生、资源、构建依赖、工程规则、契约和未知输入走此档，检查 Android 编译、资源链接、重复类及资源与原生库合并 |
 
 评审与构建分别判定。纯 Dart 应用与常规测试改动在 PR 和主线都走 test。full 只生成构建配置并编译，不组装 APK。包含模型、登录等敏感逻辑时仍须标记敏感并由安全和后端评审。范围加审、界面验收、签名和自动合并条件不变。纯文档仍按原规则决定是否免评。
 
-日常开发、逐项验收、批量合并和补跑 CI 均不要求打包。可使用组件测试或已有相同版本的截图验收，仍需确认每一步的行为和基线。仅在明确交付安装包或真机测试时，从通过验证的最终主线运行 `flutter build apk --release --no-pub`。新工作区先按锁文件获取依赖。同一版本复用同一安装包，核对签名和 SHA-256。编译检查不覆盖 Release 的压缩、签名和安装。
+日常验证与安装包交付分开。日常检查通过仅说明测试或编译通过。逐项验收可使用组件测试截图，需核对实际版本、行为和基线。
+
+交付前必须从通过验证的最终主线构建 Release 并检查签名。两种方式任选一种，同一版本复用同一 APK 做安装和真机测试，记录 SHA-256。打包或验签失败时停止交付。当前 Release 使用调试密钥，仅供测试，不可作为正式发布包。
+
+- 本机在锁定依赖后运行 `flutter build apk --release --no-pub` 并用 Android SDK 的 `apksigner verify` 检查安装包。
+- GitHub 在 main 上手动运行 Android 工作流并勾选 `package_apk`。成功后可下载该提交对应的测试包，保留三天。托管环境的调试证书可能与本机不同。普通推送、PR 和自动补跑不会启用该选项。
 
 提交后运行 `python -B tool/check.py origin/main HEAD`。免评文档仍查敏感信息及 24000 字节上限。同版只评一次，随后查询远程结果。拒绝后修订，主线更新后重跑。
 

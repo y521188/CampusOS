@@ -12,7 +12,9 @@ def compile_android():
                    cwd=root, check=True)
     wrapper = root / "android" / ("gradlew.bat" if os.name == "nt" else "gradlew")
     subprocess.run([wrapper, ":app:compileDebugKotlin", ":app:compileDebugJavaWithJavac",
-                    ":app:processDebugResources"], cwd=root / "android", check=True)
+                    ":app:processDebugResources", ":app:checkDebugDuplicateClasses",
+                    ":app:mergeDebugAssets", ":app:mergeDebugJavaResource",
+                    ":app:mergeDebugNativeLibs"], cwd=root / "android", check=True)
 
 
 if __name__ == "__main__":

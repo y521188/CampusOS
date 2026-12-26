@@ -5,6 +5,12 @@ on:
   pull_request:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      package_apk:
+        description: Build and verify an Android release APK from main for installation testing
+        type: boolean
+        required: false
+        default: false
 permissions:
   contents: read
 concurrency:
@@ -16,6 +22,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     env:
+      PACKAGE_APK: ${{ github.event_name == 'workflow_dispatch' && inputs.package_apk }}
       FLUTTER_VERSION: '3.47.9'
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
@@ -27,6 +34,10 @@ jobs:
           BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
         run: |
           set -euo pipefail
+          if [[ "$PACKAGE_APK" == true && "$GITHUB_REF" != refs/heads/main ]]; then
+            echo "APK delivery requires main" >&2
+            exit 1
+          fi
           level=full
           if [[ "$BASE" =~ ^[0-9a-f]{40}$ && "$BASE" == "$(git rev-parse HEAD^)" ]] &&
              git diff --quiet "$BASE" HEAD -- tool .github .githooks AGENTS.md CONTRIBUTING.md &&
@@ -67,6 +78,26 @@ jobs:
       - name: Compile Android sources and resources without packaging
         if: steps.plan.outputs.level == 'full'
         run: python3 -B tool/android_compile.py
+      - name: Package and verify the explicitly requested installation build
+        if: env.PACKAGE_APK == 'true' && github.ref == 'refs/heads/main'
+        run: |
+          set -euo pipefail
+          flutter build apk --release --no-pub
+          apk=build/app/outputs/flutter-apk/app-release.apk
+          test -s "$apk"
+          signer=$(find "$ANDROID_HOME/build-tools" -name apksigner -type f | sort -V | tail -n 1)
+          test -x "$signer"
+          "$signer" verify --verbose "$apk"
+          sha256sum "$apk"
+      - name: Retain only the verified test installer
+        if: env.PACKAGE_APK == 'true' && github.ref == 'refs/heads/main'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: CampusOS-test-${{ github.sha }}
+          path: build/app/outputs/flutter-apk/app-release.apk
+          if-no-files-found: error
+          retention-days: 3
+          compression-level: 0
       - name: Save Flutter and Pub after main verification
         if: >-
           github.event_name == 'push' && github.ref == 'refs/heads/main' &&
