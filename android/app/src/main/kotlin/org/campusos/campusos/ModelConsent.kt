@@ -85,18 +85,23 @@ internal class ModelConsent(private val host: Activity) {
         }
 
         MethodChannel(messenger, "org.campusos/consent").setMethodCallHandler { call, reply ->
-            if (call.method !in setOf("confirmText","confirmStudy")) return@setMethodCallHandler reply.notImplemented()
+            if (call.method !in setOf("confirmText","confirmStudy","confirmAgent"))
+                return@setMethodCallHandler reply.notImplemented()
             if (sender == null || streamId != null || cancelPrompt != null || !ready())
                 return@setMethodCallHandler reply.success(null)
             cancel()
-            val request = (call.arguments as? Map<*, *>)?.let {
-                ModelGrant.Request.parse(it, allowEffort = call.method == "confirmText")
-            }
-                ?: return@setMethodCallHandler reply.success(null)
-            val study = if (call.method == "confirmStudy") {
-                try { StudyPacket.create(request, call.arguments as Map<*, *>) }
-                catch (_: Exception) { return@setMethodCallHandler reply.error("invalid", null, null) }
-            } else null
+            val fields = call.arguments as? Map<*, *> ?: return@setMethodCallHandler reply.success(null)
+            val request = ModelGrant.Request.parse(
+                if (call.method == "confirmAgent") fields.filterKeys { it != "effort" } else fields,
+                allowEffort = call.method == "confirmText"
+            ) ?: return@setMethodCallHandler reply.success(null)
+            val study = try {
+                when (call.method) {
+                    "confirmStudy" -> StudyPacket.create(request, fields)
+                    "confirmAgent" -> AgentPacket.create(request, fields)
+                    else -> null
+                }
+            } catch (_: Exception) { return@setMethodCallHandler reply.error("invalid", null, null) }
             val account = request.account
             val input = EditText(host).apply {
                 hint = "本次 API 密钥"
