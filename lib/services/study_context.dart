@@ -62,8 +62,8 @@ final class ContextPlan {
 
 const _limit = 8000;
 
-bool privateContextQuestion(String question) =>
-    question.length <= _limit && _private.hasMatch(question);
+// Budget limits govern inclusion of history, not privacy of the draft itself.
+bool privateContextQuestion(String question) => _private.hasMatch(question);
 
 String studyPrompt({
   required String question,

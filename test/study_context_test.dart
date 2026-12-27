@@ -92,6 +92,24 @@ void main() {
     },
   );
 
+  test('privacy and length limits stay independent for every preview', () {
+    final long = '问' * 8001;
+    for (final mode in ContextMode.values) {
+      for (final q in ['验证码：示例$long', '$long 验证码：示例']) {
+        final p = plan(mode, q: q, history: [old], notes: ['旧备注']);
+        expect(privateContextQuestion(q), isTrue);
+        expect(p.questionPrivate, isTrue);
+        expect(p.prompt, q);
+        expect(p.omittedNotes, {'privacy': 1});
+        expect(p.omittedTurns, {'privacy': 1});
+        expect(plan(mode, q: q, enabled: false).questionPrivate, isTrue);
+      }
+      final plain = plan(mode, q: long, history: [old]);
+      expect(plain.questionPrivate, isFalse);
+      expect(plain.omittedTurns, {'budget': 1});
+    }
+  });
+
   test('compact extracts old verbatim passages without mutating history', () {
     final long = '${'无关项目。' * 2200}咖啡报价 38 元。';
     final history = [
