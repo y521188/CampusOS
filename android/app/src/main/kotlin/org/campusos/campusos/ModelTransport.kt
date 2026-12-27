@@ -40,7 +40,10 @@ internal object ModelTransport : ModelConsent.Sender {
         cancellable(args, credential, reply)
     }
 
-    fun cancellable(args: Map<*, *>, credential: String, reply: MethodChannel.Result): () -> Unit {
+    fun cancellable(
+        args: Map<*, *>, credential: String, reply: MethodChannel.Result,
+        visibleText: ((String) -> Unit)? = null
+    ): () -> Unit {
         val slot = Any()
         if (!busy.compareAndSet(null, slot)) {
             reply.error("busy", null, null)
@@ -58,9 +61,14 @@ internal object ModelTransport : ModelConsent.Sender {
             complete(null)
             Thread { active.get()?.disconnect() }.start()
         }
-        main.postDelayed(timeout, 60000)
+        main.postDelayed(timeout, if (visibleText != null) 180000L else 60000L)
         Thread {
-            val answer = try { request(args, credential, active, done) } catch (_: Exception) { null }
+            val answer = try {
+                val progress: ((String) -> Unit)? = if (visibleText == null) null else { part ->
+                    main.post { if (!done.get()) visibleText(part) }
+                }
+                request(args, credential, active, done, progress)
+            } catch (_: Exception) { null }
                 finally { busy.compareAndSet(slot, null) }
             main.post {
                 main.removeCallbacks(timeout)
@@ -76,12 +84,18 @@ internal object ModelTransport : ModelConsent.Sender {
         }
     }
 
-    private fun request(args: Map<*, *>, credential: String, active: AtomicReference<HttpsURLConnection?>, done: AtomicBoolean): Any {
+    private fun request(
+        args: Map<*, *>, credential: String, active: AtomicReference<HttpsURLConnection?>,
+        done: AtomicBoolean, progress: ((String) -> Unit)?
+    ): Any {
         val provider = args["provider"] as String
         require(credential.matches(Regex("[!-~]{8,1024}")))
         val body = (args["body"] as String).toByteArray()
         require(body.size in 1..65536)
         val mode = args["mode"] as? String
+        require((args["stream"] == true) == (progress != null))
+        if (progress != null) require(mode == null &&
+            ModelGrant.Request.supportsStream(provider, args["model"] as String))
         val endpoint = when (provider) {
             "anthropic" -> "api.anthropic.com/v1/messages"
             "openai" -> if (mode == null) "api.openai.com/v1/responses" else "api.openai.com/v1/chat/completions"
@@ -120,6 +134,13 @@ internal object ModelTransport : ModelConsent.Sender {
             }
             conn.outputStream.use { require(!done.get()); it.write(body) }
             require(conn.responseCode == 200)
+            if (progress != null) {
+                require(conn.contentType?.substringBefore(';')?.trim()
+                    .equals("text/event-stream", ignoreCase = true))
+                return conn.inputStream.use {
+                    readDeepSeek(it, credential, done::get, progress)
+                }
+            }
             val out = ByteArrayOutputStream()
             conn.inputStream.use { input ->
                 val buffer = ByteArray(8192)
