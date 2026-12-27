@@ -1,0 +1,13 @@
+{
+  "feature": "skill-engine",
+  "type": "SEC",
+  "goal": "解析手动导入的 SKILL.md 子集，按本次选定范围构建受限多轮任务",
+  "files": [
+    "lib/services/manual_skill.dart",
+    "test/manual_skill_test.dart"
+  ],
+  "visible": false,
+  "sensitive": true,
+  "acceptance": "拒绝越界工具、重复字段和无效内容。只有显式运行才构造任务，技能不能赋予工具调用权限，不执行脚本。",
+  "rollback": "按依赖逆序回退本次合并提交，已有对话和本机资料不受影响。"
+}
