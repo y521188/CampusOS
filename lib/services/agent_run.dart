@@ -28,6 +28,7 @@ typedef AgentPlan = ({
   String? feedback,
   List<AgentExchange> calls,
   bool finalOnly,
+  void Function(void Function()) onCancel,
 });
 typedef AgentDecision = ({
   String? answer,
@@ -83,6 +84,7 @@ final class AgentRun {
   final _used = <(String, String)>{};
   String? _feedback;
   int _generation = 0, _requests = 0;
+  void Function()? _cancel;
   RunPhase _phase = RunPhase.ready;
   RunIssue? _issue;
   Proposal? _proposal;
@@ -115,6 +117,123 @@ final class AgentRun {
     r'https?://|cookie\s*[:=]|bearer\s+|(?:password|token|密码|密钥|验证码|authorization|api[_ -]?key)\s*[:=：]|[\w.-]+@[\w.-]+\.\w+|1[3-9]\d{9}|sk-[\w-]{10,}',
     caseSensitive: false,
   );
+
+  // Be stricter at rest than during an interactive turn. The UI can keep
+  // working in memory when an excerpt isn't eligible for persistence.
+  static final _credential = RegExp(
+    r'cookie|bearer|password|passwd|authorization|token|api[ _-]?key|'
+    r'private[ _-]?key|session[ _-]?id|secret|sk-[a-z0-9_-]+|'
+    r'密码|密钥|验证码|口令|凭据|令牌|学号|://|'
+    r'eyJ[\w-]{6,}\.[\w-]+\.[\w-]+',
+    caseSensitive: false,
+  );
+
+  static String _storable(String text, int limit) {
+    if (!_valid(text, limit) ||
+        text != text.trim() ||
+        _private.hasMatch(text) ||
+        _blocked.hasMatch(text) ||
+        _credential.hasMatch(text)) {
+      throw const FormatException();
+    }
+    return text;
+  }
+
+  /// Only settled observations are durable. No prepared request, outstanding
+  /// proposal, permission, URL lookup or tool definition is serialized.
+  String checkpoint() {
+    if (_phase != RunPhase.ready && _phase != RunPhase.paused) {
+      throw StateError('Pause first');
+    }
+    if (tools.isEmpty ||
+        tools.containsKey('search') != tools.containsKey('read_page') ||
+        !tools.keys.every(_declared.contains)) {
+      throw const FormatException();
+    }
+    return jsonEncode({
+      'v': 1,
+      'goal': _storable(goal, 1800),
+      'native': nativeTools,
+      'tools': tools.keys.toList(),
+      'requests': _requests,
+      'issue': _issue?.name,
+      'revisions': [for (final r in _revisions) _storable(r, maxRevisionUnits)],
+      'results': [
+        for (final (i, result) in _results.indexed)
+          {
+            'tool': result.tool,
+            'text': _storable(result.text, maxExcerpt),
+            if (nativeTools) ...{
+              'id': _storable(_calls[i].id!, 128),
+              'argument': _storable(_calls[i].argument, 512),
+            },
+          },
+      ],
+    });
+  }
+
+  /// The host supplies its local catalogue and a fresh identity check.
+  /// Restoring never dispatches work or reinstates a pending confirmation.
+  static AgentRun restore(
+    String data,
+    Map<String, String> catalogue,
+    bool Function() current,
+  ) {
+    try {
+      if (data.length > 100000) throw const FormatException();
+      final row = jsonDecode(data) as Map;
+      final names = (row['tools'] as List).cast<String>();
+      final run = AgentRun(
+        row['goal'] as String,
+        {for (final name in names) name: catalogue[name]!},
+        current,
+        nativeTools: row['native'] as bool,
+      );
+      run._requests = row['requests'] as int;
+      final results = row['results'] as List;
+      if (run._requests < results.length ||
+          run._requests > maxRequests ||
+          results.length > maxSteps) {
+        throw const FormatException();
+      }
+      for (final item in results.cast<Map>()) {
+        final tool = item['tool'] as String;
+        if (!run.tools.containsKey(tool)) throw const FormatException();
+        if (run.nativeTools) {
+          final id = item['id'] as String;
+          final value = item['argument'] as String;
+          if (!RegExp(r'^[a-zA-Z0-9_-]{1,128}$').hasMatch(id) ||
+              !run._ids.add(id) ||
+              !run._used.add((tool, value)) ||
+              RegExp(r'[\r\n\t]').hasMatch(value) ||
+              !run._allowed(tool, value)) {
+            throw const FormatException();
+          }
+          run._calls.add(Proposal._(tool, value, id));
+        }
+        run._results.add((tool: tool, text: item['text'] as String));
+      }
+      final issue = row['issue'] as String?;
+      run.pause(issue == null ? null : RunIssue.values.byName(issue));
+      for (final r in (row['revisions'] as List).cast<String>()) {
+        if (!validRevisionText(r) ||
+            run._revisions.contains(r) ||
+            run._revisions.length >= maxRevisions) {
+          throw const FormatException();
+        }
+        run._revisions.add(r);
+      }
+      // A strict round-trip rejects extra fields, duplicate keys and
+      // unsupported versions without propagating a decoder's raw input.
+      if (run.checkpoint() != data ||
+          !run.nativeTools && run._prompt().length > 8000) {
+        throw const FormatException();
+      }
+      return run;
+    } catch (_) {
+      throw const FormatException();
+    }
+  }
 
   // No implicit history, credentials or tool arguments are added to later
   // requests. The host previews and validates each complete prompt.
@@ -151,6 +270,16 @@ final class AgentRun {
     return out.toString();
   }
 
+  void _cancelPending() {
+    final cancel = _cancel;
+    _cancel = null;
+    try {
+      cancel?.call();
+    } catch (_) {
+      // Even if the host has gone away, this generation stays retired.
+    }
+  }
+
   void stop([RunIssue? reason]) {
     _revisions.clear();
     _calls.clear();
@@ -162,6 +291,7 @@ final class AgentRun {
     _proposal = null;
     _results.clear();
     _used.clear();
+    _cancelPending();
   }
 
   static bool validRevisionText(String text) {
@@ -204,6 +334,7 @@ final class AgentRun {
     _issue = reason;
     _proposal = null;
     _phase = RunPhase.paused;
+    _cancelPending();
   }
 
   bool _active(int id) {
@@ -220,6 +351,7 @@ final class AgentRun {
   // Preserve each complete call, even when its already-screened result
   // must be shortened. The native verifier checks the same 8,000-unit budget.
   AgentPlan _packet(RunIssue? reason) {
+    final generation = _generation;
     var room = 8000 - goal.length;
     for (final text in _revisions) {
       room -= text.length;
@@ -256,6 +388,16 @@ final class AgentRun {
         _ => reason?.name,
       },
       finalOnly: _results.length >= maxSteps || _requests >= maxRequests - 1,
+      onCancel: (cancel) {
+        // A stale approval must revoke its own receipt, never the new one.
+        if (_generation != generation ||
+            _phase != RunPhase.planning ||
+            _cancel != null) {
+          cancel();
+        } else {
+          _cancel = cancel;
+        }
+      },
     );
   }
 
@@ -384,6 +526,8 @@ final class AgentRun {
       if (_active(id)) pause(RunIssue.malformed);
     } catch (_) {
       if (_active(id)) pause(RunIssue.unavailable);
+    } finally {
+      if (_generation == id) _cancel = null;
     }
   }
 
