@@ -158,6 +158,50 @@ void main() {
     },
   );
 
+  test('stopping a summary holds the slot until approval settles', () async {
+    final first = run.start(ask, index: 0);
+    accept(0);
+    await first;
+    replies[0].complete('已经完成');
+    await settle();
+    final pending = run.summarize(ask);
+    run.stopSummary();
+    expect(run.asking, isTrue);
+    expect(run.summaryPhase, WorkerPhase.stopped);
+    expect(await run.summarize(ask), isFalse);
+    await run.start(ask, index: 1);
+    expect(approvals, hasLength(2));
+    accept(1);
+    expect(await pending, isFalse);
+    expect(starts, [0]);
+    expect(stops, [1]);
+    expect(run.canSummarize, isTrue);
+    final retry = run.summarize(ask);
+    approvals[2].completeError(StateError('interrupted'));
+    expect(await retry, isFalse);
+    expect(run.asking, isFalse);
+    final next = run.start(ask, index: 1);
+    accept(3);
+    await next;
+    expect(starts, [0, 3]);
+  });
+
+  test('one request cannot reopen a pending confirmation', () async {
+    final worker = WorkerRequest(() => true, () {});
+    final first = worker.launch('目标', ask);
+    worker.stop();
+    expect(await worker.launch('重试', ask), isFalse);
+    expect(approvals, hasLength(1));
+    accept(0);
+    expect(await first, isFalse);
+    expect(stops, [0]);
+    expect(starts, isEmpty);
+    final retry = worker.launch('再次尝试', ask);
+    accept(1);
+    expect(await retry, isTrue);
+    worker.stop();
+  });
+
   test('disconnected owner retires a pending grant and never sends', () async {
     final ready = run.start(ask);
     current = false;
