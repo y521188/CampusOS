@@ -199,6 +199,47 @@ void main() {
     expect(await disk.queue().load(), isEmpty);
   });
 
+  test('reload cannot rebase a pending save across a remote clear', () async {
+    final disk = _Storage();
+    final queue = disk.queue();
+    await queue.load();
+    final old = queue.track(_chat, null, _run());
+    await disk.queue().clear();
+    expect(await queue.load(), isEmpty);
+    await expectLater(old.save(), throwsStateError);
+    expect(disk.writes, 1);
+  });
+
+  test('resume rechecks the session on read and on approval', () async {
+    final disk = _Storage();
+    await disk.queue().track(_chat, null, _run()).save();
+    var active = true;
+    var invalidate = false;
+    final queue = TaskQueue((rev, data) async {
+      if (invalidate) active = false;
+      return disk.open(rev, data);
+    }, _tools);
+    final item = (await queue.load()).single;
+    Future<TaskBinding> resume() => queue.resume(
+      item,
+      chat: _chat,
+      effort: null,
+      nativeTools: false,
+      current: () => active,
+    );
+    invalidate = true;
+    await expectLater(resume(), throwsStateError);
+    invalidate = false;
+    active = true;
+    final run = (await resume()).run;
+    expect(run.proposal, isNull);
+    await run.plan((_) async => () async => 'USE calculate\n2+3');
+    active = false;
+    await run.confirm(run.proposal!, () => fail('expired session'));
+    expect(run.issue, RunIssue.changed);
+    expect(disk.writes, 1);
+  });
+
   test('one writer cannot resurrect a task another engine deleted', () async {
     final disk = _Storage();
     final queue = disk.queue();

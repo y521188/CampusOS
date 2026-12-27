@@ -151,6 +151,9 @@ final class TaskQueue {
       final bytes = reply['data'] as List<int>?;
       if (version.isEmpty != (bytes == null)) throw const FormatException();
       if (version != previous) {
+        // Another engine may have cleared the queue. Pending bindings
+        // created against the old revision must not adopt the new one.
+        if (previous != null) _pending.clear();
         final rows = <QueuedTask>[];
         if (bytes != null) {
           if (bytes.length > _limit) throw const FormatException();
@@ -180,6 +183,7 @@ final class TaskQueue {
       return _rows;
     } catch (_) {
       _rows = const [];
+      _pending.clear();
       throw const FormatException();
     }
   }
@@ -220,6 +224,7 @@ final class TaskQueue {
     return TaskBinding._(this, id, chat, effort, run, null);
   }
 
+  /// Paused progress has no time limit and conveys no authorization.
   /// A sheet may stay open while another engine deletes a chat. Recheck
   /// the revision, original thread, effort, protocol and owner before use.
   Future<TaskBinding> resume(
