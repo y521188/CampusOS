@@ -20,7 +20,16 @@ const _toolProviders = {
 bool supportsTools(String provider, String? account) =>
     account == null && _toolProviders.contains(provider);
 
-enum StudyAction { web, document, tools, continuous, effort, model, prompt }
+enum StudyAction {
+  web,
+  document,
+  tools,
+  continuous,
+  effort,
+  model,
+  prompt,
+  skills,
+}
 
 Future<StudyAction?> studyActions(
   BuildContext context,
@@ -76,6 +85,12 @@ Future<StudyAction?> studyActions(
             title: const Text('连续任务'),
             subtitle: const Text('逐步查资料和计算，发送前逐次核对，可能多次计费'),
             onTap: () => Navigator.pop(c, StudyAction.continuous),
+          ),
+          ListTile(
+            leading: const Icon(Icons.extension_outlined),
+            title: const Text('工具与技能'),
+            subtitle: Text(enabled ? '请先关闭「让 AI 选工具」' : '预览并运行本次选取的技能'),
+            onTap: enabled ? null : () => Navigator.pop(c, StudyAction.skills),
           ),
         ],
       ),
