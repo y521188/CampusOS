@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart' show PlatformException;
 
 import '../services/agent_run.dart';
+import '../services/parallel_run.dart';
 import '../services/prompt_library.dart';
 import '../services/study_context.dart';
 import 'agent_card.dart';
@@ -16,6 +17,7 @@ import 'message_search.dart';
 import 'model_picker.dart';
 import 'next_question.dart';
 import 'partial_reply.dart';
+import 'parallel_panel.dart';
 import 'phone_control.dart';
 import 'prompt_picker.dart';
 import 'reply_actions.dart';
@@ -45,6 +47,7 @@ class ModelSession {
     this.supportsStream,
     this.requestAgentTools,
     this.supportsAgentTools,
+    this.requestWorker,
   }) : providers = List.unmodifiable(ids.where(_labels.containsKey).toSet());
   final List<String> providers;
   final Future<ApprovedSend?> Function(ModelChoice, String) requestApproval;
@@ -57,6 +60,8 @@ class ModelSession {
   final Future<AgentOperation?> Function(ModelChoice, AgentPlan, String?)?
   requestAgentTools;
   final bool Function(String, String, String?)? supportsAgentTools;
+  final Future<WorkerPermit?> Function(ModelChoice, String, String?)?
+  requestWorker;
   ModelChoice? _selected;
   int _selection = 0;
   ModelChoice? get selected => _selected;
@@ -931,6 +936,41 @@ class _ChatState extends State<_Chat> {
     refresh();
   }
 
+  WorkerRoute? workerRoute() {
+    final session = widget.session;
+    final approve = session.requestWorker;
+    if (approve == null) return null;
+    final source = choice;
+    final thread = chats.current;
+    final generation = chats.generation;
+    final revision = thread.effortGeneration;
+    final effort = thread.selectedEffort;
+    final settings = thread.contextGeneration;
+    bool bound() =>
+        mounted &&
+        !busy &&
+        sameSelection &&
+        session == widget.session &&
+        choice == source &&
+        chats.generation == generation &&
+        chats.current == thread &&
+        thread.effortGeneration == revision &&
+        thread.contextGeneration == settings &&
+        (effort == null || session._levels(choice).contains(effort));
+    return (
+      label: label(source),
+      attached: (c) => ModelScope.of(c) == session,
+      bound: bound,
+      approve: (text) async {
+        if (!bound()) return null;
+        final permit = await approve(source, text, effort);
+        if (bound()) return permit;
+        permit?.stop();
+        return null;
+      },
+    );
+  }
+
   Future<void> addStudy() async {
     if (busy) return;
     FocusScope.of(context).unfocus();
@@ -948,6 +988,7 @@ class _ChatState extends State<_Chat> {
       supportsTools(choice.provider, choice.account),
       thread.tools,
       prompts: prompts != null,
+      parallel: session.requestWorker != null,
       modelTile: (c) => ChatModelTile(
         label(choice),
         () => Navigator.pop(c, StudyAction.model),
@@ -963,6 +1004,20 @@ class _ChatState extends State<_Chat> {
     );
     if (!mounted || action == null || busy || !current(thread, before)) return;
     if (action == StudyAction.model) return changeModel();
+    if (action == StudyAction.parallel) {
+      final host = workerRoute();
+      if (host == null ||
+          session != widget.session ||
+          target != choice ||
+          generation != chats.generation ||
+          !host.bound()) {
+        return;
+      }
+      await Navigator.of(context).push<void>(
+        MaterialPageRoute(builder: (_) => ParallelPanel(host, before)),
+      );
+      return;
+    }
     if (action == StudyAction.prompt && prompts != null) {
       bool bound() =>
           mounted &&
