@@ -13,6 +13,7 @@ import 'design.dart';
 import 'effort_picker.dart';
 import 'message_search.dart';
 import 'model_picker.dart';
+import 'next_question.dart';
 import 'partial_reply.dart';
 import 'phone_control.dart';
 import 'reply_actions.dart';
@@ -154,6 +155,7 @@ class _Conversation {
   );
 
   String draft = '';
+  String nextQuestion = '';
   // One-off tools use confirmStudy, never the conversation's effort adapter.
   bool _tools = false;
   bool get tools => _tools;
@@ -165,9 +167,16 @@ class _Conversation {
   bool continuous = false;
   String? error;
 
-  bool get empty => history.isEmpty && draft.trim().isEmpty && partial == null;
+  bool get empty =>
+      history.isEmpty &&
+      draft.trim().isEmpty &&
+      partial == null &&
+      nextQuestion.trim().isEmpty;
   String get title =>
-      (history.isEmpty ? partial?.question ?? draft : history.last.question)
+      (history.isEmpty
+              ? partial?.question ??
+                    (draft.trim().isEmpty ? nextQuestion : draft)
+              : history.last.question)
           .trim()
           .split('\n')
           .first;
@@ -798,6 +807,7 @@ class _ChatState extends State<_Chat> {
                       subtitle: Text(
                         [
                           if (entry.draft.trim().isNotEmpty) '草稿',
+                          if (entry.nextQuestion.trim().isNotEmpty) '下一问',
                           if (entry.history.isNotEmpty)
                             '${entry.history.length} 轮问答',
                         ].join(' · '),
@@ -1223,7 +1233,46 @@ class _ChatState extends State<_Chat> {
       chats.busy.value = false;
       return;
     }
-    return finish(thread, question, reply);
+    return finish(thread, question, reply, takeNext: true);
+  }
+
+  Widget followUp(_Conversation thread) {
+    final target = choice;
+    final stream = stopReply;
+    bool active() =>
+        mounted &&
+        sameSelection &&
+        choice == target &&
+        ModelScope.of(context) == widget.session &&
+        ModalRoute.isCurrentOf(context) == true &&
+        chats.current == thread &&
+        stopReply == stream &&
+        (stream != null || !busy) &&
+        !thread.continuous &&
+        !thread.tools;
+    return NextQuestion(
+      key: ValueKey((thread, stream)),
+      initial: thread.nextQuestion,
+      streaming: stream != null,
+      original: input,
+      save: (text) {
+        if (active()) thread.nextQuestion = text;
+      },
+      discard: () {
+        if (active()) setState(() => thread.nextQuestion = '');
+      },
+      insert: () {
+        if (!active() ||
+            busy ||
+            thread.draft.isNotEmpty ||
+            input.text.isNotEmpty) {
+          return;
+        }
+        thread.draft = thread.nextQuestion;
+        thread.nextQuestion = '';
+        refresh();
+      },
+    );
   }
 
   Future<ModelReply> useTool(_Conversation thread, String question) async {
@@ -1247,12 +1296,21 @@ class _ChatState extends State<_Chat> {
   Future<void> finish(
     _Conversation thread,
     String question,
-    ModelReply reply,
-  ) async {
+    ModelReply reply, {
+    bool takeNext = false,
+  }) async {
     if (reply.answer case final text?) {
       thread.partial = null;
       thread.history.insert(0, (question: question, answer: text));
-      thread.draft = '';
+      if (!takeNext || thread.draft == question) thread.draft = '';
+      // Only the live, successfully completed stream can promote a draft.
+      if (takeNext && thread.draft.isEmpty && current(thread, question)) {
+        if (thread.nextQuestion.trim().isNotEmpty) {
+          thread.draft = thread.nextQuestion;
+        }
+        thread.nextQuestion = '';
+        refresh();
+      }
       await chats.persist();
     } else {
       thread.error = switch (reply.error) {
@@ -1290,6 +1348,13 @@ class _ChatState extends State<_Chat> {
   @override
   Widget build(BuildContext c) {
     final config = choice;
+    final showNext =
+        sameSelection &&
+        (stopReply != null ||
+            (!busy &&
+                !chats.current.tools &&
+                !chats.current.continuous &&
+                chats.current.nextQuestion.trim().isNotEmpty));
     final pending = task == null ? chats.current.partial : null;
     final history = task == null
         ? chats.current.history
@@ -1351,6 +1416,7 @@ class _ChatState extends State<_Chat> {
                     onReset: busy ? null : () => changeModel(reset: true),
                   );
             final minHeight =
+                (showNext ? MediaQuery.textScalerOf(context).scale(132) : 0) +
                 (marker != null && compact ? 48 : 0) +
                 (chats.archive == null ? 90 : 186) +
                 MediaQuery.textScalerOf(context).scale(200);
@@ -1462,6 +1528,7 @@ class _ChatState extends State<_Chat> {
                         ),
                       if (marker != null && compact)
                         Align(alignment: Alignment.centerLeft, child: marker),
+                      if (showNext) followUp(chats.current),
                       VoiceComposer(
                         controller: input,
                         enabled: !busy,
