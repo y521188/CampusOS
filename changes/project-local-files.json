@@ -1,0 +1,10 @@
+{
+  "feature": "project-local-files",
+  "type": "INFRA",
+  "goal": "把本机新工作区和任务文件统一放在项目目录内并及时安全收尾",
+  "files": [".gitignore", "AGENTS.md", "CONTRIBUTING.md"],
+  "visible": false,
+  "sensitive": true,
+  "acceptance": "不同工作区定位同一个项目根，本机任务目录被 Git 忽略，明确归档、清理条件和保留范围",
+  "rollback": "回退本次规则变更并保留历史清单和本地资料，回退前确保本地目录继续被忽略"
+}
