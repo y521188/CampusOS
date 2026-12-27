@@ -124,6 +124,45 @@ void main() {
     expect(sent, isEmpty);
   });
 
+  test(
+    'a receipt split across deltas is never previewed, even on failure',
+    () async {
+      for (final finish in [true, false]) {
+        final seen = <String>[];
+        messenger.setMockMethodCallHandler(channel, (call) async {
+          if (call.method == 'stop') return null;
+          await delta('安全正文${receipt.substring(0, 12)}');
+          if (finish) await delta(receipt.substring(12));
+          return '安全正文$receipt';
+        });
+        final s = (await approveModelStream(choice, text, null))!;
+        expect((await s.start(seen.add)).answer, isNull);
+        expect(seen, ['安全正文']);
+      }
+    },
+  );
+
+  test(
+    'a rejected receipt cannot dispatch and a benign prefix is released',
+    () async {
+      final seen = <String>[];
+      messenger.setMockMethodCallHandler(channel, (call) async {
+        sent.add(call);
+        await delta('one-');
+        await delta('piece');
+        return 'one-piece';
+      });
+      id = 'invalid receipt';
+      final invalid = (await approveModelStream(choice, text, null))!;
+      expect((await invalid.start(seen.add)).answer, isNull);
+      expect(sent, isEmpty);
+      id = receipt;
+      final good = (await approveModelStream(choice, text, null))!;
+      expect((await good.start(seen.add)).answer, 'one-piece');
+      expect(seen, ['one-piece']);
+    },
+  );
+
   test('stop before start revokes once and blocks dispatch', () async {
     messenger.setMockMethodCallHandler(channel, (call) async {
       sent.add(call);
