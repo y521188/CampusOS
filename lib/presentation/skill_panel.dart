@@ -5,6 +5,7 @@ import '../services/manual_skill.dart';
 import '../services/prompt_library.dart';
 import 'agent_card.dart';
 import 'design.dart';
+import 'mcp_panel.dart';
 import 'prompt_picker.dart';
 import 'study_documents.dart';
 import 'task_tools.dart';
@@ -170,6 +171,28 @@ class _SkillPanelState extends State<SkillPanel> {
                   ),
                 ],
               ] else if (item == null) ...[
+                ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  leading: const Icon(Icons.hub_outlined),
+                  title: const Text('连接外部工具'),
+                  subtitle: const Text('MCP · 每次调用都需核对'),
+                  trailing: const Icon(Icons.chevron_right),
+                  onTap: !enabled
+                      ? null
+                      : () {
+                          if (!visible) return;
+                          Navigator.push<void>(
+                            c,
+                            MaterialPageRoute(
+                              builder: (_) => McpPanel(
+                                current: widget.current,
+                                prepare: widget.prepare,
+                              ),
+                            ),
+                          );
+                        },
+                ),
+                const Divider(height: 32),
                 Text('导入技能', style: Theme.of(c).textTheme.titleLarge),
                 const SizedBox(height: 8),
                 const Text('选取 SKILL.md 正文或粘贴到下方。导入只在本机预览，技能不能运行脚本或自行取得权限。'),
