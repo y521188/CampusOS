@@ -113,6 +113,7 @@ final class TaskQueue {
   final _random = Random.secure();
   Future<void> _tail = Future.value();
   String? _revision;
+  bool _readAttempted = false;
   int _cleared = 0;
   List<QueuedTask> _rows = const [];
 
@@ -140,6 +141,7 @@ final class TaskQueue {
   }
 
   Future<List<QueuedTask>> _read() async {
+    _readAttempted = true;
     final previous = _revision;
     _revision = null;
     try {
@@ -253,6 +255,9 @@ final class TaskQueue {
   Future<void> remove(QueuedTask item) => _serial(() => _remove(item));
 
   Future<void> clear({String? chat}) => _serial(() async {
+    // Only a fresh queue may load implicitly. After a failed read or a
+    // revision conflict the caller must inspect the queue again before clearing.
+    if (!_readAttempted) await _read();
     await _write([
       if (chat != null)
         for (final row in _rows)

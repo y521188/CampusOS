@@ -152,6 +152,32 @@ void main() {
     },
   );
 
+  test('first clear loads the queue and preserves unrelated rows', () async {
+    final disk = _Storage();
+    final writer = disk.queue();
+    await writer.track(_chat, null, _run()).save();
+    final kept = writer.track(_other, 'high', _run());
+    await kept.save();
+    await disk.queue().clear(chat: _chat);
+    expect((await disk.queue().load()).single.id, kept.id);
+    await disk.queue().clear();
+    expect(await disk.queue().load(), isEmpty);
+    expect(disk.writes, 4);
+  });
+
+  test('stale clear requires an explicit reload before retry', () async {
+    final disk = _Storage();
+    final stale = disk.queue();
+    await stale.load();
+    await disk.queue().track(_other, null, _run()).save();
+    await expectLater(stale.clear(), throwsStateError);
+    await expectLater(stale.clear(), throwsStateError);
+    expect(disk.writes, 1);
+    expect((await stale.load()).single.chat, _other);
+    await stale.clear();
+    expect(await disk.queue().load(), isEmpty);
+  });
+
   test('one writer cannot resurrect a task another engine deleted', () async {
     final disk = _Storage();
     final queue = disk.queue();
@@ -194,6 +220,7 @@ void main() {
       final disk = _Storage()
         ..revision = 'opaque'
         ..bytes = utf8.encode('{"v":1,"secret":"value"}');
+      await expectLater(disk.queue().clear(), throwsFormatException);
       final queue = disk.queue();
       await expectLater(queue.load(), throwsFormatException);
       await expectLater(
