@@ -16,6 +16,7 @@ final class WorkerRequest {
   final bool Function() _current;
   final void Function() _notify;
   int _epoch = 0;
+  bool _pendingApproval = false;
   WorkerPermit? _permit;
   WorkerPhase _phase = WorkerPhase.ready;
   String? _answer;
@@ -65,7 +66,7 @@ final class WorkerRequest {
   /// Completes once this prompt has been approved and dispatched, so the
   /// next native confirmation need not wait for the previous model reply.
   Future<bool> launch(String prompt, WorkerApproval approve) async {
-    if (active || !_valid(_epoch)) return false;
+    if (_pendingApproval || active || !_valid(_epoch)) return false;
     final epoch = ++_epoch;
     _answer = null;
     if (!safeText(prompt)) {
@@ -77,6 +78,7 @@ final class WorkerRequest {
     _notify();
     if (!_valid(epoch)) return false;
     WorkerPermit? permit;
+    _pendingApproval = true;
     try {
       permit = await approve(prompt);
     } catch (_) {
@@ -85,6 +87,8 @@ final class WorkerRequest {
         _notify();
       }
       return false;
+    } finally {
+      _pendingApproval = false;
     }
     if (!_valid(epoch)) {
       _retire(permit);
@@ -245,7 +249,16 @@ final class ParallelRun {
 
   Future<bool> summarize(WorkerApproval approve) async {
     if (!canSummarize) return false;
-    return _summary.launch(summaryPrompt(), approve);
+    final prompt = summaryPrompt();
+    // Stopping revokes the result immediately, but the confirmation may
+    // still be on screen. Reserve the same slot used by worker approvals.
+    _asking = true;
+    try {
+      return await _summary.launch(prompt, approve);
+    } finally {
+      _asking = false;
+      if (!_closed) _notify();
+    }
   }
 
   void close() {
