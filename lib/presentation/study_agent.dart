@@ -20,12 +20,13 @@ const _toolProviders = {
 bool supportsTools(String provider, String? account) =>
     account == null && _toolProviders.contains(provider);
 
-enum StudyAction { web, document, tools, continuous, effort }
+enum StudyAction { web, document, tools, continuous, effort, model }
 
 Future<StudyAction?> studyActions(
   BuildContext context,
   bool supported,
   bool enabled, {
+  WidgetBuilder? modelTile,
   WidgetBuilder? effortTile,
 }) => showModalBottomSheet<StudyAction>(
   context: context,
@@ -37,6 +38,7 @@ Future<StudyAction?> studyActions(
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
+          if (modelTile != null) modelTile(c),
           if (effortTile != null) effortTile(c),
           ListTile(
             leading: const Icon(Icons.travel_explore),
