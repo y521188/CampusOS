@@ -154,12 +154,16 @@ class GateTests(unittest.TestCase):
     def test_finding(self):
         from local_review import record
         from pathlib import Path
-        data = dict(decision="APPROVE", severity="MINOR", code="TEST", reason="add test", line=2)
+        row = dict(severity="MINOR", code="TEST", reason="add test", line=2)
+        data = dict(decision="APPROVE", complete=True, findings=[row])
         with tempfile.TemporaryDirectory() as d, patch("local_review.git", return_value=d):
             record(2, "h", "b", {"reviewer": decision("reviewer", data)})
             entry = json.loads(next(Path(d).rglob("*.json")).read_text())
-            self.assertEqual(entry["reviewer"], ["MINOR", "TEST", 2])
-        for extra in [dict(decision="REJECT"), dict(severity="MAJOR"), dict(code="OK")]:
+            self.assertEqual(entry["reviewer"], [["MINOR", "TEST", 2]])
+        clear = dict(row, severity="CLEAR", code="OK", line=0)
+        self.assertEqual(decision("reviewer", dict(data, findings=[clear]))[0], "APPROVE")
+        for extra in [dict(decision="REJECT"), dict(complete=False), dict(complete=1),
+                      dict(findings=[]), dict(findings=[row, clear]), dict(findings=[dict(row, code="OK")])]:
             self.assertRaises(ValueError, decision, "reviewer", dict(data, **extra))
 
     def test_ui(self):
@@ -244,23 +248,44 @@ class GateTests(unittest.TestCase):
         from local_review import record
         from pathlib import Path
         diff = "+++ b/example\n@@ context\n+added\n-removed\n"
-        data = dict(decision="REJECT", severity="MAJOR", code="BUG", line=3,
+        data = dict(severity="MAJOR", code="BUG", line=3,
                     reason="Queued saves restore a removed chat after refresh.")
+        other = dict(data, severity="BLOCKER", code="AUTH", line=4,
+                     reason="Reopening after logout exposes the previous account.")
+        minor = dict(data, severity="MINOR", code="TEST")
+        reply = dict(decision="REJECT", complete=True, findings=[minor, data, other])
+        self.assertRaises(ValueError, decision, "reviewer", dict(reply, decision="APPROVE"), diff)
         for invalid in [dict(line=i) for i in (0, 1, 2, 5, 6, True)] + [
                 dict(reason="bug"), dict(reason="private\ntext here"),
                 dict(reason="hidden " + "ghp_" + "a"*24)]:
-            self.assertRaises(ValueError, decision, "reviewer", dict(data, **invalid), diff)
+            bad = dict(reply, findings=[other, dict(data, **invalid)])
+            self.assertRaises(ValueError, decision, "reviewer", bad, diff)
         with tempfile.TemporaryDirectory() as d, patch("local_review.git", return_value=d):
-            result = decision("reviewer", data, diff)
+            result = decision("reviewer", reply, diff)
+            self.assertEqual(result[0], "REJECT")
             record(1, "h", "b", {"reviewer": result})
             value = json.loads(next(Path(d).rglob("*.json")).read_text())
-            self.assertEqual(value["reviewer"], ["MAJOR", "BUG", 3, data["reason"]])
+            self.assertEqual(value["reviewer"], [["BLOCKER", "AUTH", 4, other["reason"]],
+                             ["MAJOR", "BUG", 3, data["reason"]], ["MINOR", "TEST", 3]])
+
+    def test_incomplete_panel_never_signs(self):
+        from local_review import review
+        pr = dict(number=1, state="open", draft=False, base=dict(ref="main", sha="b"), head=dict(sha="h"))
+        with patch("local_review.git", side_effect=["", "b", "", "+new"]), \
+                patch("local_review.fetch"), patch("local_review.read_output", return_value=json.dumps(pr)), \
+                patch("local_review.owner_branch", return_value=True), \
+                patch("local_review.assess", return_value=({"type": "SEC"}, ROLES["SEC"], False)), \
+                patch("local_review.collect_votes", side_effect=ValueError("incomplete review")), \
+                patch("local_review.subprocess.check_output") as sign, patch("local_review.subprocess.run") as send:
+            self.assertRaises(ValueError, review, 1)
+            sign.assert_not_called()
+            send.assert_not_called()
 
     def test_local_log(self):
         from io import StringIO
         with patch("sys.stdout", new_callable=StringIO) as output:
-            decision("security", {"decision":"REJECT","reason":"private detail","code":"CI",
-                                  "severity":"MAJOR","line":1}, "-changed")
+            decision("security", dict(decision="REJECT", complete=True, findings=[
+                dict(reason="private detail", code="CI", severity="MAJOR", line=1)]), "-changed")
             with patch("sys.argv", ["test","1"]), patch("local_review.review", side_effect=ValueError("private")):
                 self.assertRaises(SystemExit, main)
             self.assertEqual(output.getvalue(), "security REJECT CI\nReview blocked: ValueError\n")
