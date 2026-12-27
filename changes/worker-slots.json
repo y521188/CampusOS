@@ -1,0 +1,15 @@
+{
+  "feature": "worker-slots",
+  "type": "SEC",
+  "goal": "逐次原生确认后允许并行发送相互隔离的纯文本子任务",
+  "files": [
+    "android/app/src/main/kotlin/org/campusos/campusos/ModelConsent.kt",
+    "android/app/src/main/kotlin/org/campusos/campusos/ModelTransport.kt",
+    "android/app/src/main/kotlin/org/campusos/campusos/WorkerSlots.kt",
+    "test/worker_slots_test.dart"
+  ],
+  "visible": true,
+  "sensitive": true,
+  "acceptance": "至多三个相同账号、模型与档位的并发子任务，操作模式互斥、停止只撤销对应请求，退出撤销全部，阻断超时、改动与重放。",
+  "rollback": "按依赖逆序回退接入该能力的变更，再回退本次合并提交。"
+}
