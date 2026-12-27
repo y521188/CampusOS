@@ -1,0 +1,13 @@
+{
+  "feature": "mcp-protocol",
+  "type": "SEC",
+  "goal": "协商 MCP 版本与会话，分页列出服务端工具并校验调用与回执",
+  "files": [
+    "android/app/src/main/kotlin/org/campusos/campusos/McpProtocol.kt",
+    "test/mcp_protocol_test.dart"
+  ],
+  "visible": true,
+  "sensitive": true,
+  "acceptance": "仅支持经选择的标量参数和文本回执，隔离会话，拒绝错误版本、越界参数、回执不符和重放初始化。此步本身不发网络请求。",
+  "rollback": "按依赖逆序回退本次合并提交，已有对话和本机资料不受影响。"
+}
