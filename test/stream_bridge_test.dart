@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:campusos/bootstrap.dart';
 import 'package:flutter/services.dart';
@@ -161,6 +162,72 @@ void main() {
       expect((await good.start(seen.add)).answer, 'one-piece');
       expect(seen, ['one-piece']);
     },
+  );
+
+  final compiler = Platform.environment['CAMPUS_COMPILER'];
+  final runtime = Platform.environment['CAMPUS_RUNTIME'];
+  test(
+    'Android SSE parser to Flutter progress and final response',
+    () async {
+      // The base already ships the Android transport. Exercise the same
+      // readDeepSeek that ModelTransport.cancellable uses on text/event-stream.
+      final temp = await Directory.systemTemp.createTemp('campus_stream');
+      addTearDown(() => temp.delete(recursive: true));
+      final runner = File('${temp.path}/Feed.kt');
+      await runner.writeAsString(r'''
+package org.campusos.campusos
+import org.json.JSONArray
+fun main(){
+ val deltas=JSONArray()
+ val bytes="""data: {"object":"chat.completion.chunk","id":"a","choices":[{"index":0,"delta":{"content":"甲"},"finish_reason":null}]}
+
+data: {"object":"chat.completion.chunk","id":"a","choices":[{"index":0,"delta":{"content":"乙"},"finish_reason":"stop"}]}
+
+data: [DONE]
+
+""".byteInputStream()
+ val finalText=readDeepSeek(bytes,"sample-only",{false}){deltas.put(it)}
+ print(JSONArray().put(deltas).put(finalText))
+}
+''');
+      final folder = temp.path;
+      final compiled = await Process.run('java', [
+        '-cp',
+        compiler!,
+        'org.jetbrains.kotlin.cli.jvm.K2JVMCompiler',
+        '-no-stdlib',
+        '-no-reflect',
+        '-classpath',
+        runtime!,
+        '-d',
+        folder,
+        runner.path,
+        'android/app/src/main/kotlin/org/campusos/campusos/DeepSeekStream.kt',
+      ]);
+      expect(compiled.exitCode, 0);
+      final native = await Process.run('java', [
+        '-Dfile.encoding=UTF-8',
+        '-cp',
+        folder + (Platform.isWindows ? ';' : ':') + runtime,
+        'org.campusos.campusos.FeedKt',
+      ], stdoutEncoding: utf8);
+      expect(native.exitCode, 0);
+      final frames = jsonDecode(native.stdout) as List;
+      messenger.setMockMethodCallHandler(channel, (call) async {
+        expect(call.method, 'ask');
+        expect(call.arguments['stream'], true);
+        for (final piece in frames.first) {
+          await delta(piece, call.arguments['key']);
+        }
+        return frames.last;
+      });
+      final seen = <String>[];
+      final s = (await approveModelStream(choice, text, null))!;
+      expect((await s.start(seen.add)).answer, '甲乙');
+      expect(seen, ['甲', '甲乙']);
+    },
+    skip: compiler == null || runtime == null,
+    timeout: const Timeout(Duration(minutes: 2)),
   );
 
   test('stop before start revokes once and blocks dispatch', () async {

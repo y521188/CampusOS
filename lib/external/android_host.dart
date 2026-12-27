@@ -80,6 +80,8 @@ final class AndroidHost implements SessionHost {
 
 /// The native channel has one active text stream. A delayed cancellation or
 /// event may never affect another receipt, even after a timeout.
+/// Android ModelConsent binds ask/stop on approved_model and emits delta
+/// with id/text from ModelTransport.cancellable. A missing host fails closed.
 final class AndroidModelStream {
   static const _channel = MethodChannel('org.campusos/approved_model');
   static AndroidModelStream? _owner;
