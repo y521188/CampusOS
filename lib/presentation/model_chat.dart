@@ -65,10 +65,16 @@ class ModelSession {
     final epoch = _selection;
     final chats = _chatsFor(choice);
     final thread = chats.current;
+    // Returning to the same thread or level cannot revive an older consent.
+    final generation = chats.generation;
+    final effortGeneration = thread.effortGeneration;
     final level = thread.selectedEffort;
     bool valid() =>
         owns() &&
         _selection == epoch &&
+        chats.generation == generation &&
+        thread.effortGeneration == effortGeneration &&
+        !thread.tools &&
         chats.current == thread &&
         thread.selectedEffort == level &&
         (level == null || _levels(choice).contains(level));
@@ -95,7 +101,14 @@ class _Conversation {
   String effort = 'none';
   // Legacy archives used "none" even for the provider default.
   // Only an explicit selection in this live conversation can override it.
-  String? selectedEffort;
+  int effortGeneration = 0;
+  String? _selectedEffort;
+  String? get selectedEffort => _selectedEffort;
+  set selectedEffort(String? value) {
+    effortGeneration++;
+    _selectedEffort = value;
+  }
+
   String? customTitle;
   final history = <StudyTurn>[];
 
@@ -121,7 +134,14 @@ class _Conversation {
   );
 
   String draft = '';
-  bool tools = false;
+  // One-off tools use confirmStudy, never the conversation's effort adapter.
+  bool _tools = false;
+  bool get tools => _tools;
+  set tools(bool value) {
+    if (_tools != value) effortGeneration++;
+    _tools = value;
+  }
+
   bool continuous = false;
   String? error;
 
@@ -181,7 +201,13 @@ class _Chats {
 
   final recent = <_Conversation>[];
   final busy = ValueNotifier(false);
-  _Conversation current = _Conversation();
+  int generation = 0;
+  _Conversation _current = _Conversation();
+  _Conversation get current => _current;
+  set current(_Conversation value) {
+    generation++;
+    _current = value;
+  }
 
   void remember() {
     recent.remove(current);
@@ -540,7 +566,8 @@ class _ChatState extends State<_Chat> {
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    if (ModalRoute.isCurrentOf(context) != true) {
+    if (ModelScope.of(context) != widget.session ||
+        ModalRoute.isCurrentOf(context) != true) {
       _revision++;
       if (task?.phase == RunPhase.planning ||
           task?.phase == RunPhase.proposed) {
@@ -884,6 +911,7 @@ class _ChatState extends State<_Chat> {
     thread.error = null;
     chats.busy.value = true;
     if (thread.tools) {
+      // Both tool rounds take this separate path, without an effort argument.
       thread.tools = false;
       return finish(thread, question, await useTool(thread, question));
     }
