@@ -118,11 +118,13 @@ final class EvidenceCheck {
   /// Reject incomplete, duplicated, misordered and extra checks. The UI may
   /// show a reason as a suggestion even when the citation cannot be anchored.
   List<CheckedClaim> read(String reply) {
-    if (!WorkerRequest.safeText(reply, limit: 16000))
+    if (!WorkerRequest.safeText(reply, limit: 16000)) {
       throw const FormatException();
+    }
     final rows = jsonDecode(reply);
-    if (rows is! List || rows.length != claims.length)
+    if (rows is! List || rows.length != claims.length) {
       throw const FormatException();
+    }
     final checked = <CheckedClaim>[];
     for (final (i, claim) in claims.indexed) {
       final row = rows[i];
