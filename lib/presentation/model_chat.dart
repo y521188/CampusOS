@@ -2,16 +2,23 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart' show PlatformException;
 
 import '../services/agent_run.dart';
+import '../services/prompt_library.dart';
 import '../services/study_context.dart';
 import 'agent_card.dart';
+import 'answer_body.dart';
 import 'chat_archive.dart';
 import 'chat_model_switch.dart';
+import 'context_preview.dart';
 import 'cx_entry.dart';
 import 'design.dart';
 import 'effort_picker.dart';
+import 'message_search.dart';
 import 'model_picker.dart';
+import 'next_question.dart';
 import 'partial_reply.dart';
 import 'phone_control.dart';
+import 'prompt_picker.dart';
+import 'reply_actions.dart';
 import 'study_agent.dart';
 import 'task_tools.dart';
 import 'voice_composer.dart';
@@ -85,8 +92,10 @@ class ModelSession {
     final generation = chats.generation;
     final effortGeneration = thread.effortGeneration;
     final level = thread.selectedEffort;
+    final revision = thread.contextGeneration;
     bool valid() =>
         owns() &&
+        thread.contextGeneration == revision &&
         _selection == epoch &&
         chats.generation == generation &&
         thread.effortGeneration == effortGeneration &&
@@ -114,6 +123,8 @@ class _Conversation {
   static int _next = 0;
   final String id;
   bool useNotes = true;
+  ContextMode mode = ContextMode.standard;
+  int contextGeneration = 0;
   String effort = 'none';
   // Legacy archives used "none" even for the provider default.
   // Only an explicit selection in this live conversation can override it.
@@ -152,6 +163,7 @@ class _Conversation {
   );
 
   String draft = '';
+  String nextQuestion = '';
   // One-off tools use confirmStudy, never the conversation's effort adapter.
   bool _tools = false;
   bool get tools => _tools;
@@ -164,9 +176,16 @@ class _Conversation {
   bool get continuous => taskTools != null;
   String? error;
 
-  bool get empty => history.isEmpty && draft.trim().isEmpty && partial == null;
+  bool get empty =>
+      history.isEmpty &&
+      draft.trim().isEmpty &&
+      partial == null &&
+      nextQuestion.trim().isEmpty;
   String get title =>
-      (history.isEmpty ? partial?.question ?? draft : history.last.question)
+      (history.isEmpty
+              ? partial?.question ??
+                    (draft.trim().isEmpty ? nextQuestion : draft)
+              : history.last.question)
           .trim()
           .split('\n')
           .first;
@@ -212,12 +231,20 @@ class _Chats {
     }
   }
 
-  String prompt(String question) => studyPrompt(
-    question: question,
-    enabled: archive != null && current.useNotes,
-    notes: archive?.notes ?? const [],
-    newestFirst: current.history,
-  );
+  PlanFor planner(String question) {
+    final enabled = archive != null && current.useNotes;
+    final notes = archive?.notes ?? const <String>[];
+    final history = List.of(current.history);
+    return (mode) => planContext(
+      question: question,
+      enabled: enabled,
+      notes: notes,
+      newestFirst: history,
+      mode: mode,
+    );
+  }
+
+  String prompt(String question) => planner(question)(current.mode).prompt;
 
   final recent = <_Conversation>[];
   final busy = ValueNotifier(false);
@@ -241,7 +268,13 @@ class _Chats {
 }
 
 class ModelScope extends InheritedWidget {
-  const ModelScope({required this.session, required super.child, super.key});
+  const ModelScope({
+    required this.session,
+    this.prompts,
+    required super.child,
+    super.key,
+  });
+  final PromptLibrary Function(ModelChoice)? prompts;
   final ModelSession session;
   static ModelSession? of(BuildContext c) {
     final value = c.dependOnInheritedWidgetOfExactType<ModelScope>()?.session;
@@ -249,7 +282,8 @@ class ModelScope extends InheritedWidget {
   }
 
   @override
-  bool updateShouldNotify(ModelScope old) => session != old.session;
+  bool updateShouldNotify(ModelScope old) =>
+      session != old.session || prompts != old.prompts;
 }
 
 const _labels = {
@@ -650,6 +684,7 @@ class _ChatState extends State<_Chat> {
   Future<void> manage() async {
     final archive = chats.archive;
     if (busy || archive == null) return;
+    chats.current.contextGeneration++;
     final id = await archive.manage(
       context,
       chats.snapshot,
@@ -671,9 +706,67 @@ class _ChatState extends State<_Chat> {
   Future<void> toggleMemory() async {
     if (busy || chats.archive == null) return;
     chats.busy.value = true;
+    chats.current.contextGeneration++;
     chats.current.useNotes = !chats.current.useNotes;
     if (chats.current.history.isNotEmpty) await chats.persist();
     chats.busy.value = false;
+  }
+
+  Future<void> searchMessages() async {
+    final thread = chats.current;
+    final epoch = widget.session._selection;
+    final before = input.text;
+    final count = thread.history.length;
+    if (busy || count == 0) return;
+    final quote = await findChatMessage(
+      context,
+      thread.history,
+      8000 - before.length - (before.isEmpty ? 1 : 3),
+    );
+    if (quote == null ||
+        !mounted ||
+        busy ||
+        !current(thread, before) ||
+        epoch != widget.session._selection ||
+        thread.history.length != count) {
+      return;
+    }
+    insertExcerpt(quote);
+  }
+
+  Future<void> preview() async {
+    final thread = chats.current;
+    final question = input.text;
+    final before = choice;
+    final level = thread.selectedEffort;
+    final mode = thread.mode;
+    final revision = thread.contextGeneration;
+    bool valid() =>
+        mounted &&
+        !busy &&
+        !thread.tools &&
+        !thread.continuous &&
+        before == choice &&
+        thread.contextGeneration == revision &&
+        thread.selectedEffort == level &&
+        current(thread, question);
+    if (!valid()) return;
+    FocusScope.of(context).unfocus();
+    final picked = await previewContext(
+      context,
+      label(choice),
+      thread.useNotes,
+      mode,
+      chats.planner(question),
+    );
+    if (picked == null ||
+        picked.mode == mode ||
+        !valid() ||
+        chats.planner(question)(picked.mode).prompt != picked.prompt) {
+      return;
+    }
+    thread.contextGeneration++;
+    setState(() => thread.mode = picked.mode);
   }
 
   Future<void> showHistory() async {
@@ -688,7 +781,21 @@ class _ChatState extends State<_Chat> {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            const Text('历史对话', style: rowTitle),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                const Flexible(child: Text('历史对话', style: rowTitle)),
+                if (chats.current.history.isNotEmpty)
+                  IconButton(
+                    tooltip: '查找当前对话',
+                    icon: const Icon(Icons.search_rounded),
+                    onPressed: () {
+                      Navigator.pop(c);
+                      searchMessages();
+                    },
+                  ),
+              ],
+            ),
             if (chats.archive != null)
               TextButton.icon(
                 icon: const Icon(Icons.manage_search),
@@ -719,13 +826,14 @@ class _ChatState extends State<_Chat> {
                             : Icons.edit_note_rounded,
                       ),
                       title: Text(
-                        entry.title,
+                        entry.customTitle ?? entry.title,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                       ),
                       subtitle: Text(
                         [
                           if (entry.draft.trim().isNotEmpty) '草稿',
+                          if (entry.nextQuestion.trim().isNotEmpty) '下一问',
                           if (entry.history.isNotEmpty)
                             '${entry.history.length} 轮问答',
                         ].join(' · '),
@@ -831,10 +939,15 @@ class _ChatState extends State<_Chat> {
     final session = widget.session;
     final epoch = session._selection;
     final levels = session._levels(choice);
+    final target = choice;
+    final generation = chats.generation;
+    final scope = context.dependOnInheritedWidgetOfExactType<ModelScope>();
+    final prompts = scope?.prompts;
     final action = await studyActions(
       context,
       supportsTools(choice.provider, choice.account),
       thread.tools,
+      prompts: prompts != null,
       modelTile: (c) => ChatModelTile(
         label(choice),
         () => Navigator.pop(c, StudyAction.model),
@@ -850,6 +963,27 @@ class _ChatState extends State<_Chat> {
     );
     if (!mounted || action == null || busy || !current(thread, before)) return;
     if (action == StudyAction.model) return changeModel();
+    if (action == StudyAction.prompt && prompts != null) {
+      bool bound() =>
+          mounted &&
+          !busy &&
+          sameSelection &&
+          context.getInheritedWidgetOfExactType<ModelScope>() == scope &&
+          session == widget.session &&
+          session._selection == epoch &&
+          choice == target &&
+          chats.generation == generation &&
+          chats.current == thread &&
+          thread.draft == before &&
+          input.text == before;
+      if (!bound()) return;
+      final room = 8000 - before.length - (before.isEmpty ? 1 : 3);
+      final text = await pickPrompt(context, prompts(target), bound, room);
+      if (text != null && bound() && current(thread, before)) {
+        insertExcerpt(text);
+      }
+      return;
+    }
     if (action == StudyAction.effort) {
       bool canChange() =>
           mounted &&
@@ -882,6 +1016,101 @@ class _ChatState extends State<_Chat> {
     final excerpt = await studyExcerpt(context, action);
     if (!mounted || excerpt == null || busy || !current(thread, before)) return;
     insertExcerpt(excerpt);
+  }
+
+  Future<void> branchAt(int index) async {
+    final group = chats;
+    final thread = group.current;
+    final store = group.archive;
+    final before = input.text;
+    final selection = widget.session._selection;
+    bool valid() =>
+        mounted &&
+        chats == group &&
+        selection == widget.session._selection &&
+        current(thread, before) &&
+        index >= 0 &&
+        index < thread.history.length;
+    if (store == null || busy || !valid()) return;
+    final count = thread.history.length - index;
+    final focus = thread.history[index];
+    final approved = await showDialog<bool>(
+      context: context,
+      builder: (c) => AlertDialog(
+        scrollable: true,
+        title: const Text('从这里新建对话？'),
+        content: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(focus.question, maxLines: 2, overflow: TextOverflow.ellipsis),
+            const SizedBox(height: 12),
+            Text('复制到此为止的 $count 轮问答，沿用记忆开关。原对话和草稿会保留。'),
+            const SizedBox(height: 8),
+            const Text('新对话独立保存在本机。以后删除原对话时，副本也要单独删除。'),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(c),
+            child: const Text('取消'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(c, true),
+            child: const Text('新建分支'),
+          ),
+        ],
+      ),
+    );
+    if (approved != true ||
+        busy ||
+        !valid() ||
+        count != thread.history.length - index ||
+        focus != thread.history[index]) {
+      return;
+    }
+    final name = focus.question.trim().split('\n').first.characters.take(22);
+    final copy = _Conversation()
+      ..useNotes = thread.useNotes
+      ..customTitle = '分支 · 第 $count 轮 · $name'
+      ..history.addAll(thread.history.skip(index));
+    group.busy.value = true;
+    try {
+      group.remember();
+      await store.save([copy.archive(), ...group.snapshot]);
+      group.recent.insert(0, copy);
+    } catch (_) {
+      if (valid()) {
+        setState(() => error = '无法保存分支，请检查本机存储空间或历史容量。');
+      }
+      return;
+    } finally {
+      group.busy.value = false;
+    }
+    if (valid()) switchChat(copy);
+  }
+
+  Widget actionsFor(StudyTurn pair, int index) {
+    final thread = chats.current;
+    final epoch = widget.session._selection;
+    return ReplyActions(
+      question: pair.question,
+      answer: pair.answer,
+      branch: chats.archive == null ? null : () => branchAt(index),
+      draft: () => input.text,
+      current: () =>
+          mounted &&
+          !busy &&
+          epoch == widget.session._selection &&
+          current(thread, input.text) &&
+          thread.history.contains(pair),
+      append: (text) {
+        input.value = TextEditingValue(
+          text: text,
+          selection: TextSelection.collapsed(offset: text.length),
+        );
+        setState(() => error = null);
+      },
+    );
   }
 
   Future<void> chooseTaskTools() async {
@@ -996,7 +1225,8 @@ class _ChatState extends State<_Chat> {
     ModelReply reply;
     try {
       final revision = _revision;
-      final sendApproved = await prepare(chats.prompt(question));
+      final prompt = chats.prompt(question);
+      final sendApproved = await prepare(prompt);
       if (!mounted ||
           sendApproved == null ||
           _revision != revision ||
@@ -1004,7 +1234,8 @@ class _ChatState extends State<_Chat> {
           ModelScope.of(context) != widget.session ||
           !sameSelection ||
           input.text != question ||
-          ModalRoute.of(context)?.isCurrent != true) {
+          ModalRoute.of(context)?.isCurrent != true ||
+          prompt != chats.prompt(question)) {
         reply = (answer: null, error: 'denied');
       } else {
         reply = await sendApproved();
@@ -1026,6 +1257,8 @@ class _ChatState extends State<_Chat> {
     final target = choice;
     final session = widget.session;
     final level = thread.selectedEffort;
+    final generation = thread.contextGeneration;
+    final prompt = chats.prompt(question);
     bool valid() =>
         mounted &&
         _revision == revision &&
@@ -1033,6 +1266,7 @@ class _ChatState extends State<_Chat> {
         choice == target &&
         current(thread, question) &&
         canStream &&
+        thread.contextGeneration == generation &&
         session.providers.contains(target.provider) &&
         thread.selectedEffort == level &&
         (level == null || session._levels(target).contains(level));
@@ -1040,17 +1274,13 @@ class _ChatState extends State<_Chat> {
     ApprovedStream? handle;
     try {
       if (valid()) {
-        handle = await session.requestStream!(
-          target,
-          chats.prompt(question),
-          level,
-        );
+        handle = await session.requestStream!(target, prompt, level);
       }
     } catch (_) {
       return finish(thread, question, (answer: null, error: 'unavailable'));
     }
     final approved = handle;
-    if (approved == null || !valid()) {
+    if (approved == null || !valid() || prompt != chats.prompt(question)) {
       approved?.stop();
       return finish(thread, question, (answer: null, error: 'denied'));
     }
@@ -1091,7 +1321,46 @@ class _ChatState extends State<_Chat> {
       chats.busy.value = false;
       return;
     }
-    return finish(thread, question, reply);
+    return finish(thread, question, reply, takeNext: true);
+  }
+
+  Widget followUp(_Conversation thread) {
+    final target = choice;
+    final stream = stopReply;
+    bool active() =>
+        mounted &&
+        sameSelection &&
+        choice == target &&
+        ModelScope.of(context) == widget.session &&
+        ModalRoute.isCurrentOf(context) == true &&
+        chats.current == thread &&
+        stopReply == stream &&
+        (stream != null || !busy) &&
+        !thread.continuous &&
+        !thread.tools;
+    return NextQuestion(
+      key: ValueKey((thread, stream)),
+      initial: thread.nextQuestion,
+      streaming: stream != null,
+      original: input,
+      save: (text) {
+        if (active()) thread.nextQuestion = text;
+      },
+      discard: () {
+        if (active()) setState(() => thread.nextQuestion = '');
+      },
+      insert: () {
+        if (!active() ||
+            busy ||
+            thread.draft.isNotEmpty ||
+            input.text.isNotEmpty) {
+          return;
+        }
+        thread.draft = thread.nextQuestion;
+        thread.nextQuestion = '';
+        refresh();
+      },
+    );
   }
 
   Future<ModelReply> useTool(_Conversation thread, String question) async {
@@ -1115,12 +1384,21 @@ class _ChatState extends State<_Chat> {
   Future<void> finish(
     _Conversation thread,
     String question,
-    ModelReply reply,
-  ) async {
+    ModelReply reply, {
+    bool takeNext = false,
+  }) async {
     if (reply.answer case final text?) {
       thread.partial = null;
       thread.history.insert(0, (question: question, answer: text));
-      thread.draft = '';
+      if (!takeNext || thread.draft == question) thread.draft = '';
+      // Only the live, successfully completed stream can promote a draft.
+      if (takeNext && thread.draft.isEmpty && current(thread, question)) {
+        if (thread.nextQuestion.trim().isNotEmpty) {
+          thread.draft = thread.nextQuestion;
+        }
+        thread.nextQuestion = '';
+        refresh();
+      }
       await chats.persist();
     } else {
       thread.error = switch (reply.error) {
@@ -1210,6 +1488,13 @@ class _ChatState extends State<_Chat> {
   @override
   Widget build(BuildContext c) {
     final config = choice;
+    final showNext =
+        sameSelection &&
+        (stopReply != null ||
+            (!busy &&
+                !chats.current.tools &&
+                !chats.current.continuous &&
+                chats.current.nextQuestion.trim().isNotEmpty));
     final pending = task == null ? chats.current.partial : null;
     final history = task == null
         ? chats.current.history
@@ -1271,6 +1556,7 @@ class _ChatState extends State<_Chat> {
                     onReset: busy ? null : () => changeModel(reset: true),
                   );
             final minHeight =
+                (showNext ? MediaQuery.textScalerOf(context).scale(132) : 0) +
                 (marker != null && compact ? 48 : 0) +
                 (chats.archive == null ? 90 : 186) +
                 MediaQuery.textScalerOf(context).scale(200);
@@ -1300,21 +1586,14 @@ class _ChatState extends State<_Chat> {
                       if (task != null)
                         const Text('本次不带入记忆。已发出的请求无法撤回。')
                       else if (chats.archive != null &&
+                          !chats.current.tools &&
                           !chats.current.continuous)
-                        Align(
-                          alignment: Alignment.centerLeft,
-                          child: FilterChip(
-                            avatar: const Icon(
-                              Icons.psychology_outlined,
-                              size: 18,
-                            ),
-                            label: const Text(
-                              '带入记忆和最近问答',
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                            selected: chats.current.useNotes,
-                            onSelected: busy ? null : (_) => toggleMemory(),
-                          ),
+                        ContextStrip(
+                          input,
+                          chats.current.mode,
+                          chats.current.useNotes,
+                          busy ? null : toggleMemory,
+                          busy ? null : preview,
                         ),
                       Expanded(
                         child: ReplyList(
@@ -1349,11 +1628,13 @@ class _ChatState extends State<_Chat> {
                                 padding: const EdgeInsets.symmetric(
                                   vertical: 14,
                                 ),
-                                child: SelectableText(
+                                child: AnswerBody(
                                   history[i].answer,
-                                  style: const TextStyle(height: 1.55),
+                                  key: ObjectKey(history[i]),
                                 ),
                               ),
+                              if (!busy && history[i].answer.isNotEmpty)
+                                actionsFor(history[i], i),
                             ],
                           ),
                         ),
@@ -1402,6 +1683,7 @@ class _ChatState extends State<_Chat> {
                         ),
                       if (marker != null && compact)
                         Align(alignment: Alignment.centerLeft, child: marker),
+                      if (showNext) followUp(chats.current),
                       VoiceComposer(
                         controller: input,
                         enabled: !busy,

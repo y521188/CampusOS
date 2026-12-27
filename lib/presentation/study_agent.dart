@@ -20,7 +20,7 @@ const _toolProviders = {
 bool supportsTools(String provider, String? account) =>
     account == null && _toolProviders.contains(provider);
 
-enum StudyAction { web, document, tools, continuous, effort, model }
+enum StudyAction { web, document, tools, continuous, effort, model, prompt }
 
 Future<StudyAction?> studyActions(
   BuildContext context,
@@ -28,6 +28,7 @@ Future<StudyAction?> studyActions(
   bool enabled, {
   WidgetBuilder? modelTile,
   WidgetBuilder? effortTile,
+  bool prompts = false,
 }) => showModalBottomSheet<StudyAction>(
   context: context,
   isScrollControlled: true,
@@ -40,6 +41,13 @@ Future<StudyAction?> studyActions(
         children: [
           if (modelTile != null) modelTile(c),
           if (effortTile != null) effortTile(c),
+          if (prompts)
+            ListTile(
+              leading: const Icon(Icons.bookmarks_outlined),
+              title: const Text('常用指令'),
+              subtitle: const Text('从本机选择，预览后加入草稿'),
+              onTap: () => Navigator.pop(c, StudyAction.prompt),
+            ),
           ListTile(
             leading: const Icon(Icons.travel_explore),
             title: const Text('联网搜索与网页阅读'),

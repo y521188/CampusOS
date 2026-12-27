@@ -31,6 +31,7 @@ Widget configuredCampusApp(
   ValueNotifier<ThemeMode> mode,
   ValueNotifier<CampusStyle> style,
 ) => ModelScope(
+  prompts: promptLibrary,
   session: ModelSession(
     modelProviders(),
     approveModelText,
