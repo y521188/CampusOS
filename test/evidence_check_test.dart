@@ -102,6 +102,28 @@ void main() {
     expect(compare('“甲。乙”', '甲。乙', '甲。乙').match, SourceMatch.agrees);
   });
 
+  test('unpaired marks cannot substantiate a claim in either direction', () {
+    for (final mark in ['"', "'", '“', '”', '‘', '’', '「', '」', '『', '』']) {
+      for (final claim in ['$mark未闭合', '未闭合$mark']) {
+        final check = EvidenceCheck('核对', claim, sources);
+        for (final verdict in ['agree', 'conflict']) {
+          final item = check.read('[[1,"$verdict",1,"总价","核对"]]');
+          expect(item.single.match, SourceMatch.unknown, reason: claim);
+          expect(item.single.source, isNull);
+          expect(item.single.quote, isNull);
+        }
+      }
+    }
+  });
+
+  test('single quotes preserve punctuation and internal apostrophes', () {
+    for (final text in ["don't. stop", 'don’t. stop', '甲。乙']) {
+      expect(compare("'$text'", text, text).match, SourceMatch.agrees);
+      expect(compare("'$text'", '其他', '其他').match, SourceMatch.unknown);
+    }
+    expect(compare("it's ok", "it's ok", "it's ok").match, SourceMatch.agrees);
+  });
+
   test('truncation cannot turn partial facts into agreement', () {
     final answer = '资料记录“${'长' * 350}”';
     expect(compare(answer, '资料记录', '资料记录').match, SourceMatch.unknown);

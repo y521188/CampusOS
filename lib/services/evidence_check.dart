@@ -41,7 +41,7 @@ final class EvidenceCheck {
     claims = List.unmodifiable(items.take(8).map((s) => bound(s, 320)));
     for (final (i, claim) in claims.indexed) {
       if (claim != items[i] ||
-          _unpaired.hasMatch(claim.replaceAll(_quote, ''))) {
+          _unpaired.hasMatch(_marks(claim).replaceAll(_quote, ''))) {
         _incomplete.add(i);
       }
     }
@@ -86,13 +86,18 @@ final class EvidenceCheck {
   static final _quote = RegExp(
     r"""“[^“”]+”|"[^"]+"|‘[^‘’]+’|「[^「」]+」|『[^『』]+』|'[^']+'""",
   );
-  static final _unpaired = RegExp(r'["“”‘’「」『』]');
+  static final _unpaired = RegExp(r"""["'“”‘’「」『』]""");
+  static final _apostrophe = RegExp(r"(?<=[a-zA-Z])['’](?=[a-zA-Z])");
+
+  // Mask only in-word apostrophes while locating quotes. Offsets still
+  // refer to the unmodified text, including the apostrophe in each fact.
+  static String _marks(String s) => s.replaceAll(_apostrophe, '_');
 
   static Iterable<String> _facts(String s) sync* {
     for (final item in _number.allMatches(s)) {
       yield item[0]!;
     }
-    for (final item in _quote.allMatches(s)) {
+    for (final item in _quote.allMatches(_marks(s))) {
       yield s.substring(item.start + 1, item.end - 1);
     }
   }
@@ -123,7 +128,7 @@ final class EvidenceCheck {
   static List<String> _claims(String answer) {
     final items = <String>[];
     var start = 0;
-    final quotes = _quote.allMatches(answer).iterator;
+    final quotes = _quote.allMatches(_marks(answer)).iterator;
     var quoted = quotes.moveNext();
     for (final end in RegExp(r'[。！？\n]+|[.!?]+(?=\s|$)').allMatches(answer)) {
       while (quoted && end.start >= quotes.current.end) {
