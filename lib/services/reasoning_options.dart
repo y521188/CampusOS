@@ -3,6 +3,7 @@
 const nativeToolModels = <String, Set<String>>{
   'deepseek': {'deepseek-flash', 'deepseek-v4-flash', 'deepseek-v4-pro'},
   'kimi': {'kimi-k2.6'},
+  'openai': {'gpt-5.4', 'gpt-5.4-2026-03-05'},
   'qwen': {
     'qwen-plus',
     'qwen-flash',
