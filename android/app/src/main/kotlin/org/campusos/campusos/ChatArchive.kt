@@ -31,7 +31,7 @@ internal class ChatArchive(host: Activity) {
         val active = MethodChannel(messenger, "org.campusos/chat-archive")
         channel = active
         active.setMethodCallHandler { call, result ->
-            if (call.method !in setOf("load", "save", "loadPrompts", "savePrompts")) {
+            if (call.method !in setOf("load", "save", "loadPrompts", "savePrompts", "loadTasks", "saveTasks")) {
                 return@setMethodCallHandler result.notImplemented()
             }
             try {
@@ -64,9 +64,18 @@ internal class ChatArchive(host: Activity) {
         // Different methods, files, keys and revisions. Old app versions
         // cannot lose templates by writing their v1 chat snapshots.
         val prompts = method == "loadPrompts" || method == "savePrompts"
-        val alias = if (prompts) "campusos.prompts.v1" else ALIAS
-        val limit = if (prompts) 320 * 1024 else ChatArchiveCipher.LIMIT
-        val cipher = ChatArchiveCipher(provider, model, account, prompts)
+        val tasks = method == "loadTasks" || method == "saveTasks"
+        val alias = when {
+            tasks -> "campusos.tasks.v1"
+            prompts -> "campusos.prompts.v1"
+            else -> ALIAS
+        }
+        val limit = when {
+            tasks -> TaskArchive.LIMIT
+            prompts -> 320 * 1024
+            else -> ChatArchiveCipher.LIMIT
+        }
+        val cipher = ChatArchiveCipher(provider, model, account, prompts, tasks)
         val file = AtomicFile(File(app.noBackupFilesDir, cipher.name))
         val previous = if (file.baseFile.exists() || File(file.baseFile.path + ".bak").exists()) {
             file.openRead().use {
@@ -75,7 +84,7 @@ internal class ChatArchive(host: Activity) {
             }
         } else null
         val revision = previous?.let { ChatArchiveCipher.digest(it) }.orEmpty()
-        if (method == "load" || method == "loadPrompts") {
+        if (method == "load" || method == "loadPrompts" || method == "loadTasks") {
             if (previous == null) return mapOf("revision" to revision)
             return mapOf("revision" to revision, "data" to cipher.open(previous, key(alias, false)))
         }
@@ -83,9 +92,33 @@ internal class ChatArchive(host: Activity) {
         require(args["revision"] == revision)
         val data = args["data"] as ByteArray
         require(data.size in 1..limit)
+        if (tasks) TaskArchive.validate(data)
         current.checkOpen()
         val local = key(alias, previous == null)
-        if (previous != null) cipher.open(previous, local).fill(0)
+        if (previous != null) {
+            val old = cipher.open(previous, local)
+            try {
+                if (method == "save") {
+                    val deleted = TaskArchive.removed(old, data)
+                    if (deleted.isNotEmpty()) {
+                        // Serialize deletion with all snapshots, including across
+                        // engines. Advance the queue revision even for an empty
+                        // queue so no older writer can recreate a deleted task.
+                        val scope = mapOf("provider" to provider, "model" to model, "account" to account)
+                        val loaded = access("loadTasks", scope, current)
+                        val prior = loaded["data"] as ByteArray?
+                        try {
+                            val kept = TaskArchive.without(prior, deleted)
+                            try {
+                                access("saveTasks", scope + mapOf(
+                                    "revision" to loaded["revision"], "data" to kept,
+                                ), current)
+                            } finally { kept.fill(0) }
+                        } finally { prior?.fill(0) }
+                    }
+                }
+            } finally { old.fill(0) }
+        }
         val encrypted = cipher.seal(data, local)
         current.checkOpen()
         val output = file.startWrite()

@@ -1,0 +1,17 @@
+{
+  "feature": "task-archive",
+  "type": "SEC",
+  "goal": "按服务、模型、账号加密保存暂停任务并在删除对话时移除对应任务",
+  "files": [
+    "android/app/src/main/kotlin/org/campusos/campusos/ChatArchive.kt",
+    "android/app/src/main/kotlin/org/campusos/campusos/ChatArchiveCipher.kt",
+    "android/app/src/main/kotlin/org/campusos/campusos/TaskArchive.kt",
+    "lib/external/android_host.dart",
+    "test/chat_archive_cipher_test.dart",
+    "test/task_archive_host_test.dart"
+  ],
+  "visible": true,
+  "sensitive": true,
+  "acceptance": "本机任务使用专属密钥、文件、认证域和写入版本。拒绝错误范围、异常字段和凭据。确认删除历史对话前清除该会话的暂停任务，并拒绝过期写入。",
+  "rollback": "回退本次合并提交。旧版本忽略任务文件。"
+}
