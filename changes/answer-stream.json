@@ -1,0 +1,17 @@
+{
+  "feature": "answer-stream",
+  "type": "SEC",
+  "goal": "原生确认并按一次性授权接收 DeepSeek 正文，允许用户停止",
+  "files": [
+    "android/app/src/main/kotlin/org/campusos/campusos/DeepSeekStream.kt",
+    "android/app/src/main/kotlin/org/campusos/campusos/MainActivity.kt",
+    "android/app/src/main/kotlin/org/campusos/campusos/ModelConsent.kt",
+    "android/app/src/main/kotlin/org/campusos/campusos/ModelGrant.kt",
+    "android/app/src/main/kotlin/org/campusos/campusos/ModelTransport.kt",
+    "test/model_grant_test.dart"
+  ],
+  "visible": true,
+  "sensitive": true,
+  "acceptance": "仅 DeepSeek 指定文本模型可核对流式回答，原文、模型、档位与流式标记须匹配，停止或离开时取消请求。凭据、截断、工具调用和取消不得变成完整回复，推理字段不交给界面。",
+  "rollback": "先回退依赖流式传输的入口，再回退本次合并提交。"
+}

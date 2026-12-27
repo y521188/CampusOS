@@ -1,0 +1,15 @@
+{
+  "feature": "task-tool-scope",
+  "type": "SEC",
+  "goal": "允许在连续任务开始前选择本次可用工具，逐次核对后才执行",
+  "files": [
+    "lib/presentation/agent_card.dart",
+    "lib/presentation/model_chat.dart",
+    "lib/presentation/task_tools.dart",
+    "test/task_tool_scope_test.dart"
+  ],
+  "visible": true,
+  "sensitive": true,
+  "acceptance": "从输入框上方的任务标签选择工具。联网搜索和网页阅读一起开关，读取文档、计算、向你提问分别控制。默认全部开启，至少选择一项。任务卡可查看实际范围，暂停、补充要求和继续均不会扩大范围。任务结束后下一次恢复默认，单次工具与手动操作不受影响。",
+  "rollback": "回退本次合并提交"
+}

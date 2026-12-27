@@ -1,0 +1,15 @@
+{
+  "feature": "stream-bridge",
+  "type": "SEC",
+  "goal": "让已获本次确认的 DeepSeek 文本问答接收流式正文并可主动中止",
+  "files": [
+    "lib/bootstrap.dart",
+    "lib/external/android_host.dart",
+    "lib/external/model_api.dart",
+    "test/stream_bridge_test.dart"
+  ],
+  "visible": false,
+  "sensitive": true,
+  "acceptance": "原生确认、档位与实际请求逐项匹配，仅在主动启动后发送。按回执隔离增量，取消和错误均不形成完整回复，拒绝或停止后不得自动重发。",
+  "rollback": "先回退依赖流式入口的界面，再回退本次合并提交。"
+}
