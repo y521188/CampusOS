@@ -8,9 +8,11 @@ import javax.crypto.spec.GCMParameterSpec
 /** Exact service, model and account binding, independent of API credentials. */
 internal class ChatArchiveCipher(
     provider: String, model: String, account: String?, prompts: Boolean = false, tasks: Boolean = false,
+    journal: Boolean = false,
 ) {
-    init { require(!prompts || !tasks) }
+    init { require(!(prompts && tasks) && (!journal || tasks)) }
     private val domain = when {
+        journal -> "tasks-pending1"
         tasks -> "tasks1"
         prompts -> "prompts1"
         else -> "archive1"

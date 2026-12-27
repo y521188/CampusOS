@@ -75,6 +75,26 @@ internal object TaskArchive {
 
     fun removed(old: ByteArray, data: ByteArray) = chatIds(old) - chatIds(data)
 
+    fun prepare(before: String, after: String, prior: ByteArray?, deleted: Set<String>): ByteArray {
+        require(before.length == 64 && after.length == 64 && before != after)
+        val kept = without(prior, deleted)
+        try {
+            validate(kept)
+            return (before + after).toByteArray() + kept
+        } finally { kept.fill(0) }
+    }
+
+    fun recover(entry: ByteArray, revision: String, publish: (ByteArray) -> Unit) {
+        require(entry.size in 129..LIMIT + 128)
+        if (revision == entry.decodeToString(0, 64)) return
+        check(revision == entry.decodeToString(64, 128))
+        val kept = entry.copyOfRange(128, entry.size)
+        try {
+            validate(kept)
+            publish(kept)
+        } finally { kept.fill(0) }
+    }
+
     fun without(data: ByteArray?, deleted: Set<String>): ByteArray {
         val kept = JSONArray()
         if (data != null) {
