@@ -1,0 +1,14 @@
+{
+  "feature": "chat-reply-actions",
+  "type": "SEC",
+  "goal": "对当前模型已完成的回答提供复制、引用和重新编辑原问题的操作",
+  "files": [
+    "lib/presentation/model_chat.dart",
+    "lib/presentation/reply_actions.dart",
+    "test/reply_actions_test.dart"
+  ],
+  "visible": true,
+  "sensitive": true,
+  "acceptance": "复制仅在点击时写原文。引用和重编可删改并追加到本对话已有草稿，不改原问答，不自动发送，任务占用或模型变更时禁止写回。",
+  "rollback": "回退本次合并提交，已有对话和草稿格式不变"
+}

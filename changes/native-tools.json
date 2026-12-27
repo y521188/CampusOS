@@ -1,0 +1,16 @@
+{
+  "feature": "native-tools",
+  "type": "SEC",
+  "goal": "为明确关闭思考的 DeepSeek Flash 连续任务原生构建、逐次确认多轮工具协议",
+  "files": [
+    "android/app/src/main/kotlin/org/campusos/campusos/AgentPacket.kt",
+    "android/app/src/main/kotlin/org/campusos/campusos/ModelConsent.kt",
+    "android/app/src/main/kotlin/org/campusos/campusos/ModelGrant.kt",
+    "android/app/src/main/kotlin/org/campusos/campusos/ModelTransport.kt",
+    "test/agent_packet_test.dart"
+  ],
+  "visible": true,
+  "sensitive": true,
+  "acceptance": "只声明本次任务启用的工具，拒绝禁用的提议和历史。核对原文、补充及按编号配对的结果，拒绝截断、混合、篡改、重复授权和内部推理。",
+  "rollback": "先回退依赖原生工具多轮的装配，再回退本次合并提交。"
+}

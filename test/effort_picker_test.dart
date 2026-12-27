@@ -43,6 +43,7 @@ void main() {
       await tap(t, '高');
       await button(t, '核对发送');
       expect(requests.single['effort'], 'high');
+      expect(requests.single['stream'], true);
       expect(requests.single['question'], '比较报价');
       expect(find.text('比较报价'), findsOneWidget);
     },
