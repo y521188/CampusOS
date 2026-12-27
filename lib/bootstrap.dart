@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'external/model_api.dart';
 import 'services/agent_run.dart';
 import 'data/demo_tasks.dart';
@@ -137,10 +139,12 @@ Future<Future<ApprovedModelReply> Function()?> _prepareModel(
   }
 }
 
-/// Tool turns with thinking enabled would require replaying private
-/// reasoning. Only an explicit opt-out on this verified model is eligible.
+/// Tool turns with thinking enabled can require replaying private reasoning.
+/// Enable only explicit opt-out on verified provider/model pairs.
 bool supportsAgentTools(String provider, String model, String? effort) =>
-    provider == 'deepseek' && model == 'deepseek-flash' && effort == 'none';
+    effort == 'none' &&
+    nativeToolModels[provider]?.contains(model) == true &&
+    reasoningLevels(provider, model).contains(effort);
 
 Future<AgentOperation?> approveAgentTools(
   ApprovedModelChoice choice,
@@ -191,15 +195,31 @@ Future<AgentOperation?> approveAgentTools(
       fields.values.any((s) => s.contains(receipt))) {
     throw const FormatException();
   }
-  var spent = false;
+  var spent = false, cancelled = false, finished = false;
+  void cancel() {
+    if (finished || cancelled) return;
+    cancelled = true;
+    unawaited(AndroidHost.stopAgent(receipt));
+  }
+
+  plan.onCancel(cancel);
+  if (cancelled) return null;
   return () async {
-    if (spent) return null;
+    if (spent || cancelled) return null;
     spent = true;
-    final reply = await AndroidHost.approvedAgentPost({
-      ...snapshot,
-      'key': receipt,
-    });
-    if (reply == null) return null;
+    final Map<String, String>? reply;
+    try {
+      reply = await AndroidHost.approvedAgentPost({
+        ...snapshot,
+        'key': receipt,
+      });
+    } on TimeoutException {
+      cancel();
+      rethrow;
+    } finally {
+      finished = true;
+    }
+    if (cancelled || reply == null) return null;
     if (reply.values.any((v) => v.contains(receipt))) {
       throw const FormatException();
     }

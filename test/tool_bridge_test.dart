@@ -2,8 +2,11 @@ import 'dart:async';
 
 import 'package:campusos/bootstrap.dart';
 import 'package:campusos/services/agent_run.dart';
+import 'package:campusos/services/reasoning_options.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+
+void _detached(void Function() cancel) {}
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -19,6 +22,7 @@ void main() {
     calls: <AgentExchange>[],
     tools: ['ask', 'calculate', 'document', 'read_page', 'search'],
     finalOnly: false,
+    onCancel: _detached,
   );
   const base = {
     'provider': 'deepseek',
@@ -109,8 +113,16 @@ void main() {
     for (final (provider, id, level) in [
       ('deepseek', 'deepseek-flash', null),
       ('deepseek', 'deepseek-flash', 'high'),
-      ('deepseek', 'deepseek-v4-flash', 'none'),
-      ('openai', 'gpt-5.4', 'none'),
+      ('deepseek', 'deepseek-v4-flash', null),
+      ('kimi', 'kimi-k2.7-code', 'none'),
+      ('kimi', 'kimi-k3', 'none'),
+      ('qwen', 'qwen-max', 'none'),
+      ('qwen', 'qwen-plus', null),
+      ('bailianPlan', 'qwen-plus', 'none'),
+      ('openai', 'gpt-5.4', null),
+      ('openai', 'gpt-5.4', 'low'),
+      ('openai', 'gpt-5.4-pro', 'none'),
+      ('openRouter', 'gpt-5.4', 'none'),
     ]) {
       expect(supportsAgentTools(provider, id, level), isFalse);
       expect(
@@ -131,10 +143,110 @@ void main() {
         calls: [],
         tools: ['search'],
         finalOnly: false,
+        onCancel: _detached,
       )),
       throwsFormatException,
     );
     expect(events, isEmpty);
+  });
+
+  test('verified model pairs bind their selected model and explicit opt-out', () async {
+    const channel = MethodChannel('org.campusos/approved_model');
+    for (final (provider, models) in [
+      ('deepseek', ['deepseek-flash', 'deepseek-v4-flash', 'deepseek-v4-pro']),
+      ('kimi', ['kimi-k2.6']),
+      (
+        'qwen',
+        [
+          'qwen-plus',
+          'qwen-flash',
+          'qwen3.5-plus',
+          'qwen3.5-flash',
+          'qwen3.6-plus',
+          'qwen3.6-flash',
+        ],
+      ),
+    ]) {
+      for (final model in models) {
+        final active = (provider: provider, model: model, account: null);
+        expect(supportsAgentTools(provider, model, 'none'), isTrue);
+        expect(supportsAgentTools(provider, model, null), isFalse);
+        expect(supportsAgentTools(provider, model, 'high'), isFalse);
+        if (provider != 'deepseek') {
+          expect(reasoningLevels(provider, model), ['none']);
+          expect(supportsModelStream(provider, model), isFalse);
+        }
+        events.clear();
+        messenger.setMockMethodCallHandler(channel, (call) async {
+          events.add(call);
+          return {'id': 'call1', 'name': 'calculate', 'value': '2+2'};
+        });
+        final op = await approveAgentTools(active, whole, 'none');
+        expect((await op!())?.tool, 'calculate');
+        expect(events.first.arguments['provider'], provider);
+        expect(events.first.arguments['model'], model);
+        expect(events.first.arguments['effort'], 'none');
+        expect(events.last.arguments, {
+          ...events.first.arguments as Map,
+          'key': 'fixture-grant-1',
+        });
+        expect(await op(), isNull);
+        expect(events, hasLength(2));
+        events.clear();
+        messenger.setMockMethodCallHandler(channel, (call) async {
+          events.add(call);
+          return 'ok';
+        });
+        final send = await approveModelWithEffort(active, '报价', 'none');
+        expect((await send!()).answer, 'ok');
+        final suffix = provider == 'qwen'
+            ? '"enable_thinking":false'
+            : '"thinking":{"type":"disabled"}';
+        expect(
+          events.last.arguments['body'],
+          '{"model":"$model","messages":[{"role":"user","content":"报价"}],$suffix}',
+        );
+      }
+    }
+  });
+
+  test('Responses keeps the function call id and requires another grant to return its result', () async {
+    for (final id in ['gpt-5.4', 'gpt-5.4-2026-03-05']) {
+      events.clear();
+      run = AgentRun('计算', {'calculate': '计算'}, () => true, nativeTools: true);
+      Future<AgentOperation?> approve(AgentPlan plan) => approveAgentTools(
+        (provider: 'openai', model: id, account: null),
+        plan,
+        'none',
+      );
+      messenger.setMockMethodCallHandler(model, (call) async {
+        events.add(call);
+        return events.length == 2
+            ? {'id': 'call_real', 'name': 'calculate', 'value': '2+2'}
+            : {'answer': '结果 4'};
+      });
+      await run.planTools(approve);
+      await run.confirm(run.proposal!, () async => '4');
+      expect(events, hasLength(2));
+      await run.planTools(approve);
+      expect(events[2].arguments, {
+        'provider': 'openai',
+        'model': id,
+        'effort': 'none',
+        'mode': 'agent',
+        'question': '计算',
+        'allowed': 'calculate',
+        'id0': 'call_real',
+        'name0': 'calculate',
+        'value0': '2+2',
+        'result0': '4',
+      });
+      expect(events.last.arguments, {
+        ...events[2].arguments as Map,
+        'key': 'fixture-grant-3',
+      });
+      expect(run.answer, '结果 4');
+    }
   });
 
   test(
@@ -152,6 +264,7 @@ void main() {
         calls: [],
         tools: tools,
         finalOnly: false,
+        onCancel: _detached,
       )))!;
       tools.add('ask');
       await expectLater(grant(), throwsFormatException);
@@ -180,7 +293,122 @@ void main() {
     pending.complete('fixture-receipt');
     await planning;
     expect(run.issue, RunIssue.changed);
-    expect(events, isEmpty);
+    expect(events.single.method, 'stopAgent');
+    expect(events.single.arguments, 'fixture-receipt');
+  });
+
+  test(
+    'pause cancels only the live request and resume needs a new grant',
+    () async {
+      final sent = [Completer<void>(), Completer<void>()];
+      final answers = [Completer<Object>(), Completer<Object>()];
+      final cancelled = Completer<void>();
+      var posts = 0;
+      messenger.setMockMethodCallHandler(model, (call) async {
+        events.add(call);
+        if (call.method == 'stopAgent') {
+          cancelled.complete();
+          return null;
+        }
+        final i = posts++;
+        sent[i].complete();
+        return answers[i].future;
+      });
+      final first = run.planTools(prepare);
+      await sent.first.future;
+      run.pause();
+      await cancelled.future;
+      expect(events.last.arguments, 'fixture-grant-1');
+      expect(run.phase, RunPhase.paused);
+      expect(run.revise('核对差额'), isTrue);
+      final resumed = run.planTools(prepare);
+      await sent.last.future;
+      expect(events.last.arguments['key'], 'fixture-grant-4');
+      expect(events.last.arguments['revision0'], '核对差额');
+      answers.first.complete({
+        'id': 'old',
+        'name': 'calculate',
+        'value': '5+4',
+      });
+      await first;
+      expect(run.phase, RunPhase.planning);
+      expect(run.proposal, isNull);
+      answers.last.complete({'answer': '新结果'});
+      await resumed;
+      expect(run.answer, '新结果');
+      expect(events.map((e) => e.method), [
+        'confirmAgent',
+        'ask',
+        'stopAgent',
+        'confirmAgent',
+        'ask',
+      ]);
+    },
+  );
+
+  test(
+    'stop after resuming cannot be cleared by a late first approval',
+    () async {
+      final oldGrant = Completer<String>();
+      final pending = Completer<Object>();
+      final sent = Completer<void>();
+      final stopped = <String>[];
+      var first = true;
+      messenger.setMockMethodCallHandler(consent, (_) async {
+        if (!first) return 'new-receipt';
+        first = false;
+        return oldGrant.future;
+      });
+      messenger.setMockMethodCallHandler(model, (call) async {
+        if (call.method == 'stopAgent') {
+          stopped.add(call.arguments as String);
+          return null;
+        }
+        events.add(call);
+        sent.complete();
+        return pending.future;
+      });
+      final obsolete = run.planTools(prepare);
+      run.pause();
+      final fresh = run.planTools(prepare);
+      await sent.future;
+      oldGrant.complete('old-receipt');
+      await obsolete;
+      expect(stopped, ['old-receipt']);
+      expect(run.phase, RunPhase.planning);
+      run.stop();
+      run.stop();
+      pending.complete({'answer': '迟到'});
+      await fresh;
+      expect(events.single.arguments['key'], 'new-receipt');
+      expect(stopped, ['old-receipt', 'new-receipt']);
+      expect(run.phase, RunPhase.stopped);
+      expect(run.answer, isNull);
+      expect(run.results, isEmpty);
+    },
+  );
+
+  testWidgets('timeout interrupts the exact request without resending', (
+    tester,
+  ) async {
+    final late = Completer<Object>();
+    messenger.setMockMethodCallHandler(model, (call) async {
+      events.add(call);
+      if (call.method == 'stopAgent') return null;
+      return late.future;
+    });
+    final pending = run.planTools(prepare);
+    await tester.pump();
+    expect(events.last.method, 'ask');
+    await tester.pump(const Duration(seconds: 66));
+    await pending;
+    expect(run.issue, RunIssue.unavailable);
+    expect(events.last.method, 'stopAgent');
+    expect(events.last.arguments, 'fixture-grant-1');
+    late.complete({'answer': 'late'});
+    await tester.pump();
+    expect(events, hasLength(3));
+    expect(run.answer, isNull);
   });
 
   test('errors and malformed replies never fall back or resend', () async {
