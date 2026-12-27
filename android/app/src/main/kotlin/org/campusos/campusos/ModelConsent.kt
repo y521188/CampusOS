@@ -24,11 +24,14 @@ internal class ModelConsent(private val host: Activity) {
     private val grant = ModelGrant(SystemClock::elapsedRealtime)
     private val expire = Runnable { grant.revoke() }
     private var cancelPrompt: (() -> Unit)? = null
+    private var streamId: String? = null
+    private var stopStream: (() -> Unit)? = null
 
     fun cancel() {
         main.removeCallbacks(expire)
         grant.revoke()
         cancelPrompt?.invoke()
+        stopStream?.invoke()
     }
 
     // An unregistered build cannot request a credential or start a transport.
@@ -40,7 +43,13 @@ internal class ModelConsent(private val host: Activity) {
     private fun ready() = !host.isFinishing && !host.isDestroyed && host.hasWindowFocus()
 
     fun bind(messenger: BinaryMessenger, sender: Sender? = null) {
-        MethodChannel(messenger, "org.campusos/approved_model").setMethodCallHandler { call, reply ->
+        val channel = MethodChannel(messenger, "org.campusos/approved_model")
+        channel.setMethodCallHandler { call, reply ->
+            if (call.method == "stop") {
+                grant.stop(call.arguments)
+                if (call.arguments == streamId) stopStream?.invoke()
+                return@setMethodCallHandler reply.success(null)
+            }
             if (call.method != "ask") return@setMethodCallHandler reply.notImplemented()
             val args = call.arguments as? Map<*, *>
             main.removeCallbacks(expire)
@@ -49,23 +58,50 @@ internal class ModelConsent(private val host: Activity) {
                 return@setMethodCallHandler reply.error("denied", null, null)
             }
             val approved = grant.dispatch(args) { verified, credential ->
-                sender.post(verified, credential, reply)
+                if (verified["stream"] != true) sender.post(verified, credential, reply)
+                else if (sender !== ModelTransport || streamId != null) reply.error("denied", null, null)
+                else {
+                    val id = args["key"] as String
+                    streamId = id
+                    val result = object : MethodChannel.Result {
+                        fun finish(send: () -> Unit) {
+                            if (streamId != id) return
+                            streamId = null
+                            stopStream = null
+                            send()
+                        }
+                        override fun success(value: Any?) = finish { reply.success(value) }
+                        override fun error(code: String, message: String?, details: Any?) =
+                            finish { reply.error(code, null, null) }
+                        override fun notImplemented() = error("unavailable", null, null)
+                    }
+                    val abort = ModelTransport.cancellable(verified, credential, result) { part ->
+                        if (streamId == id) channel.invokeMethod("delta", mapOf("id" to id, "text" to part))
+                    }
+                    if (streamId == id) stopStream = { abort(); result.error("stopped", null, null) }
+                }
             }
             if (!approved) reply.error("denied", null, null)
         }
 
         MethodChannel(messenger, "org.campusos/consent").setMethodCallHandler { call, reply ->
-            if (call.method !in setOf("confirmText","confirmStudy")) return@setMethodCallHandler reply.notImplemented()
-            if (sender == null || cancelPrompt != null || !ready()) return@setMethodCallHandler reply.success(null)
+            if (call.method !in setOf("confirmText","confirmStudy","confirmAgent"))
+                return@setMethodCallHandler reply.notImplemented()
+            if (sender == null || streamId != null || cancelPrompt != null || !ready())
+                return@setMethodCallHandler reply.success(null)
             cancel()
-            val request = (call.arguments as? Map<*, *>)?.let {
-                ModelGrant.Request.parse(it, allowEffort = call.method == "confirmText")
-            }
-                ?: return@setMethodCallHandler reply.success(null)
-            val study = if (call.method == "confirmStudy") {
-                try { StudyPacket.create(request, call.arguments as Map<*, *>) }
-                catch (_: Exception) { return@setMethodCallHandler reply.error("invalid", null, null) }
-            } else null
+            val fields = call.arguments as? Map<*, *> ?: return@setMethodCallHandler reply.success(null)
+            val request = ModelGrant.Request.parse(
+                if (call.method == "confirmAgent") fields.filterKeys { it != "effort" } else fields,
+                allowEffort = call.method == "confirmText"
+            ) ?: return@setMethodCallHandler reply.success(null)
+            val study = try {
+                when (call.method) {
+                    "confirmStudy" -> StudyPacket.create(request, fields)
+                    "confirmAgent" -> AgentPacket.create(request, fields)
+                    else -> null
+                }
+            } catch (_: Exception) { return@setMethodCallHandler reply.error("invalid", null, null) }
             val account = request.account
             val input = EditText(host).apply {
                 hint = "本次 API 密钥"
@@ -88,6 +124,7 @@ internal class ModelConsent(private val host: Activity) {
                 fun line(value: String) { addView(TextView(host).apply { text = value; textSize = 16f }) }
                 line("服务商  ${request.provider}")
                 line("模型  ${request.model}")
+                if (request.stream) line("流式回答 · 可停止接收正文")
                 request.effort?.let { effort ->
                     val label = when (effort) {
                         "none" -> "关闭"

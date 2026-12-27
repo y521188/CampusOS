@@ -9,10 +9,13 @@ internal class ModelGrant(private val now: () -> Long) {
     private var active: Ticket? = null
 
     fun revoke() { active = null }
+    fun stop(id: Any?) {
+        active?.let { if (it.id == id && it.request.stream) revoke() }
+    }
 
     fun approve(request: Request, secret: String, study: Study? = null): String? {
         revoke()
-        if (study != null && request.effort != null) return null
+        if (study != null && (request.stream || request.effort != null)) return null
         if (!secret.matches(Regex("[!-~]{8,1024}")) ||
             listOf(request.question, request.model, request.account.orEmpty(),
                 request.body, request.provider, study?.body.orEmpty(), study?.notice.orEmpty()).any { it.contains(secret) }) return null
@@ -33,18 +36,21 @@ internal class ModelGrant(private val now: () -> Long) {
         val study = ticket.study
         if (study == null) {
             if (args["body"] != r.body || args.containsKey("mode") ||
+                args.containsKey("stream") != r.stream || r.stream && args["stream"] != true ||
                 args["effort"] != r.effort || args.containsKey("effort") != (r.effort != null)) return false
         } else if (args != study.input + ("key" to ticket.id)) return false
-        val verified = mutableMapOf("provider" to r.provider, "model" to r.model,
+        val verified = mutableMapOf<String, Any?>("provider" to r.provider, "model" to r.model,
             "account" to r.account, "body" to (study?.body ?: r.body))
+        if (r.stream) verified["stream"] = true
         if (study != null) verified["mode"] = study.input.getValue("mode")
+        study?.input?.get("allowed")?.let { verified["allowed"] = it }
         send(verified, ticket.key)
         return true
     }
 
     class Request private constructor(
         val provider: String, val model: String, val question: String, val account: String?,
-        val effort: String?
+        val effort: String?, val stream: Boolean
     ) {
         // Mirror the exact jsonEncode payload of ModelApi. No arbitrary JSON is authorized.
         val body: String by lazy {
@@ -62,7 +68,7 @@ internal class ModelGrant(private val now: () -> Long) {
                 }
                 "anthropic" -> """{"model":"$model","messages":$messages,"max_tokens":2048}"""
                 else -> """{"model":"$model","messages":$messages}"""
-            }
+            }.let { if (stream) it.dropLast(1) + ""","stream":true}""" else it }
         }
 
         companion object {
@@ -81,8 +87,11 @@ internal class ModelGrant(private val now: () -> Long) {
                 provider in providers && modelId.matches(model) &&
                     (provider != "gemini" || model.matches(Regex("[a-zA-Z0-9][a-zA-Z0-9_.-]{0,127}")))
 
+            fun supportsStream(provider: String, model: String) = provider == "deepseek" &&
+                model in setOf("deepseek-flash", "deepseek-v4-flash", "deepseek-v4-pro")
+
             private fun accepts(provider: String, model: String, effort: String) = when (provider) {
-                "deepseek" -> model in setOf("deepseek-flash", "deepseek-v4-flash", "deepseek-v4-pro") &&
+                "deepseek" -> supportsStream(provider, model) &&
                     effort in setOf("none", "low", "high", "max")
                 "openai" -> model in setOf("gpt-5.4", "gpt-5.4-2026-03-05") &&
                     effort in setOf("none", "low", "medium", "high", "xhigh")
@@ -95,6 +104,9 @@ internal class ModelGrant(private val now: () -> Long) {
                 val question = args["question"] as? String ?: return null
                 val account = args["account"]
                 val effort = args["effort"]
+                val stream = args.containsKey("stream")
+                if (stream && (!allowEffort || args.containsKey("mode") ||
+                        args["stream"] != true || !supportsStream(provider, model))) return null
                 if (args.containsKey("effort") &&
                     (!allowEffort || args.containsKey("mode") || effort !is String ||
                         !accepts(provider, model, effort))) return null
@@ -106,7 +118,7 @@ internal class ModelGrant(private val now: () -> Long) {
                 if (provider == "cloudflare") {
                     if (account !is String || !account.matches(Regex("[0-9a-fA-F]{32}"))) return null
                 } else if (account != null) return null
-                return Request(provider, model, question, account as? String, effort as? String)
+                return Request(provider, model, question, account as? String, effort as? String, stream)
             }
         }
     }
