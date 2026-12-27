@@ -1,0 +1,14 @@
+{
+  "feature": "task-queue",
+  "type": "SEC",
+  "goal": "串行保存本机任务队列，按对话核对任务范围、恢复和删除",
+  "files": [
+    "lib/bootstrap.dart",
+    "lib/services/task_queue.dart",
+    "test/task_queue_test.dart"
+  ],
+  "visible": false,
+  "sensitive": true,
+  "acceptance": "模型、账号和对话隔离，任务有独立标识。后台只写本地记录。恢复必须重新确认。旧写入不会复活删除任务。拒绝损坏、超限、过期或跨范围记录。",
+  "rollback": "回退本次合并提交"
+}
