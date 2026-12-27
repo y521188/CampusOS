@@ -62,6 +62,56 @@ void main() {
     },
   );
 
+  CheckedClaim compare(String claim, String source, String quote) {
+    final check = EvidenceCheck('核对', claim, [(label: '原文', text: source)]);
+    return check
+        .read(
+          jsonEncode([
+            [1, 'agree', 1, quote, '核对原文'],
+          ]),
+        )
+        .single;
+  }
+
+  test('another occurrence cannot justify a clipped number', () {
+    for (final raw in ['142', '-42', '−42', '42%', '42.5', '42e2']) {
+      final result = compare('总额 42', '总额 $raw，差价 42', '42');
+      expect(result.match, SourceMatch.unknown, reason: raw);
+      expect(result.source, isNull);
+    }
+    expect(
+      compare('总额 42 元', '总额 142 元，差价 42 元', '42 元').match,
+      SourceMatch.unknown,
+    );
+    expect(
+      compare('差价 42 元', '总额 142 元，差价 42 元', '差价 42 元').match,
+      SourceMatch.agrees,
+    );
+    expect(
+      compare('费用 42', '费用 42.75 元，差价 42', '费用 42').match,
+      SourceMatch.unknown,
+    );
+  });
+
+  test('long and punctuated quotations need the entire cited passage', () {
+    final long = '甲' * 121;
+    for (final claim in ['“$long”', '"$long"', '「甲。乙」', '“乙”', '“未闭合']) {
+      expect(compare(claim, '无关原文', '无关原文').match, SourceMatch.unknown);
+    }
+    expect(compare('“$long”', long, long).match, SourceMatch.agrees);
+    expect(compare('“甲。乙”', '甲。乙', '甲。乙').match, SourceMatch.agrees);
+  });
+
+  test('truncation cannot turn partial facts into agreement', () {
+    final answer = '资料记录“${'长' * 350}”';
+    expect(compare(answer, '资料记录', '资料记录').match, SourceMatch.unknown);
+    final text = '${'文' * 2998}421 元';
+    final check = EvidenceCheck('核对', '42', [(label: '原文', text: text)]);
+    expect(check.truncated, isTrue);
+    expect(check.gaps, ['42']);
+    expect(compare('42', text, '42').match, SourceMatch.unknown);
+  });
+
   test('fails closed on malformed, duplicated and omitted claims', () {
     final check = EvidenceCheck('核对', '甲。乙。', sources);
     const ok = '[1,"agree",1,"总价","一致"]';

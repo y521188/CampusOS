@@ -39,10 +39,27 @@ final class EvidenceCheck {
     question = bound(goal.trim(), 800);
     final items = _claims(answer.trim());
     claims = List.unmodifiable(items.take(8).map((s) => bound(s, 320)));
+    for (final (i, claim) in claims.indexed) {
+      if (claim != items[i] ||
+          _unpaired.hasMatch(claim.replaceAll(_quote, ''))) {
+        _incomplete.add(i);
+      }
+    }
     if (items.length > claims.length) partial = true;
+    String excerpt(String text) {
+      final clipped = bound(text, 3000 ~/ supplied.length);
+      if (clipped.length < text.length) {
+        for (final token in _number.allMatches(text)) {
+          if (token.start < clipped.length && token.end > clipped.length) {
+            return clipped.substring(0, token.start);
+          }
+        }
+      }
+      return clipped;
+    }
+
     sources = List.unmodifiable([
-      for (final s in supplied)
-        (label: s.label, text: bound(s.text.trim(), 3000 ~/ supplied.length)),
+      for (final s in supplied) (label: s.label, text: excerpt(s.text.trim())),
     ]);
     truncated = partial;
     gaps = List.unmodifiable({
@@ -58,30 +75,61 @@ final class EvidenceCheck {
   late final List<CheckSource> sources;
   late final List<String> gaps;
   late final bool truncated;
+  final _incomplete = <int>{};
 
   // A quoted substring must match exactly. Compare whole numeric tokens:
   // 42 should not pass from 142, 42.8, -42 or 42%.
-  static final _number = RegExp(r'[+-]?[0-9]+(?:[.,][0-9]+)*(?:[%％])?');
-  static final _quote = RegExp(r'“([^“”\r\n]{2,120})”|"([^"\r\n]{2,120})"');
+  static final _number = RegExp(
+    r'[+−＋－-]?(?:[0-9０-９]+(?:[.,，．][0-9０-９]+)*|[.．][0-9０-９]+)'
+    r'(?:[eE][+-]?[0-9]+)?[%％‰]?',
+  );
+  static final _quote = RegExp(
+    r"""“[^“”]+”|"[^"]+"|‘[^‘’]+’|「[^「」]+」|『[^『』]+』|'[^']+'""",
+  );
+  static final _unpaired = RegExp(r'["“”‘’「」『』]');
 
   static Iterable<String> _facts(String s) sync* {
     for (final item in _number.allMatches(s)) {
       yield item[0]!;
     }
     for (final item in _quote.allMatches(s)) {
-      yield item[1] ?? item[2]!;
+      yield s.substring(item.start + 1, item.end - 1);
     }
   }
 
   static bool _found(String fact, String text) =>
       _number.stringMatch(fact) == fact
       ? _number.allMatches(text).any((m) => m[0] == fact)
-      : text.contains(fact);
+      : _anchored(fact, text);
+
+  // A text-only citation has no offset. A matching number elsewhere does
+  // not justify clipping a sign, digit or percent from this occurrence.
+  static bool _anchored(String quote, String text) {
+    var offset = text.indexOf(quote);
+    if (quote.isEmpty || offset < 0) return false;
+    final inside = <int>{
+      for (final number in _number.allMatches(text))
+        for (var i = number.start + 1; i < number.end; i++) i,
+    };
+    while (offset >= 0) {
+      if (inside.contains(offset) || inside.contains(offset + quote.length)) {
+        return false;
+      }
+      offset = text.indexOf(quote, offset + 1);
+    }
+    return true;
+  }
 
   static List<String> _claims(String answer) {
     final items = <String>[];
     var start = 0;
+    final quotes = _quote.allMatches(answer).iterator;
+    var quoted = quotes.moveNext();
     for (final end in RegExp(r'[。！？\n]+|[.!?]+(?=\s|$)').allMatches(answer)) {
+      while (quoted && end.start >= quotes.current.end) {
+        quoted = quotes.moveNext();
+      }
+      if (quoted && end.start >= quotes.current.start) continue;
       final item = answer.substring(start, end.end).trim();
       if (item.isNotEmpty) items.add(item);
       start = end.end;
@@ -155,10 +203,11 @@ final class EvidenceCheck {
       };
       final anchored =
           match != SourceMatch.unknown &&
+          !_incomplete.contains(i) &&
           id > 0 &&
           id <= sources.length &&
           quote.trim().length >= 2 &&
-          sources[id - 1].text.contains(quote);
+          _anchored(quote, sources[id - 1].text);
       if (!anchored ||
           match == SourceMatch.agrees &&
               _facts(claim).any(
