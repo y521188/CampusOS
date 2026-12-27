@@ -1,0 +1,16 @@
+{
+  "feature": "parallel-panel",
+  "type": "SEC",
+  "goal": "在对话加号面板提供并行子任务、单独重试停止和结果汇总",
+  "files": [
+    "lib/main.dart",
+    "lib/presentation/model_chat.dart",
+    "lib/presentation/parallel_panel.dart",
+    "lib/presentation/study_agent.dart",
+    "test/parallel_panel_test.dart"
+  ],
+  "visible": true,
+  "sensitive": true,
+  "acceptance": "仅展示当前选择下的独立请求。每笔确认，可分工、停止、汇总，退出清空，旧授权和迟到结果无效，草稿保留。",
+  "rollback": "按依赖逆序回退接入该能力的变更，再回退本次合并提交。"
+}
