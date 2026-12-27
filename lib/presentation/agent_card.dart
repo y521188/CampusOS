@@ -6,15 +6,8 @@ import 'design.dart';
 import 'study_agent.dart';
 import 'study_documents.dart';
 import 'task_revision.dart';
+import 'task_tools.dart';
 import 'web_research.dart';
-
-const agentTools = {
-  'search': '检索公开资料，参数为关键词',
-  'read_page': '追读已核对的搜索摘要。只填方括号内的资料编号，如 1.2，勿猜网址。也可由用户手填公开 HTTPS 地址',
-  'document': '由用户选择文档并摘录，参数为要查的内容',
-  'calculate': '精确计算，参数只用数字、小数点、括号和 +-*/^',
-  'ask': '请用户补充条件，参数为一个问题，不得索要私密信息',
-};
 
 String _label(String tool) => proposalLabels[tool] ?? '请你补充';
 
@@ -46,6 +39,8 @@ class TaskSteps extends StatelessWidget {
       childrenPadding: const EdgeInsets.fromLTRB(14, 0, 14, 8),
       expandedCrossAxisAlignment: CrossAxisAlignment.start,
       children: [
+        Text('本次可用工具 · ${TaskTool.names(run.tools)}'),
+        const SizedBox(height: 6),
         if (rows.isEmpty) const Text('还没有取得资料。每次发送前都要核对原文，可能多次计费。'),
         for (final (i, text) in revisions.indexed) ...[
           const Divider(),
