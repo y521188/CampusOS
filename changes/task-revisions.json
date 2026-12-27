@@ -1,0 +1,13 @@
+{
+  "feature": "task-revisions",
+  "type": "SEC",
+  "goal": "连续任务暂停时本地补充要求，继续前重新核对并取得本次授权",
+  "files": [
+    "lib/services/agent_run.dart",
+    "test/agent_run_test.dart"
+  ],
+  "sensitive": true,
+  "visible": false,
+  "acceptance": "仅允许对暂停且身份有效的任务添加有限、非敏感、不可重复的补充。保留已核对资料，不接受迟到的确认，不自动规划、执行或修改请求次数上限，停止后清空。",
+  "rollback": "先回退使用补充接口的界面，再回退本次合并提交。"
+}
