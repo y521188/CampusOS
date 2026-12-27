@@ -11,10 +11,23 @@ import 'monitoring/counters.dart';
 import 'services/campus_service.dart';
 import 'services/prompt_library.dart';
 import 'services/reasoning_options.dart';
+import 'services/task_queue.dart';
 import 'services/workspace.dart';
 
 StudyService demoStudy({DateTime Function()? clock}) =>
     StudyService(DemoTasks(clock ?? DateTime.now), DemoTutor(), Counters());
+
+TaskQueue pendingTasks(ApprovedModelChoice choice, Map<String, String> tools) =>
+    TaskQueue(
+      (revision, bytes) => AndroidHost.pendingTasks(
+        choice.provider,
+        choice.model,
+        choice.account,
+        revision,
+        bytes,
+      ),
+      tools,
+    );
 
 AccountService accounts(SessionHost host) =>
     AccountService(PlatformPortal(host), Counters());
