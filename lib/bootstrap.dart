@@ -6,6 +6,7 @@ import 'external/portal.dart';
 import 'external/work_reader.dart';
 import 'monitoring/counters.dart';
 import 'services/campus_service.dart';
+import 'services/prompt_library.dart';
 import 'services/reasoning_options.dart';
 import 'services/workspace.dart';
 
@@ -18,6 +19,16 @@ AccountService accounts(SessionHost host) =>
 AccountService androidAccounts() => accounts(AndroidHost());
 
 Future<String> appearance([String? choice]) => AndroidHost.theme(choice);
+
+PromptLibrary promptLibrary(ApprovedModelChoice choice) => PromptLibrary(
+  (revision, data) => AndroidHost.prompts(
+    choice.provider,
+    choice.model,
+    choice.account,
+    revision,
+    data,
+  ),
+);
 
 Workspace mobileWorkspace() {
   final start = DateTime.now();
@@ -39,6 +50,38 @@ typedef ApprovedModelChoice = ({
   String? account,
 });
 typedef ApprovedModelReply = ({String? answer, String? error});
+typedef ApprovedModelStream = ({
+  Future<ApprovedModelReply> Function(void Function(String)) start,
+  void Function() stop,
+});
+
+bool supportsModelStream(String provider, String model) =>
+    provider == 'deepseek' &&
+    const {
+      'deepseek-flash',
+      'deepseek-v4-flash',
+      'deepseek-v4-pro',
+    }.contains(model);
+
+Future<ApprovedModelStream?> approveModelStream(
+  ApprovedModelChoice choice,
+  String text,
+  String? effort,
+) async {
+  final stream = AndroidModelStream();
+  final send = await _prepareModel(choice, text, effort, stream);
+  if (send == null) return null;
+  var started = false;
+  Future<ApprovedModelReply> start(void Function(String) onText) async {
+    if (started) return (answer: null, error: 'denied');
+    started = true;
+    stream.onText = onText;
+    final reply = await send();
+    return stream.stopped ? (answer: null, error: 'stopped') : reply;
+  }
+
+  return (start: start, stop: stream.stop);
+}
 
 Future<Future<ApprovedModelReply> Function()?> approveModelText(
   ApprovedModelChoice choice,
@@ -54,9 +97,11 @@ Future<Future<ApprovedModelReply> Function()?> approveModelWithEffort(
 Future<Future<ApprovedModelReply> Function()?> _prepareModel(
   ApprovedModelChoice choice,
   String text,
-  String? effort,
-) async {
+  String? effort, [
+  AndroidModelStream? stream,
+]) async {
   if (!modelProviders().contains(choice.provider) ||
+      stream != null && !supportsModelStream(choice.provider, choice.model) ||
       effort != null &&
           !reasoningLevels(choice.provider, choice.model).contains(effort)) {
     return () async => (answer: null, error: 'invalid');
@@ -70,9 +115,11 @@ Future<Future<ApprovedModelReply> Function()?> _prepareModel(
       question,
       account,
       effort: effort,
+      stream: stream != null,
     ),
     account: choice.account,
     effort: effort,
+    stream: stream,
   );
   try {
     final send = await api.prepare(text);

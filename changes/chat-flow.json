@@ -1,0 +1,16 @@
+{
+  "feature": "chat-flow",
+  "type": "SEC",
+  "goal": "普通模型对话逐段显示回答，可停止并编辑草稿后重新核对发送",
+  "files": [
+    "lib/main.dart",
+    "lib/presentation/model_chat.dart",
+    "lib/presentation/partial_reply.dart",
+    "test/effort_picker_test.dart",
+    "test/stream_reply_test.dart"
+  ],
+  "visible": true,
+  "sensitive": true,
+  "acceptance": "支持流式的模型在核对后显示逐段回答与停止按钮，停止或中断保留未完成内容和草稿，仅完整回答进入本机归档和后续上下文。重试需要重新核对。其他模型、单次工具和连续任务保留原流程。",
+  "rollback": "回退本次合并提交"
+}
