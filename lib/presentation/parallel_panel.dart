@@ -10,7 +10,10 @@ typedef WorkerRoute = ({
 });
 
 /// Route visibility and lifecycle are independent of the model selection.
-/// Returning from a covered or paused route cannot revive its old permits.
+/// ModelConsent uses an Android AlertDialog, not a Flutter route. It may
+/// make the app inactive while this route stays current. The host returns
+/// the permit after focus returns. A different Flutter route or a hidden
+/// app must still retire all pending and active requests.
 abstract class WorkerPanel<T extends StatefulWidget> extends State<T> {
   WorkerRoute get host;
   void retire();

@@ -99,7 +99,8 @@ internal object ModelTransport : ModelConsent.Sender {
             ModelGrant.Request.supportsStream(provider, args["model"] as String))
         val endpoint = when (provider) {
             "anthropic" -> "api.anthropic.com/v1/messages"
-            "openai" -> if (mode == null) "api.openai.com/v1/responses" else "api.openai.com/v1/chat/completions"
+            "openai" -> if (mode == null || mode == "agent" || mode == "agentFinal")
+                "api.openai.com/v1/responses" else "api.openai.com/v1/chat/completions"
             "gemini" -> {
                 val model = args["model"] as String
                 require(model.matches(Regex("[A-Za-z0-9][A-Za-z0-9_.-]{0,127}")))
@@ -156,7 +157,7 @@ internal object ModelTransport : ModelConsent.Sender {
             val raw = out.toString("UTF-8")
             return when (mode) {
                 null -> modelText(provider, raw, credential)
-                "agent", "agentFinal" -> AgentPacket.response(raw, credential, mode == "agent",
+                "agent", "agentFinal" -> AgentPacket.response(provider, raw, credential, mode == "agent",
                     args["allowed"] as String)
                 else -> StudyTools.response(raw, credential, mode == "plan")
             }
