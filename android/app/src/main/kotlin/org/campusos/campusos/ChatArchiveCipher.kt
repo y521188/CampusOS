@@ -6,10 +6,10 @@ import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 
 /** Exact service, model and account binding, independent of API credentials. */
-internal class ChatArchiveCipher(provider: String, model: String, account: String?) {
-    private val scope = listOf("archive1", provider, model, account.orEmpty())
+internal class ChatArchiveCipher(provider: String, model: String, account: String?, prompts: Boolean = false) {
+    private val scope = listOf(if (prompts) "prompts1" else "archive1", provider, model, account.orEmpty())
         .joinToString("\u0000").toByteArray()
-    val name = "chat-" + digest(scope)
+    val name = (if (prompts) "prompts-" else "chat-") + digest(scope)
 
     fun seal(plain: ByteArray, key: SecretKey): ByteArray {
         require(plain.size in 1..LIMIT)

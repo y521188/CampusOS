@@ -45,6 +45,18 @@ fun main() {
     val key = generator.generateKey()
     val local = ChatArchiveCipher("cloudflare", "example", "a".repeat(32))
     val sample = "第一节 / 复习笔记".toByteArray()
+    val domain = listOf("archive1","cloudflare","example","a".repeat(32)).joinToString("\u0000")
+    check(local.name == "chat-" + ChatArchiveCipher.digest(domain.toByteArray()))
+    val prompts = ChatArchiveCipher("cloudflare", "example", "a".repeat(32), true)
+    val saved = prompts.seal(sample,key)
+    check(prompts.name != local.name && prompts.open(saved,key).contentEquals(sample))
+    for(other in listOf(local,
+        ChatArchiveCipher("cloudflare","example","b".repeat(32),true),
+        ChatArchiveCipher("cloudflare","other","a".repeat(32),true),
+        ChatArchiveCipher("other","example","a".repeat(32),true))) {
+        check(other.name != prompts.name)
+        check(runCatching { other.open(saved,key) }.isFailure)
+    }
     val data = local.seal(sample, key)
     check(!data.contentEquals(local.seal(sample, key)))
     check(ChatArchiveCipher("cloudflare", "example", "a".repeat(32)).open(data, key).contentEquals(sample))

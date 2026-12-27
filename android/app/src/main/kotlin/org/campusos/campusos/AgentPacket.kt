@@ -131,7 +131,8 @@ internal object AgentPacket {
 
     // Android's JSON parser accepts duplicate keys and trailing material.
     // Match exactly one string argument before decoding any escapes.
-    private val argument = Regex("""\s*\{\s*"value"\s*:\s*"(?:[^"\\\x00-\x1f]|\\(?:["\\/bfnrt]|u[0-9a-fA-F]{4}))*+"\s*}\s*""")
+    // Android's pattern parser requires the closing literal brace to be escaped.
+    private val argument = Regex("""\s*\{\s*"value"\s*:\s*"(?:[^"\\\x00-\x1f]|\\(?:["\\/bfnrt]|u[0-9a-fA-F]{4}))*+"\s*\}\s*""")
 
     fun response(raw: String, credential: String, proposing: Boolean, allowed: String): Map<String, String> {
         require(!raw.contains(credential))
