@@ -67,12 +67,14 @@ class AgentCard extends StatefulWidget {
     required this.current,
     required this.prepare,
     this.prepareTools,
+    this.save,
     required this.finish,
   });
   final AgentRun run;
   final bool Function() current;
   final Future<ModelOperation?> Function(String) prepare;
   final AgentPrepare? prepareTools;
+  final VoidCallback? save;
   final VoidCallback finish;
   @override
   State<AgentCard> createState() => _AgentCardState();
@@ -109,8 +111,13 @@ class _AgentCardState extends State<AgentCard>
     if (state == AppLifecycleState.detached ||
         state == AppLifecycleState.hidden ||
         state == AppLifecycleState.paused) {
-      if (run.phase != RunPhase.running) setState(() => run.pause());
+      if (run.phase != RunPhase.running) pause();
     }
+  }
+
+  void pause() {
+    setState(() => run.pause());
+    widget.save?.call();
   }
 
   @override
@@ -216,6 +223,7 @@ class _AgentCardState extends State<AgentCard>
       _links.clear();
       widget.finish();
     } else {
+      if (run.phase != RunPhase.proposed) widget.save?.call();
       final accepted = excerpt;
       if (accepted != null &&
           run.phase == RunPhase.ready &&
@@ -274,6 +282,7 @@ class _AgentCardState extends State<AgentCard>
     if (choice.takeOver || !widget.current()) return stop();
     final saved = owner.revise(choice.text);
     if (owner.closed) return stop();
+    if (saved) widget.save?.call();
     setState(() {
       revisionError = saved ? null : '要求未加入，请精简内容或换一种表达。';
     });
@@ -374,10 +383,7 @@ class _AgentCardState extends State<AgentCard>
                     child: Text(review ? '核对结果并继续' : '核对并继续'),
                   )
                 else
-                  TextButton(
-                    onPressed: () => setState(() => run.pause()),
-                    child: const Text('暂停'),
-                  ),
+                  TextButton(onPressed: pause, child: const Text('暂停')),
                 if (proposal != null || (waiting && !full))
                   TextButton(
                     onPressed: () => revise(proposal),

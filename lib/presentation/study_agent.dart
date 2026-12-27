@@ -20,7 +20,16 @@ const _toolProviders = {
 bool supportsTools(String provider, String? account) =>
     account == null && _toolProviders.contains(provider);
 
-enum StudyAction { web, document, tools, continuous, effort, model, prompt }
+enum StudyAction {
+  web,
+  document,
+  tools,
+  continuous,
+  effort,
+  model,
+  prompt,
+  queue,
+}
 
 Future<StudyAction?> studyActions(
   BuildContext context,
@@ -29,6 +38,7 @@ Future<StudyAction?> studyActions(
   WidgetBuilder? modelTile,
   WidgetBuilder? effortTile,
   bool prompts = false,
+  bool queue = false,
 }) => showModalBottomSheet<StudyAction>(
   context: context,
   isScrollControlled: true,
@@ -74,9 +84,18 @@ Future<StudyAction?> studyActions(
           ListTile(
             leading: const Icon(Icons.account_tree_outlined),
             title: const Text('连续任务'),
-            subtitle: const Text('逐步查资料和计算，发送前逐次核对，可能多次计费'),
+            subtitle: Text(
+              queue ? '进度在本机加密保存，逐步核对，可能多次计费' : '逐步查资料和计算，发送前逐次核对，可能多次计费',
+            ),
             onTap: () => Navigator.pop(c, StudyAction.continuous),
           ),
+          if (queue)
+            ListTile(
+              leading: const Icon(Icons.playlist_play),
+              title: const Text('任务队列'),
+              subtitle: const Text('查看、恢复或删除本机加密保存的连续任务'),
+              onTap: () => Navigator.pop(c, StudyAction.queue),
+            ),
         ],
       ),
     ),
