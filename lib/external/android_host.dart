@@ -45,6 +45,24 @@ final class AndroidHost implements SessionHost {
       const MethodChannel('org.campusos/consent')
           .invokeMethod<String>('confirmAgent', fields);
 
+  static Future<String?> confirmWorker(Map<String, String?> fields) =>
+      const MethodChannel('org.campusos/consent')
+          .invokeMethod<String>('confirmWorker', fields);
+
+  static Future<String?> askWorker(Map<String, String?> fields) =>
+      const MethodChannel('org.campusos/approved_model')
+          .invokeMethod<String>('askWorker', fields)
+          .timeout(const Duration(seconds: 65));
+
+  static Future<void> stopWorker(String receipt) async {
+    try {
+      await const MethodChannel('org.campusos/approved_model')
+          .invokeMethod<void>('stopWorker', receipt);
+    } catch (_) {
+      // The caller has already retired this operation locally.
+    }
+  }
+
   static Future<Map<String, String>?> approvedAgentPost(
     Map<String, String> fields,
   ) =>
