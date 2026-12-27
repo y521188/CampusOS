@@ -16,6 +16,7 @@ class MainActivity : FlutterActivity() {
     private val phone = PhoneAccess(this) { PhoneService.current }
 
     override fun cleanUpFlutterEngine(flutterEngine: FlutterEngine) {
+        consent.cancel()
         phone.pause()
         PhoneService.current?.stop()
         directory.close()

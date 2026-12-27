@@ -1,0 +1,14 @@
+{
+  "feature": "task-revision-ui",
+  "type": "SEC",
+  "goal": "在连续任务中拒绝提案、暂停接管并核对补充要求后继续",
+  "files": [
+    "lib/presentation/agent_card.dart",
+    "lib/presentation/task_revision.dart",
+    "test/task_revision_ui_test.dart"
+  ],
+  "visible": true,
+  "sensitive": true,
+  "acceptance": "明确拒绝或暂停即作废原提案。用户可编辑和核对补充要求，加入后继续暂停，重新授权才规划下一步。保留已核对资料，不带其他历史，接管或换账号阻断旧操作。",
+  "rollback": "回退本次合并提交"
+}

@@ -1,0 +1,15 @@
+{
+  "feature": "task-source-reading",
+  "type": "SEC",
+  "goal": "支持连续任务按用户核对的搜索摘要编号继续阅读公开网页",
+  "files": [
+    "lib/presentation/agent_card.dart",
+    "lib/presentation/model_chat.dart",
+    "lib/presentation/web_research.dart",
+    "test/task_source_reading_test.dart"
+  ],
+  "visible": true,
+  "sensitive": true,
+  "acceptance": "摘要编号仅在本次任务内有效，用户确认前不读取。编辑、取消、伪造或过期的编号不预填，切换模型使读取失效。保留手动地址，来源网址不加入模型原文和归档。",
+  "rollback": "回退本次合并提交"
+}
