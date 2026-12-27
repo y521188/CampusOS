@@ -67,6 +67,53 @@ class GateTests(unittest.TestCase):
         for path in ["AGENTS.md", "docs/AGENTS.md", "tool/check.py", "test/flutter_test_config.dart"]:
             self.assertEqual(checks(self.spec("INFRA", [path]), []), "full")
 
+    def test_repair_test_dependencies(self):
+        from validate import impacted
+        sources = {"lib/a.dart": "", "lib/sub/b.dart": "import '../a.dart';",
+                   "test/util.dart": "import 'package:campusos/sub/b.dart'\n show B;",
+                   "test/a_test.dart": "import 'util.dart';", "test/b_test.dart": "import 'a_test.dart';",
+                   "test/c_test.dart": "", "lib/unused.dart": ""}
+        pair = ["test/a_test.dart", "test/b_test.dart"]
+        self.assertEqual(impacted(["lib/a.dart"], sources), pair)
+        self.assertEqual(impacted(["test/a_test.dart"], sources), pair)
+        self.assertEqual(impacted(["lib/a.dart", "test/c_test.dart"], sources), pair + ["test/c_test.dart"])
+        for path in ["lib/unused.dart", "lib/deleted.dart", "android/manifest.xml"]:
+            self.assertEqual(impacted(["lib/a.dart", path], sources), [])
+        for directive in ["export 'missing.dart';", "import 'util.dart' if (dart.library.io) 'io.dart';",
+                          "part 'part.dart';", "import /* unusual */ 'util.dart';"]:
+            self.assertEqual(impacted(["lib/a.dart"], dict(sources, **{"test/c_test.dart": directive})), [])
+
+    def test_repair_is_never_final(self):
+        import validate as v
+        with patch.object(v, "snapshot", return_value="tree"), patch.object(v, "run") as run, \
+                patch.object(v, "git", return_value="tree"), patch.object(v, "layers"), \
+                patch.object(v, "assess", return_value=({"type": "SEC", "files": ["lib/a.dart"]}, [], False)), \
+                patch.object(v, "impacted", return_value=["test/a_test.dart"]) as select:
+            v.validate("repair", "base", [])
+            self.assertEqual(run.call_args.args[0], "targeted")
+            self.assertIn("test/a_test.dart", run.call_args.args)
+            v.validate("final", "base", [])
+            self.assertEqual(run.call_args.args[0], "regression")
+            self.assertNotIn("test/a_test.dart", run.call_args.args)
+            self.assertRaises(ValueError, v.validate, "combined", "stale", [])
+            v.validate("combined", "tree", [])
+            self.assertEqual([c.args[0] for c in run.call_args_list[-2:]], ["regression", "android"])
+            select.assert_called_once()
+            self.assertRaises(ValueError, v.validate, "repair", "base", ["../x_test.dart"])
+            self.assertRaises(ValueError, v.validate, "final", "base", ["test/a_test.dart"])
+
+    def test_validation_failure_stops(self):
+        import validate as v
+        from io import StringIO
+        with patch.object(v, "snapshot", side_effect=["old", "new"]), \
+                patch.object(v, "plan", return_value=("test", [])), patch.object(v, "run"):
+            self.assertRaises(ValueError, v.validate, "final", "base", [])
+        with patch("sys.stdout", new_callable=StringIO) as output, \
+                patch("validate.subprocess.run", side_effect=subprocess.CalledProcessError(1, [])):
+            self.assertRaises(subprocess.CalledProcessError, v.run, "analysis", "private")
+            self.assertIn("timing analysis failed", output.getvalue())
+            self.assertNotIn("private", output.getvalue())
+
     def test_build_inputs_do_not_reduce_review(self):
         for path in ["lib/main.dart", "lib/bootstrap.dart", "lib/services/session.dart",
                      "lib/presentation/model_chat.dart", "lib/external/android_host.dart"]:
