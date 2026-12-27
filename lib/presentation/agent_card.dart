@@ -6,15 +6,8 @@ import 'design.dart';
 import 'study_agent.dart';
 import 'study_documents.dart';
 import 'task_revision.dart';
+import 'task_tools.dart';
 import 'web_research.dart';
-
-const agentTools = {
-  'search': '检索公开资料，参数为关键词',
-  'read_page': '追读已核对的搜索摘要。只填方括号内的资料编号，如 1.2，勿猜网址。也可由用户手填公开 HTTPS 地址',
-  'document': '由用户选择文档并摘录，参数为要查的内容',
-  'calculate': '精确计算，参数只用数字、小数点、括号和 +-*/^',
-  'ask': '请用户补充条件，参数为一个问题，不得索要私密信息',
-};
 
 String _label(String tool) => proposalLabels[tool] ?? '请你补充';
 
@@ -46,6 +39,8 @@ class TaskSteps extends StatelessWidget {
       childrenPadding: const EdgeInsets.fromLTRB(14, 0, 14, 8),
       expandedCrossAxisAlignment: CrossAxisAlignment.start,
       children: [
+        Text('本次可用工具 · ${TaskTool.names(run.tools)}'),
+        const SizedBox(height: 6),
         if (rows.isEmpty) const Text('还没有取得资料。每次发送前都要核对原文，可能多次计费。'),
         for (final (i, text) in revisions.indexed) ...[
           const Divider(),
@@ -71,11 +66,13 @@ class AgentCard extends StatefulWidget {
     required this.run,
     required this.current,
     required this.prepare,
+    this.prepareTools,
     required this.finish,
   });
   final AgentRun run;
   final bool Function() current;
   final Future<ModelOperation?> Function(String) prepare;
+  final AgentPrepare? prepareTools;
   final VoidCallback finish;
   @override
   State<AgentCard> createState() => _AgentCardState();
@@ -183,6 +180,7 @@ class _AgentCardState extends State<AgentCard>
       if (p.tool != 'search' && p.tool != 'read_page') return read(p);
       final search = p.tool == 'search';
       final arg = p.argument;
+      if (owner.nativeTools && !search && !_links.containsKey(arg)) return null;
       final direct = arg.startsWith('https://');
       // Match only an exact key issued by this card. Never parse a binding
       // from the model's text or from untrusted search snippets.
@@ -201,9 +199,16 @@ class _AgentCardState extends State<AgentCard>
       return excerpt?.text;
     }
 
-    final work = p == null
-        ? owner.plan(widget.prepare)
-        : owner.confirm(p, execute);
+    final prepareTools = widget.prepareTools;
+    if (owner.nativeTools && prepareTools == null) {
+      setState(() => owner.pause(RunIssue.unavailable));
+      return;
+    }
+    final work = p != null
+        ? owner.confirm(p, execute)
+        : owner.nativeTools
+        ? owner.planTools(prepareTools!)
+        : owner.plan(widget.prepare);
     setState(() {});
     await work;
     if (!mounted || run != owner) return;
@@ -288,6 +293,7 @@ class _AgentCardState extends State<AgentCard>
     super.build(c);
     final proposal = run.proposal;
     final waiting = run.phase == RunPhase.ready || run.phase == RunPhase.paused;
+    final review = run.nativeTools && waiting && run.results.isNotEmpty;
     final revisions = run.revisions;
     final full = revisions.length >= AgentRun.maxRevisions;
     final issue =
@@ -305,6 +311,27 @@ class _AgentCardState extends State<AgentCard>
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           TaskSteps(run),
+          if (run.nativeTools)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text('多轮工具模式', style: rowTitle.copyWith(color: accent(c))),
+                  Text(
+                    review
+                        ? '请核对第 ${run.results.length} 步的结果。继续后还需确认发给模型的内容。'
+                        : '每步由你确认，发送请求可能多次计费。',
+                    style: TextStyle(color: muted(c), height: 1.5),
+                  ),
+                  if (review)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 8),
+                      child: SelectableText(run.results.last.text),
+                    ),
+                ],
+              ),
+            ),
           if (proposal != null || issue != null)
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 16),
@@ -344,7 +371,7 @@ class _AgentCardState extends State<AgentCard>
                 if (waiting)
                   FilledButton.tonal(
                     onPressed: step,
-                    child: const Text('核对并继续'),
+                    child: Text(review ? '核对结果并继续' : '核对并继续'),
                   )
                 else
                   TextButton(
