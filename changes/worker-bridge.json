@@ -1,0 +1,14 @@
+{
+  "feature": "worker-bridge",
+  "type": "SEC",
+  "goal": "衔接逐次确认的并行模型请求与工作单元",
+  "files": [
+    "lib/bootstrap.dart",
+    "lib/external/android_host.dart",
+    "test/worker_bridge_test.dart"
+  ],
+  "visible": false,
+  "sensitive": true,
+  "acceptance": "仅将当前选择的模型、账号、档位、核对内容与该次确认绑定，取消或失效后不复用、不自动重试。",
+  "rollback": "按依赖逆序回退接入该能力的变更，再回退本次合并提交。"
+}
