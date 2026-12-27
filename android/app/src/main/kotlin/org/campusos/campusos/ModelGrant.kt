@@ -67,7 +67,9 @@ internal class ModelGrant(private val now: () -> Long) {
                 "gemini" -> """{"contents":[{"role":"user","parts":[{"text":"$content"}]}]}"""
                 "openai" -> if (effort == null) """{"model":"$model","input":"$content","store":false}"""
                     else """{"model":"$model","input":"$content","store":false,"reasoning":{"effort":"$effort"}}"""
-                "deepseek" -> when (effort) {
+                "qwen" -> if (effort == null) """{"model":"$model","messages":$messages}"""
+                    else """{"model":"$model","messages":$messages,"enable_thinking":false}"""
+                "deepseek", "kimi" -> when (effort) {
                     null -> """{"model":"$model","messages":$messages}"""
                     "none" -> """{"model":"$model","messages":$messages,"thinking":{"type":"disabled"}}"""
                     else -> """{"model":"$model","messages":$messages,"reasoning_effort":"$effort"}"""
@@ -96,13 +98,28 @@ internal class ModelGrant(private val now: () -> Long) {
             fun supportsStream(provider: String, model: String) = provider == "deepseek" &&
                 model in setOf("deepseek-flash", "deepseek-v4-flash", "deepseek-v4-pro")
 
+            fun supportsAgent(provider: String, model: String) = when (provider) {
+                "deepseek" -> model in setOf("deepseek-flash", "deepseek-v4-flash", "deepseek-v4-pro")
+                "kimi" -> model == "kimi-k2.6"
+                "qwen" -> model in setOf("qwen-plus", "qwen-flash", "qwen3.5-plus",
+                    "qwen3.5-flash", "qwen3.6-plus", "qwen3.6-flash")
+                else -> false
+            }
+
             private fun accepts(provider: String, model: String, effort: String) = when (provider) {
+                "qwen", "kimi" -> effort == "none" && supportsAgent(provider, model)
                 "deepseek" -> supportsStream(provider, model) &&
                     effort in setOf("none", "low", "high", "max")
                 "openai" -> model in setOf("gpt-5.4", "gpt-5.4-2026-03-05") &&
                     effort in setOf("none", "low", "medium", "high", "xhigh")
                 else -> false
             }
+
+            fun validText(question: String) =
+                question.length in 1..8000 && question.isNotBlank() && !blocked.containsMatchIn(question) &&
+                    question.none { (it.isISOControl() && it !in "\n\t\r") ||
+                        it in '\u202a'..'\u202e' || it in '\u2066'..'\u2069' } &&
+                    question.toByteArray().toString(Charsets.UTF_8) == question
 
             fun parse(args: Map<*, *>, allowEffort: Boolean = false): Request? {
                 val provider = args["provider"] as? String ?: return null
@@ -116,11 +133,7 @@ internal class ModelGrant(private val now: () -> Long) {
                 if (args.containsKey("effort") &&
                     (!allowEffort || args.containsKey("mode") || effort !is String ||
                         !accepts(provider, model, effort))) return null
-                if (!validModel(provider, model) ||
-                    question.length !in 1..8000 || question.isBlank() || blocked.containsMatchIn(question) ||
-                    question.any { (it.isISOControl() && it !in "\n\t\r") ||
-                        it in '\u202a'..'\u202e' || it in '\u2066'..'\u2069' } ||
-                    question.toByteArray().toString(Charsets.UTF_8) != question) return null
+                if (!validModel(provider, model) || !validText(question)) return null
                 if (provider == "cloudflare") {
                     if (account !is String || !account.matches(Regex("[0-9a-fA-F]{32}"))) return null
                 } else if (account != null) return null

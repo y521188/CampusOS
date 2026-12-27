@@ -65,6 +65,54 @@ fun main() {
     var time = 0L
     val grant=ModelGrant { time }
     val key="demo"+"-fixture"
+    for ((provider, models) in mapOf(
+        "deepseek" to listOf("deepseek-flash", "deepseek-v4-flash", "deepseek-v4-pro"),
+        "kimi" to listOf("kimi-k2.6"),
+        "qwen" to listOf("qwen-plus","qwen-flash","qwen3.5-plus","qwen3.5-flash","qwen3.6-plus","qwen3.6-flash")
+    )) for (model in models) {
+        val pair=mapOf("provider" to provider,"model" to model)
+        val plain=pair + ("question" to "报价")
+        val text=ModelGrant.Request.parse(plain + ("effort" to "none"),true)!!
+        val normal=ModelGrant.Request.parse(plain)!!
+        check(normal.body=="""{"model":"$model","messages":[{"role":"user","content":"报价"}]}""")
+        val disabled=if(provider=="qwen") """"enable_thinking":false""" else """"thinking":{"type":"disabled"}"""
+        check(text.body==normal.body.dropLast(1)+",$disabled}")
+        if(provider!="deepseek") {
+            check(ModelGrant.Request.parse(plain+("effort" to "high"),true)==null)
+            check(ModelGrant.Request.parse(plain+("stream" to true),true)==null)
+        }
+        for (mode in listOf("agent","agentFinal")) {
+            val fields=follow + pair + ("mode" to mode)
+            val req=ModelGrant.Request.parse(fields-"effort")!!
+            val ticket=AgentPacket.create(req,fields)
+            val wire=JSONObject(ticket.body)
+            check(wire.getString("model")==model && !wire.has("reasoning_content"))
+            if (provider=="qwen") {
+                check(!wire.getBoolean("enable_thinking") && !wire.has("thinking"))
+                check(wire.has("parallel_tool_calls")==(mode=="agent"))
+                if(mode=="agent") check(!wire.getBoolean("parallel_tool_calls"))
+            } else check(wire.getJSONObject("thinking").getString("type")=="disabled" &&
+                !wire.has("enable_thinking") && !wire.has("parallel_tool_calls"))
+            check(wire.has("tools")==(mode=="agent") && wire.has("tool_choice")==(mode=="agent"))
+            check(wire.getJSONArray("messages").getJSONObject(5).getString("tool_call_id")=="call_b")
+            fun approve()=fields+("key" to grant.approve(req,key,ticket)!!)
+            for(pair in listOf("provider" to "openRouter","model" to "other","effort" to "high")) {
+                check(!grant.dispatch(approve()+pair){ _,_ -> error("changed") })
+            }
+            val stopped=approve()
+            grant.stopAgent(stopped["key"])
+            check(!grant.dispatch(stopped){ _,_ -> error("stopped") })
+            check(grant.dispatch(approve()){ verified,_ ->
+                check(verified["provider"]==provider && verified["model"]==model && verified["body"]==ticket.body)
+            })
+        }
+    }
+    for((provider,model) in listOf("deepseek" to "qwen-plus","kimi" to "kimi-k3","kimi" to "kimi-k2.7-code",
+        "bailianPlan" to "qwen-plus","qwen" to "qwen-plus-other","openRouter" to "deepseek-v4-pro")) {
+        val fields=base+mapOf("provider" to provider,"model" to model)
+        val req=ModelGrant.Request.parse(fields-"effort")!!
+        check(runCatching { AgentPacket.create(req,fields) }.isFailure)
+    }
     fun issue()=follow+("key" to grant.approve(request,key,plan)!!)
     for(field in follow.keys) check(!grant.dispatch(issue()+(field to "x")){ _,_ -> error("tamper") })
     val late=issue()
@@ -162,7 +210,7 @@ fun main() {
         reject()
     }
     choice.put("finish_reason","tool_calls")
-    for(field in listOf("content","reasoning_content","refusal")) {
+    for(field in listOf("content","reasoning_content","reasoning","thinking","reasoning_details","refusal")) {
         msg.put(field,"text")
         reject()
         msg.remove(field)

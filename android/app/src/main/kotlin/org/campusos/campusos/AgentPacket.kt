@@ -7,7 +7,6 @@ import org.json.JSONObject
  * The flat, frozen input is compared again at single-use grant consumption.
  */
 internal object AgentPacket {
-    private const val MODEL = "deepseek-flash"
     private val tools = mapOf(
         "calculate" to "计算数字和 +-*/^ 括号组成的表达式",
         "search" to "按简短关键词检索公开资料",
@@ -28,9 +27,7 @@ internal object AgentPacket {
 
     private fun checkText(s: String, limit: Int) {
         require(s.length <= limit && !sensitive.containsMatchIn(s))
-        require(ModelGrant.Request.parse(mapOf(
-            "provider" to "deepseek", "model" to MODEL, "question" to s
-        )) != null)
+        require(ModelGrant.Request.validText(s))
     }
 
     private fun enabled(input: String) = input.split(',').toSet().also {
@@ -67,8 +64,8 @@ internal object AgentPacket {
         require(input.size in 6..35 && !request.stream && request.effort == null && request.account == null)
         val fields = input.entries.associate { (k,v) -> k as String to v as String }
         val pending = fields.toMutableMap()
-        require(request.model == MODEL && request.provider == "deepseek" &&
-            pending.remove("model") == MODEL && pending.remove("provider") == "deepseek" &&
+        require(ModelGrant.Request.supportsAgent(request.provider, request.model) &&
+            pending.remove("model") == request.model && pending.remove("provider") == request.provider &&
             pending.remove("question") == request.question && pending.remove("effort") == "none")
         val mode = pending.remove("mode")
         require(mode == "agent" || mode == "agentFinal")
@@ -121,8 +118,15 @@ internal object AgentPacket {
             notice.append("\n\n$text")
         }
         require(pending.isEmpty() && units <= 8000)
-        val root = JSONObject().put("model", MODEL).put("messages", rows)
-            .put("thinking", JSONObject().put("type", "disabled"))
+        val root = JSONObject().put("model", request.model).put("messages", rows)
+        when (request.provider) {
+            "qwen" -> {
+                root.put("enable_thinking", false)
+                if (proposing) root.put("parallel_tool_calls", false)
+            }
+            "deepseek", "kimi" -> root.put("thinking", JSONObject().put("type", "disabled"))
+            else -> error("unsupported")
+        }
         if (proposing) root.put("tools", schemas(allowed)).put("tool_choice", "auto")
         val body = root.toString()
         require(body.toByteArray().size <= 65536)
@@ -143,9 +147,11 @@ internal object AgentPacket {
         val msg = choice.getJSONObject("message")
         require(choice.get("index") == 0 && msg.get("role") == "assistant" &&
             msg.isNull("function_call") && msg.isNull("refusal") &&
-            (msg.isNull("reasoning_content") || msg.get("reasoning_content") == ""))
+            listOf("reasoning_content", "reasoning", "thinking", "reasoning_details").all {
+                msg.isNull(it) || msg.get(it) == ""
+            })
         if (choice.get("finish_reason") == "stop") {
-            require(msg.isNull("tool_calls"))
+            require(msg.isNull("tool_calls") || msg.optJSONArray("tool_calls")?.length() == 0)
             val answer = msg.get("content") as String
             require(answer.isNotBlank() && answer.length <= 16000 && !answer.contains(credential))
             return mapOf("answer" to answer)
