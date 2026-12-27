@@ -11,10 +11,23 @@ import 'monitoring/counters.dart';
 import 'services/campus_service.dart';
 import 'services/prompt_library.dart';
 import 'services/reasoning_options.dart';
+import 'services/task_queue.dart';
 import 'services/workspace.dart';
 
 StudyService demoStudy({DateTime Function()? clock}) =>
     StudyService(DemoTasks(clock ?? DateTime.now), DemoTutor(), Counters());
+
+TaskQueue pendingTasks(ApprovedModelChoice choice, Map<String, String> tools) =>
+    TaskQueue(
+      (revision, bytes) => AndroidHost.pendingTasks(
+        choice.provider,
+        choice.model,
+        choice.account,
+        revision,
+        bytes,
+      ),
+      tools,
+    );
 
 AccountService accounts(SessionHost host) =>
     AccountService(PlatformPortal(host), Counters());
@@ -139,10 +152,12 @@ Future<Future<ApprovedModelReply> Function()?> _prepareModel(
   }
 }
 
-/// Tool turns with thinking enabled would require replaying private
-/// reasoning. Only an explicit opt-out on this verified model is eligible.
+/// Tool turns with thinking enabled can require replaying private reasoning.
+/// Enable only explicit opt-out on verified provider/model pairs.
 bool supportsAgentTools(String provider, String model, String? effort) =>
-    provider == 'deepseek' && model == 'deepseek-flash' && effort == 'none';
+    effort == 'none' &&
+    nativeToolModels[provider]?.contains(model) == true &&
+    reasoningLevels(provider, model).contains(effort);
 
 Future<AgentOperation?> approveAgentTools(
   ApprovedModelChoice choice,

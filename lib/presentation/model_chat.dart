@@ -1417,9 +1417,7 @@ class _ChatState extends State<_Chat> {
   bool get nativeTools {
     final session = widget.session;
     final effort = chats.current.selectedEffort;
-    return choice.provider == 'deepseek' &&
-        choice.model == 'deepseek-flash' &&
-        choice.account == null &&
+    return choice.account == null &&
         effort == 'none' &&
         session._levels(choice).contains(effort) &&
         session.requestAgentTools != null &&
