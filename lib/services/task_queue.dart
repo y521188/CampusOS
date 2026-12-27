@@ -43,7 +43,7 @@ final class TaskBinding {
     this.effort,
     this.run,
     this._saved,
-  ) : _born = _queue._cleared {
+  ) : _born = _queue._pending.putIfAbsent(chat, Object.new) {
     _saved?._owner = _owner;
   }
 
@@ -52,14 +52,14 @@ final class TaskBinding {
   final String? effort;
   final AgentRun run;
   final _owner = Object();
-  final int _born;
+  final Object _born;
   QueuedTask? _saved;
   bool _ended = false;
 
   bool get _live =>
       !_ended &&
       (_saved == null
-          ? _born == _queue._cleared
+          ? identical(_born, _queue._pending[chat])
           : _saved!._owner == _owner && _queue._rows.contains(_saved));
 
   Future<void> save() async {
@@ -114,7 +114,8 @@ final class TaskQueue {
   Future<void> _tail = Future.value();
   String? _revision;
   bool _readAttempted = false;
-  int _cleared = 0;
+  // Unsaved bindings share an identity only within their own conversation.
+  final _pending = <String, Object>{};
   List<QueuedTask> _rows = const [];
 
   Future<T> _serial<T>(Future<T> Function() f) {
@@ -206,7 +207,7 @@ final class TaskQueue {
       _revision = next;
     } catch (_) {
       _rows = const [];
-      _cleared++;
+      _pending.clear();
       throw StateError('Reload queue');
     }
   }
@@ -263,6 +264,10 @@ final class TaskQueue {
         for (final row in _rows)
           if (row.chat != chat) row,
     ]);
-    _cleared++;
+    if (chat == null) {
+      _pending.clear();
+    } else {
+      _pending.remove(chat);
+    }
   });
 }

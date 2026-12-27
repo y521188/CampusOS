@@ -165,6 +165,27 @@ void main() {
     expect(disk.writes, 4);
   });
 
+  test('per-chat clear retires only that chat while saves wait', () async {
+    final disk = _Storage()..beforeSave = Completer<void>();
+    final queue = disk.queue();
+    final retired = queue.track(_chat, null, _run());
+    final other = queue.track(_other, null, _run());
+    final clearing = queue.clear(chat: _chat);
+    final blocked = expectLater(retired.save(), throwsStateError);
+    final saving = other.save();
+    disk.beforeSave!.complete();
+    await Future.wait([clearing, blocked, saving]);
+    expect((await disk.queue().load()).single.id, other.id);
+    final fresh = queue.track(_chat, null, _run());
+    await fresh.save();
+    await expectLater(retired.save(), throwsStateError);
+    expect((await queue.load()).map((r) => r.id), [other.id, fresh.id]);
+    final pending = queue.track(_other, null, _run());
+    await queue.clear();
+    await expectLater(pending.save(), throwsStateError);
+    expect(await disk.queue().load(), isEmpty);
+  });
+
   test('stale clear requires an explicit reload before retry', () async {
     final disk = _Storage();
     final stale = disk.queue();
