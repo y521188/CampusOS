@@ -33,10 +33,19 @@ enum ApiFailure { invalid, denied, unavailable }
 /// Only the trusted composition root supplies the per-request approver.
 /// No browser state, task context, tools, arbitrary URL or message history.
 final class ModelApi {
-  ModelApi(this.provider, this.model, this._authorize, {this.account});
+  ModelApi(
+    this.provider,
+    this.model,
+    this._authorize, {
+    this.account,
+    this.effort,
+    this.stream,
+  });
   final Provider provider;
   final String model;
   final String? account;
+  final String? effort;
+  final AndroidModelStream? stream;
   final Future<String?> Function(Provider, String, String, String?) _authorize;
 
   Future<String> ask(String question) async => (await prepare(question))();
@@ -45,6 +54,10 @@ final class ModelApi {
   /// operation, after rechecking the selected model, route and prompt.
   Future<Future<String> Function()> prepare(String question) async {
     if (question.trim().isEmpty ||
+        stream != null && provider != Provider.deepseek ||
+        effort != null &&
+            provider != Provider.deepseek &&
+            provider != Provider.openai ||
         question.length > 8000 ||
         !RegExp(r'^[a-zA-Z0-9@][a-zA-Z0-9._:/@-]{0,159}$').hasMatch(model) ||
         (provider == Provider.gemini &&
@@ -71,7 +84,21 @@ final class ModelApi {
         {'role': 'user', 'content': question},
       ];
       final request = switch (provider) {
-        Provider.openai => {'model': model, 'input': question, 'store': false},
+        Provider.openai => {
+          'model': model,
+          'input': question,
+          'store': false,
+          if (effort != null) 'reasoning': {'effort': effort},
+        },
+        Provider.deepseek => {
+          'model': model,
+          'messages': messages,
+          if (effort == 'none')
+            'thinking': {'type': 'disabled'}
+          else if (effort != null)
+            'reasoning_effort': effort,
+          if (stream != null) 'stream': true,
+        },
         Provider.anthropic => {
           'model': model,
           'messages': messages,
@@ -94,6 +121,7 @@ final class ModelApi {
         throw ApiFailure.denied;
       }
       var consumed = false;
+      stream?.bind(receipt);
       return () {
         if (consumed) throw ApiFailure.denied;
         consumed = true;
@@ -108,13 +136,18 @@ final class ModelApi {
 
   Future<String> _dispatch(String receipt, String body) async {
     try {
-      final answer = await AndroidHost.approvedModelPost({
+      final args = {
         'provider': provider.name,
         'model': model,
         'key': receipt,
         'account': account,
+        'effort': ?effort,
         'body': body,
-      }).timeout(const Duration(seconds: 65));
+      };
+      final answer =
+          await (stream?.post(args) ??
+              AndroidHost.approvedModelPost(args)
+                  .timeout(const Duration(seconds: 65)));
       if (answer.trim().isEmpty || answer.contains(receipt)) {
         throw ApiFailure.unavailable;
       }
