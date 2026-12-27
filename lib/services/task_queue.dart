@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:math';
 
@@ -111,7 +112,7 @@ final class TaskQueue {
     'max',
   };
   final _random = Random.secure();
-  Future<void> _tail = Future.value();
+  Future<void>? _tail;
   String? _revision;
   bool _readAttempted = false;
   // Unsaved bindings share an identity only within their own conversation.
@@ -119,7 +120,8 @@ final class TaskQueue {
   List<QueuedTask> _rows = const [];
 
   Future<T> _serial<T>(Future<T> Function() f) {
-    final result = _tail.then((_) => f());
+    final last = _tail;
+    final result = last == null ? Future<T>.sync(f) : last.then((_) => f());
     _tail = result.then<void>((_) {}, onError: (Object _) {});
     return result;
   }
@@ -217,6 +219,8 @@ final class TaskQueue {
   }
 
   TaskBinding track(String chat, String? effort, AgentRun run) {
+    // Pin the first revision now, before another engine can clear the queue.
+    if (_revision == null) unawaited(_serial(_read));
     final id = List.generate(
       16,
       (_) => _random.nextInt(256).toRadixString(16).padLeft(2, '0'),

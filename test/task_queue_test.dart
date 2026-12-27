@@ -199,6 +199,14 @@ void main() {
     expect(await disk.queue().load(), isEmpty);
   });
 
+  test('track pins the revision before the first explicit load', () async {
+    final disk = _Storage();
+    final old = disk.queue().track(_chat, null, _run());
+    await disk.queue().clear();
+    await expectLater(old.save(), throwsStateError);
+    expect(await disk.queue().load(), isEmpty);
+  });
+
   test('reload cannot rebase a pending save across a remote clear', () async {
     final disk = _Storage();
     final queue = disk.queue();
