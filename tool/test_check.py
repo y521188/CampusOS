@@ -85,7 +85,8 @@ class GateTests(unittest.TestCase):
 
     def test_repair_is_never_final(self):
         import validate as v
-        with patch.object(v, "snapshot", return_value="tree"), patch.object(v, "run") as run, \
+        with patch("validate.print", create=True), \
+                patch.object(v, "snapshot", return_value="tree"), patch.object(v, "run") as run, \
                 patch.object(v, "git", return_value="tree"), patch.object(v, "layers"), \
                 patch.object(v, "assess", return_value=({"type": "SEC", "files": ["lib/a.dart"]}, [], False)), \
                 patch.object(v, "impacted", return_value=["test/a_test.dart"]) as select:
@@ -102,10 +103,22 @@ class GateTests(unittest.TestCase):
             self.assertRaises(ValueError, v.validate, "repair", "base", ["../x_test.dart"])
             self.assertRaises(ValueError, v.validate, "final", "base", ["test/a_test.dart"])
 
+    def test_optional_reproduction_only_expands(self):
+        import validate as v
+        spec = {"type": "SEC", "files": ["lib/a.dart"]}
+        with patch.object(v, "assess", return_value=(spec, [], False)), patch.object(v, "layers"), \
+                patch.object(v, "git", return_value="lib/a.dart\0test/a_test.dart\0test/b_test.dart\0"), \
+                patch.object(v.Path, "read_text", return_value="import 'package:campusos/a.dart';"), \
+                patch.object(v, "impacted", return_value=["test/a_test.dart"]) as selection:
+            args = ("repair", "base", "tree", ["test/b_test.dart"])
+            self.assertEqual(v.plan(*args), ("test", ["test/a_test.dart", "test/b_test.dart"]))
+            selection.return_value = []
+            self.assertEqual(v.plan(*args), ("test", []))
+
     def test_validation_failure_stops(self):
         import validate as v
         from io import StringIO
-        with patch.object(v, "snapshot", side_effect=["old", "new"]), \
+        with patch("validate.print", create=True), patch.object(v, "snapshot", side_effect=["old", "new"]), \
                 patch.object(v, "plan", return_value=("test", [])), patch.object(v, "run"):
             self.assertRaises(ValueError, v.validate, "final", "base", [])
         with patch("sys.stdout", new_callable=StringIO) as output, \
