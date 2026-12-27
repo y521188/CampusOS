@@ -97,8 +97,9 @@ Future<WorkerPermit?> approveWorker(
           text == null ||
           text.contains(id) ||
           text.trim().isEmpty ||
-          text.length > 16000)
+          text.length > 16000) {
         return null;
+      }
       return text;
     } catch (_) {
       stop();
