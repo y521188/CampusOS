@@ -167,6 +167,13 @@ void main() {
     testWidgets('uses the configured tools channel for $target', (t) async {
       final grants = <Map>[];
       final bus = t.binding.defaultBinaryMessenger;
+      const archive = MethodChannel('org.campusos/chat-archive');
+      bus.setMockMethodCallHandler(archive, (call) async {
+        expect(call.arguments['provider'], target.provider);
+        expect(call.arguments['model'], target.model);
+        return {'revision': ''};
+      });
+      addTearDown(() => bus.setMockMethodCallHandler(archive, null));
       const consent = MethodChannel('org.campusos/consent');
       bus.setMockMethodCallHandler(consent, (call) async {
         expect(call.method, 'confirmAgent');
@@ -185,6 +192,10 @@ void main() {
       expect(grants.single['effort'], 'none');
       expect(grants.single['mode'], 'agent');
       expect(find.text('已暂停'), findsOneWidget);
+      // Flush the paused task's final save while the test binding is active.
+      await t.pumpWidget(const SizedBox.shrink());
+      await t.pumpAndSettle();
+      expect(grants, hasLength(1));
     });
   }
 
