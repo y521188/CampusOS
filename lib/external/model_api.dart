@@ -57,7 +57,9 @@ final class ModelApi {
         stream != null && provider != Provider.deepseek ||
         effort != null &&
             provider != Provider.deepseek &&
-            provider != Provider.openai ||
+            provider != Provider.openai &&
+            !(effort == 'none' &&
+                (provider == Provider.qwen || provider == Provider.kimi)) ||
         question.length > 8000 ||
         !RegExp(r'^[a-zA-Z0-9@][a-zA-Z0-9._:/@-]{0,159}$').hasMatch(model) ||
         (provider == Provider.gemini &&
@@ -90,7 +92,12 @@ final class ModelApi {
           'store': false,
           if (effort != null) 'reasoning': {'effort': effort},
         },
-        Provider.deepseek => {
+        Provider.qwen => {
+          'model': model,
+          'messages': messages,
+          if (effort == 'none') 'enable_thinking': false,
+        },
+        Provider.deepseek || Provider.kimi => {
           'model': model,
           'messages': messages,
           if (effort == 'none')
