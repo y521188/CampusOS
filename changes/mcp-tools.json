@@ -1,0 +1,13 @@
+{
+  "feature": "mcp-tools",
+  "type": "SEC",
+  "goal": "将 MCP 目录、人工选定的单个工具和多轮任务绑定到当前会话",
+  "files": [
+    "lib/services/mcp_session.dart",
+    "test/mcp_session_test.dart"
+  ],
+  "visible": false,
+  "sensitive": true,
+  "acceptance": "仅允许当前连接目录内的单个工具和符合声明的标量参数。模型不能从任务模板获得连接引用或地址。取消和身份变更丢弃迟到结果。",
+  "rollback": "按依赖逆序回退本次合并提交，已有对话和本机资料不受影响。"
+}
