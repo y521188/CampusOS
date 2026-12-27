@@ -22,7 +22,8 @@ import io.flutter.plugin.common.MethodChannel
 internal class ModelConsent(private val host: Activity) {
     private val main = Handler(Looper.getMainLooper())
     private val grant = ModelGrant(SystemClock::elapsedRealtime)
-    private val expire = Runnable { grant.revoke() }
+    private val workers = WorkerSlots(SystemClock::elapsedRealtime)
+    private val expire = Runnable { grant.revoke(); workers.revoke() }
     private var cancelPrompt: (() -> Unit)? = null
     private var streamId: String? = null
     private var stopStream: (() -> Unit)? = null
@@ -31,6 +32,7 @@ internal class ModelConsent(private val host: Activity) {
     fun cancel() {
         main.removeCallbacks(expire)
         grant.revoke()
+        workers.cancel()
         cancelPrompt?.invoke()
         stopStream?.invoke()
         agent.cancel()
@@ -47,6 +49,26 @@ internal class ModelConsent(private val host: Activity) {
     fun bind(messenger: BinaryMessenger, sender: Sender? = null) {
         val channel = MethodChannel(messenger, "org.campusos/approved_model")
         channel.setMethodCallHandler { call, reply ->
+            if (call.method == "stopWorker") {
+                workers.stop(call.arguments)
+                return@setMethodCallHandler reply.success(null)
+            }
+            if (call.method == "askWorker") {
+                val input = call.arguments as? Map<*, *>
+                if (input == null || sender !== ModelTransport || !ready()) {
+                    workers.stop(input?.get("key"))
+                    return@setMethodCallHandler reply.error("denied", null, null)
+                }
+                return@setMethodCallHandler workers.send(input, { value, error ->
+                    if (error == null) reply.success(value) else reply.error(error, null, null)
+                }) { verified, secret, finish ->
+                    ModelTransport.cancellable(verified, secret, object : MethodChannel.Result {
+                        override fun success(value: Any?) = finish(value, null)
+                        override fun error(code: String, message: String?, details: Any?) = finish(null, code)
+                        override fun notImplemented() = finish(null, "unavailable")
+                    }, worker = true)
+                }
+            }
             if (call.method == "stopAgent") {
                 grant.stopAgent(call.arguments)
                 agent.stop(call.arguments)
@@ -59,7 +81,7 @@ internal class ModelConsent(private val host: Activity) {
             }
             if (call.method != "ask") return@setMethodCallHandler reply.notImplemented()
             val args = call.arguments as? Map<*, *>
-            main.removeCallbacks(expire)
+            if (!workers.pendingGrant) main.removeCallbacks(expire)
             if (args == null || sender == null || host.isFinishing || host.isDestroyed) {
                 grant.revoke()
                 return@setMethodCallHandler reply.error("denied", null, null)
@@ -104,16 +126,26 @@ internal class ModelConsent(private val host: Activity) {
         }
 
         MethodChannel(messenger, "org.campusos/consent").setMethodCallHandler { call, reply ->
-            if (call.method !in setOf("confirmText","confirmStudy","confirmAgent"))
+            val worker = call.method == "confirmWorker"
+            if (!worker && call.method !in setOf("confirmText","confirmStudy","confirmAgent"))
                 return@setMethodCallHandler reply.notImplemented()
             if (sender == null || streamId != null || agent.busy || cancelPrompt != null || !ready())
                 return@setMethodCallHandler reply.success(null)
-            cancel()
+            if (worker && sender !== ModelTransport || !worker && workers.busy)
+                return@setMethodCallHandler reply.success(null)
+            if (!worker) cancel() else {
+                main.removeCallbacks(expire)
+                grant.revoke()
+                workers.revoke()
+            }
             val fields = call.arguments as? Map<*, *> ?: return@setMethodCallHandler reply.success(null)
             val request = ModelGrant.Request.parse(
                 if (call.method == "confirmAgent") fields.filterKeys { it != "effort" } else fields,
-                allowEffort = call.method == "confirmText"
+                allowEffort = worker || call.method == "confirmText"
             ) ?: return@setMethodCallHandler reply.success(null)
+            if (worker && (!workers.accepts(request) ||
+                    fields.keys.any { it !in setOf("provider", "model", "question", "account", "effort") }))
+                return@setMethodCallHandler reply.success(null)
             val study = try {
                 when (call.method) {
                     "confirmStudy" -> StudyPacket.create(request, fields)
@@ -143,6 +175,7 @@ internal class ModelConsent(private val host: Activity) {
                 fun line(value: String) { addView(TextView(host).apply { text = value; textSize = 16f }) }
                 line("服务商  ${request.provider}")
                 line("模型  ${request.model}")
+                if (worker) line("独立请求 · 仅发送下列内容，不含对话历史或工具")
                 if (request.stream) line("流式回答 · 可停止接收正文")
                 request.effort?.let { effort ->
                     val label = when (effort) {
@@ -174,7 +207,18 @@ internal class ModelConsent(private val host: Activity) {
                 input.text.clear()
                 cancelPrompt = null
                 dialog.dismiss()
-                reply.success(receipt)
+                // The next prompt may be requested immediately. Wait for the
+                // underlying activity to regain focus after dismissing this one.
+                if (!worker || receipt == null) reply.success(receipt) else {
+                    fun awaitFocus(left: Int) {
+                        when {
+                            ready() -> reply.success(receipt)
+                            left <= 0 -> { workers.stop(receipt); reply.success(null) }
+                            else -> main.postDelayed({ awaitFocus(left - 1) }, 25)
+                        }
+                    }
+                    main.post { awaitFocus(20) }
+                }
             }
             cancelPrompt = { finish(null) }
             dialog.setOnDismissListener { finish(null) }
@@ -195,7 +239,8 @@ internal class ModelConsent(private val host: Activity) {
                 setOnClickListener {
                     if (finished || !dialog.isShowing || !hasWindowFocus() ||
                         host.isDestroyed || host.isFinishing) return@setOnClickListener
-                    val receipt = grant.approve(request, input.text.toString(), study)
+                    val receipt = if (worker) workers.approve(request, input.text.toString())
+                        else grant.approve(request, input.text.toString(), study)
                     if (receipt == null) {
                         input.error = "请检查本次密钥"
                         return@setOnClickListener
