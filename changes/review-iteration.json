@@ -1,0 +1,10 @@
+{
+  "feature": "review-iteration",
+  "type": "INFRA",
+  "goal": "每个独立角色一次列出完整评审发现并记录耗时，减少逐条返工",
+  "files": ["CONTRIBUTING.md", "tool/local_review.py", "tool/test_check.py"],
+  "visible": false,
+  "sensitive": true,
+  "acceptance": "同一角色有任何阻塞项则拒绝，无效结果不签名，逐条校验说明且签名和日志不携带说明",
+  "rollback": "回退本次工程规则合并提交，保留历史清单"
+}
