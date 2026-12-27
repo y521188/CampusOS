@@ -20,13 +20,14 @@ const _toolProviders = {
 bool supportsTools(String provider, String? account) =>
     account == null && _toolProviders.contains(provider);
 
-enum StudyAction { web, document, tools, continuous }
+enum StudyAction { web, document, tools, continuous, effort }
 
 Future<StudyAction?> studyActions(
   BuildContext context,
   bool supported,
-  bool enabled,
-) => showModalBottomSheet<StudyAction>(
+  bool enabled, {
+  WidgetBuilder? effortTile,
+}) => showModalBottomSheet<StudyAction>(
   context: context,
   isScrollControlled: true,
   useSafeArea: true,
@@ -36,6 +37,7 @@ Future<StudyAction?> studyActions(
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
+          if (effortTile != null) effortTile(c),
           ListTile(
             leading: const Icon(Icons.travel_explore),
             title: const Text('联网搜索与网页阅读'),

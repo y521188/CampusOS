@@ -7,6 +7,7 @@ import 'agent_card.dart';
 import 'chat_archive.dart';
 import 'cx_entry.dart';
 import 'design.dart';
+import 'effort_picker.dart';
 import 'model_picker.dart';
 import 'phone_control.dart';
 import 'study_agent.dart';
@@ -21,10 +22,17 @@ typedef ModelReply = ({String? answer, String? error});
 typedef ApprovedSend = Future<ModelReply> Function();
 
 class ModelSession {
-  ModelSession(Iterable<String> ids, this.requestApproval)
-    : providers = List.unmodifiable(ids.where(_labels.containsKey).toSet());
+  ModelSession(
+    Iterable<String> ids,
+    this.requestApproval, {
+    this.requestWithEffort,
+    this.reasoningLevels,
+  }) : providers = List.unmodifiable(ids.where(_labels.containsKey).toSet());
   final List<String> providers;
   final Future<ApprovedSend?> Function(ModelChoice, String) requestApproval;
+  final Future<ApprovedSend?> Function(ModelChoice, String, String)?
+  requestWithEffort;
+  final List<String> Function(String, String)? reasoningLevels;
   ModelChoice? _selected;
   int _selection = 0;
   ModelChoice? get selected => _selected;
@@ -36,6 +44,46 @@ class ModelSession {
   final _chats = <ModelChoice, _Chats>{};
   _Chats _chatsFor(ModelChoice choice) =>
       _chats.putIfAbsent(choice, _Chats.new);
+
+  List<String> _levels(ModelChoice choice) {
+    if (requestWithEffort == null || choice.account != null) return const [];
+    final levels = reasoningLevels?.call(choice.provider, choice.model);
+    return levels?.where(effortLabels.containsKey).toSet().toList() ?? const [];
+  }
+
+  /// The caller also checks the visible route and draft before dispatch.
+  Future<ApprovedSend?> prepareConversation(
+    ModelChoice choice,
+    String text,
+  ) async {
+    if (selected != choice || !providers.contains(choice.provider)) return null;
+    final epoch = _selection;
+    final chats = _chatsFor(choice);
+    final thread = chats.current;
+    // Returning to the same thread or level cannot revive an older consent.
+    final generation = chats.generation;
+    final effortGeneration = thread.effortGeneration;
+    final level = thread.selectedEffort;
+    bool valid() =>
+        _selection == epoch &&
+        chats.generation == generation &&
+        thread.effortGeneration == effortGeneration &&
+        !thread.tools &&
+        chats.current == thread &&
+        thread.selectedEffort == level &&
+        (level == null || _levels(choice).contains(level));
+    if (!valid()) return null;
+    final send = level == null
+        ? await requestApproval(choice, text)
+        : await requestWithEffort!(choice, text, level);
+    if (send == null || !valid()) return null;
+    var used = false;
+    return () async {
+      if (used || !valid()) return (answer: null, error: 'denied');
+      used = true;
+      return send();
+    };
+  }
 }
 
 class _Conversation {
@@ -45,6 +93,16 @@ class _Conversation {
   final String id;
   bool useNotes = true;
   String effort = 'none';
+  // Legacy archives used "none" even for the provider default.
+  // Only an explicit selection in this live conversation can override it.
+  int effortGeneration = 0;
+  String? _selectedEffort;
+  String? get selectedEffort => _selectedEffort;
+  set selectedEffort(String? value) {
+    effortGeneration++;
+    _selectedEffort = value;
+  }
+
   String? customTitle;
   final history = <StudyTurn>[];
 
@@ -70,7 +128,14 @@ class _Conversation {
   );
 
   String draft = '';
-  bool tools = false;
+  // One-off tools use confirmStudy, never the conversation's effort adapter.
+  bool _tools = false;
+  bool get tools => _tools;
+  set tools(bool value) {
+    if (_tools != value) effortGeneration++;
+    _tools = value;
+  }
+
   bool continuous = false;
   String? error;
 
@@ -130,7 +195,13 @@ class _Chats {
 
   final recent = <_Conversation>[];
   final busy = ValueNotifier(false);
-  _Conversation current = _Conversation();
+  int generation = 0;
+  _Conversation _current = _Conversation();
+  _Conversation get current => _current;
+  set current(_Conversation value) {
+    generation++;
+    _current = value;
+  }
 
   void remember() {
     recent.remove(current);
@@ -475,7 +546,8 @@ class _ChatState extends State<_Chat> {
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    if (ModalRoute.isCurrentOf(context) != true) {
+    if (ModelScope.of(context) != widget.session ||
+        ModalRoute.isCurrentOf(context) != true) {
       _revision++;
       if (task?.phase == RunPhase.planning ||
           task?.phase == RunPhase.proposed) {
@@ -632,12 +704,42 @@ class _ChatState extends State<_Chat> {
     FocusScope.of(context).unfocus();
     final thread = chats.current;
     final before = input.text;
+    final session = widget.session;
+    final epoch = session._selection;
+    final levels = session._levels(choice);
     final action = await studyActions(
       context,
       supportsTools(choice.provider, choice.account),
       thread.tools,
+      effortTile: levels.isEmpty
+          ? null
+          : (c) => EffortTile(
+              model: choice.model,
+              level: thread.selectedEffort,
+              tools: thread.tools,
+              onTap: () => Navigator.pop(c, StudyAction.effort),
+            ),
     );
     if (!mounted || action == null || busy || !current(thread, before)) return;
+    if (action == StudyAction.effort) {
+      bool canChange() =>
+          mounted &&
+          !busy &&
+          !thread.tools &&
+          widget.session == session &&
+          session._selection == epoch &&
+          current(thread, before);
+      if (!canChange()) return;
+      final picked = await pickEffort(context, levels, thread.selectedEffort);
+      if (picked == null || !canChange()) return;
+      if (picked != 'default' && !session._levels(choice).contains(picked)) {
+        return;
+      }
+      setState(
+        () => thread.selectedEffort = picked == 'default' ? null : picked,
+      );
+      return;
+    }
     if (action == StudyAction.tools) {
       thread.continuous = false;
       setState(() => thread.tools = !thread.tools);
@@ -714,17 +816,20 @@ class _ChatState extends State<_Chat> {
     thread.error = null;
     chats.busy.value = true;
     if (thread.tools) {
+      // Both tool rounds take this separate path, without an effort argument.
       thread.tools = false;
       return finish(thread, question, await useTool(thread, question));
     }
     ModelReply reply;
     try {
-      final sendApproved = await widget.session.requestApproval(
+      final revision = _revision;
+      final sendApproved = await widget.session.prepareConversation(
         choice,
         chats.prompt(question),
       );
       if (!mounted ||
           sendApproved == null ||
+          _revision != revision ||
           chats.current != thread ||
           ModelScope.of(context) != widget.session ||
           widget.session.selected != choice ||
@@ -783,7 +888,7 @@ class _ChatState extends State<_Chat> {
     key: ObjectKey(run),
     run: run,
     prepare: (text) async {
-      final send = await widget.session.requestApproval(choice, text);
+      final send = await widget.session.prepareConversation(choice, text);
       return send == null ? null : () async => (await send()).answer;
     },
     finish: () {
