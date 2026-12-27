@@ -2,16 +2,25 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart' show PlatformException;
 
 import '../services/agent_run.dart';
+import '../services/prompt_library.dart';
 import '../services/study_context.dart';
 import 'agent_card.dart';
+import 'answer_body.dart';
 import 'chat_archive.dart';
 import 'chat_model_switch.dart';
+import 'context_preview.dart';
 import 'cx_entry.dart';
 import 'design.dart';
 import 'effort_picker.dart';
+import 'message_search.dart';
 import 'model_picker.dart';
+import 'next_question.dart';
+import 'partial_reply.dart';
 import 'phone_control.dart';
+import 'prompt_picker.dart';
+import 'reply_actions.dart';
 import 'study_agent.dart';
+import 'task_tools.dart';
 import 'voice_composer.dart';
 
 typedef ModelChoice = ({String provider, String model, String? account});
@@ -21,6 +30,10 @@ typedef ModelReply = ({String? answer, String? error});
 /// provider, model and the exact question. Cancellation returns null.
 /// Without an installed adapter the app omits both entries.
 typedef ApprovedSend = Future<ModelReply> Function();
+typedef ApprovedStream = ({
+  Future<ModelReply> Function(ValueChanged<String>) start,
+  VoidCallback stop,
+});
 
 class ModelSession {
   ModelSession(
@@ -28,12 +41,22 @@ class ModelSession {
     this.requestApproval, {
     this.requestWithEffort,
     this.reasoningLevels,
+    this.requestStream,
+    this.supportsStream,
+    this.requestAgentTools,
+    this.supportsAgentTools,
   }) : providers = List.unmodifiable(ids.where(_labels.containsKey).toSet());
   final List<String> providers;
   final Future<ApprovedSend?> Function(ModelChoice, String) requestApproval;
   final Future<ApprovedSend?> Function(ModelChoice, String, String)?
   requestWithEffort;
   final List<String> Function(String, String)? reasoningLevels;
+  final Future<ApprovedStream?> Function(ModelChoice, String, String?)?
+  requestStream;
+  final bool Function(String, String)? supportsStream;
+  final Future<AgentOperation?> Function(ModelChoice, AgentPlan, String?)?
+  requestAgentTools;
+  final bool Function(String, String, String?)? supportsAgentTools;
   ModelChoice? _selected;
   int _selection = 0;
   ModelChoice? get selected => _selected;
@@ -69,8 +92,10 @@ class ModelSession {
     final generation = chats.generation;
     final effortGeneration = thread.effortGeneration;
     final level = thread.selectedEffort;
+    final revision = thread.contextGeneration;
     bool valid() =>
         owns() &&
+        thread.contextGeneration == revision &&
         _selection == epoch &&
         chats.generation == generation &&
         thread.effortGeneration == effortGeneration &&
@@ -98,6 +123,8 @@ class _Conversation {
   static int _next = 0;
   final String id;
   bool useNotes = true;
+  ContextMode mode = ContextMode.standard;
+  int contextGeneration = 0;
   String effort = 'none';
   // Legacy archives used "none" even for the provider default.
   // Only an explicit selection in this live conversation can override it.
@@ -111,6 +138,8 @@ class _Conversation {
 
   String? customTitle;
   final history = <StudyTurn>[];
+  // A visible, incomplete response is never a turn, even after cancellation.
+  ReplyDraft? partial;
 
   factory _Conversation.restore(ArchivedChat item) {
     final chat = _Conversation(id: item.id)
@@ -134,6 +163,7 @@ class _Conversation {
   );
 
   String draft = '';
+  String nextQuestion = '';
   // One-off tools use confirmStudy, never the conversation's effort adapter.
   bool _tools = false;
   bool get tools => _tools;
@@ -142,14 +172,23 @@ class _Conversation {
     _tools = value;
   }
 
-  bool continuous = false;
+  Set<TaskTool>? taskTools;
+  bool get continuous => taskTools != null;
   String? error;
 
-  bool get empty => history.isEmpty && draft.trim().isEmpty;
-  String get title => (history.isEmpty ? draft : history.last.question)
-      .trim()
-      .split('\n')
-      .first;
+  bool get empty =>
+      history.isEmpty &&
+      draft.trim().isEmpty &&
+      partial == null &&
+      nextQuestion.trim().isEmpty;
+  String get title =>
+      (history.isEmpty
+              ? partial?.question ??
+                    (draft.trim().isEmpty ? nextQuestion : draft)
+              : history.last.question)
+          .trim()
+          .split('\n')
+          .first;
 }
 
 /// Each model/account gets its own client, revision and in-memory drafts.
@@ -192,12 +231,20 @@ class _Chats {
     }
   }
 
-  String prompt(String question) => studyPrompt(
-    question: question,
-    enabled: archive != null && current.useNotes,
-    notes: archive?.notes ?? const [],
-    newestFirst: current.history,
-  );
+  PlanFor planner(String question) {
+    final enabled = archive != null && current.useNotes;
+    final notes = archive?.notes ?? const <String>[];
+    final history = List.of(current.history);
+    return (mode) => planContext(
+      question: question,
+      enabled: enabled,
+      notes: notes,
+      newestFirst: history,
+      mode: mode,
+    );
+  }
+
+  String prompt(String question) => planner(question)(current.mode).prompt;
 
   final recent = <_Conversation>[];
   final busy = ValueNotifier(false);
@@ -221,7 +268,13 @@ class _Chats {
 }
 
 class ModelScope extends InheritedWidget {
-  const ModelScope({required this.session, required super.child, super.key});
+  const ModelScope({
+    required this.session,
+    this.prompts,
+    required super.child,
+    super.key,
+  });
+  final PromptLibrary Function(ModelChoice)? prompts;
   final ModelSession session;
   static ModelSession? of(BuildContext c) {
     final value = c.dependOnInheritedWidgetOfExactType<ModelScope>()?.session;
@@ -229,7 +282,8 @@ class ModelScope extends InheritedWidget {
   }
 
   @override
-  bool updateShouldNotify(ModelScope old) => session != old.session;
+  bool updateShouldNotify(ModelScope old) =>
+      session != old.session || prompts != old.prompts;
 }
 
 const _labels = {
@@ -546,6 +600,7 @@ class _ChatState extends State<_Chat> {
       widget.session.selected == global;
   late final input = TextEditingController(text: chats.current.draft);
   AgentRun? task;
+  VoidCallback? stopReply;
   AgentRun? completed;
   int completedAt = 0;
   bool get busy => chats.busy.value || task != null;
@@ -566,9 +621,21 @@ class _ChatState extends State<_Chat> {
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    if (ModelScope.of(context) != widget.session ||
-        ModalRoute.isCurrentOf(context) != true) {
+    final detached = ModelScope.of(context) != widget.session;
+    if (detached && task != null) {
+      final owner = chats;
+      task!.stop(RunIssue.changed);
+      task = null;
+      owner.current.error = '模型服务已切换，任务已停止。草稿已保留。';
+      // A replaced host must retire pending results even if it later returns.
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        owner.busy.value = false;
+      });
+    }
+    if (detached || ModalRoute.isCurrentOf(context) != true) {
       _revision++;
+      final stop = stopReply;
+      if (stop != null) Future.microtask(stop);
       if (task?.phase == RunPhase.planning ||
           task?.phase == RunPhase.proposed) {
         task?.pause();
@@ -596,6 +663,7 @@ class _ChatState extends State<_Chat> {
   void dispose() {
     task?.stop();
     chats.busy.removeListener(refresh);
+    stopReply?.call();
     if (task != null) chats.busy.value = false;
     input.dispose();
     super.dispose();
@@ -616,6 +684,7 @@ class _ChatState extends State<_Chat> {
   Future<void> manage() async {
     final archive = chats.archive;
     if (busy || archive == null) return;
+    chats.current.contextGeneration++;
     final id = await archive.manage(
       context,
       chats.snapshot,
@@ -637,9 +706,67 @@ class _ChatState extends State<_Chat> {
   Future<void> toggleMemory() async {
     if (busy || chats.archive == null) return;
     chats.busy.value = true;
+    chats.current.contextGeneration++;
     chats.current.useNotes = !chats.current.useNotes;
     if (chats.current.history.isNotEmpty) await chats.persist();
     chats.busy.value = false;
+  }
+
+  Future<void> searchMessages() async {
+    final thread = chats.current;
+    final epoch = widget.session._selection;
+    final before = input.text;
+    final count = thread.history.length;
+    if (busy || count == 0) return;
+    final quote = await findChatMessage(
+      context,
+      thread.history,
+      8000 - before.length - (before.isEmpty ? 1 : 3),
+    );
+    if (quote == null ||
+        !mounted ||
+        busy ||
+        !current(thread, before) ||
+        epoch != widget.session._selection ||
+        thread.history.length != count) {
+      return;
+    }
+    insertExcerpt(quote);
+  }
+
+  Future<void> preview() async {
+    final thread = chats.current;
+    final question = input.text;
+    final before = choice;
+    final level = thread.selectedEffort;
+    final mode = thread.mode;
+    final revision = thread.contextGeneration;
+    bool valid() =>
+        mounted &&
+        !busy &&
+        !thread.tools &&
+        !thread.continuous &&
+        before == choice &&
+        thread.contextGeneration == revision &&
+        thread.selectedEffort == level &&
+        current(thread, question);
+    if (!valid()) return;
+    FocusScope.of(context).unfocus();
+    final picked = await previewContext(
+      context,
+      label(choice),
+      thread.useNotes,
+      mode,
+      chats.planner(question),
+    );
+    if (picked == null ||
+        picked.mode == mode ||
+        !valid() ||
+        chats.planner(question)(picked.mode).prompt != picked.prompt) {
+      return;
+    }
+    thread.contextGeneration++;
+    setState(() => thread.mode = picked.mode);
   }
 
   Future<void> showHistory() async {
@@ -654,7 +781,21 @@ class _ChatState extends State<_Chat> {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            const Text('历史对话', style: rowTitle),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                const Flexible(child: Text('历史对话', style: rowTitle)),
+                if (chats.current.history.isNotEmpty)
+                  IconButton(
+                    tooltip: '查找当前对话',
+                    icon: const Icon(Icons.search_rounded),
+                    onPressed: () {
+                      Navigator.pop(c);
+                      searchMessages();
+                    },
+                  ),
+              ],
+            ),
             if (chats.archive != null)
               TextButton.icon(
                 icon: const Icon(Icons.manage_search),
@@ -685,13 +826,14 @@ class _ChatState extends State<_Chat> {
                             : Icons.edit_note_rounded,
                       ),
                       title: Text(
-                        entry.title,
+                        entry.customTitle ?? entry.title,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                       ),
                       subtitle: Text(
                         [
                           if (entry.draft.trim().isNotEmpty) '草稿',
+                          if (entry.nextQuestion.trim().isNotEmpty) '下一问',
                           if (entry.history.isNotEmpty)
                             '${entry.history.length} 轮问答',
                         ].join(' · '),
@@ -797,10 +939,15 @@ class _ChatState extends State<_Chat> {
     final session = widget.session;
     final epoch = session._selection;
     final levels = session._levels(choice);
+    final target = choice;
+    final generation = chats.generation;
+    final scope = context.dependOnInheritedWidgetOfExactType<ModelScope>();
+    final prompts = scope?.prompts;
     final action = await studyActions(
       context,
       supportsTools(choice.provider, choice.account),
       thread.tools,
+      prompts: prompts != null,
       modelTile: (c) => ChatModelTile(
         label(choice),
         () => Navigator.pop(c, StudyAction.model),
@@ -816,6 +963,27 @@ class _ChatState extends State<_Chat> {
     );
     if (!mounted || action == null || busy || !current(thread, before)) return;
     if (action == StudyAction.model) return changeModel();
+    if (action == StudyAction.prompt && prompts != null) {
+      bool bound() =>
+          mounted &&
+          !busy &&
+          sameSelection &&
+          context.getInheritedWidgetOfExactType<ModelScope>() == scope &&
+          session == widget.session &&
+          session._selection == epoch &&
+          choice == target &&
+          chats.generation == generation &&
+          chats.current == thread &&
+          thread.draft == before &&
+          input.text == before;
+      if (!bound()) return;
+      final room = 8000 - before.length - (before.isEmpty ? 1 : 3);
+      final text = await pickPrompt(context, prompts(target), bound, room);
+      if (text != null && bound() && current(thread, before)) {
+        insertExcerpt(text);
+      }
+      return;
+    }
     if (action == StudyAction.effort) {
       bool canChange() =>
           mounted &&
@@ -836,18 +1004,138 @@ class _ChatState extends State<_Chat> {
       return;
     }
     if (action == StudyAction.tools) {
-      thread.continuous = false;
+      thread.taskTools = null;
       setState(() => thread.tools = !thread.tools);
       return;
     }
     if (action == StudyAction.continuous) {
       thread.tools = false;
-      setState(() => thread.continuous = true);
+      setState(() => thread.taskTools ??= TaskTool.defaults);
       return;
     }
     final excerpt = await studyExcerpt(context, action);
     if (!mounted || excerpt == null || busy || !current(thread, before)) return;
     insertExcerpt(excerpt);
+  }
+
+  Future<void> branchAt(int index) async {
+    final group = chats;
+    final thread = group.current;
+    final store = group.archive;
+    final before = input.text;
+    final selection = widget.session._selection;
+    bool valid() =>
+        mounted &&
+        chats == group &&
+        selection == widget.session._selection &&
+        current(thread, before) &&
+        index >= 0 &&
+        index < thread.history.length;
+    if (store == null || busy || !valid()) return;
+    final count = thread.history.length - index;
+    final focus = thread.history[index];
+    final approved = await showDialog<bool>(
+      context: context,
+      builder: (c) => AlertDialog(
+        scrollable: true,
+        title: const Text('从这里新建对话？'),
+        content: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(focus.question, maxLines: 2, overflow: TextOverflow.ellipsis),
+            const SizedBox(height: 12),
+            Text('复制到此为止的 $count 轮问答，沿用记忆开关。原对话和草稿会保留。'),
+            const SizedBox(height: 8),
+            const Text('新对话独立保存在本机。以后删除原对话时，副本也要单独删除。'),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(c),
+            child: const Text('取消'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(c, true),
+            child: const Text('新建分支'),
+          ),
+        ],
+      ),
+    );
+    if (approved != true ||
+        busy ||
+        !valid() ||
+        count != thread.history.length - index ||
+        focus != thread.history[index]) {
+      return;
+    }
+    final name = focus.question.trim().split('\n').first.characters.take(22);
+    final copy = _Conversation()
+      ..useNotes = thread.useNotes
+      ..customTitle = '分支 · 第 $count 轮 · $name'
+      ..history.addAll(thread.history.skip(index));
+    group.busy.value = true;
+    try {
+      group.remember();
+      await store.save([copy.archive(), ...group.snapshot]);
+      group.recent.insert(0, copy);
+    } catch (_) {
+      if (valid()) {
+        setState(() => error = '无法保存分支，请检查本机存储空间或历史容量。');
+      }
+      return;
+    } finally {
+      group.busy.value = false;
+    }
+    if (valid()) switchChat(copy);
+  }
+
+  Widget actionsFor(StudyTurn pair, int index) {
+    final thread = chats.current;
+    final epoch = widget.session._selection;
+    return ReplyActions(
+      question: pair.question,
+      answer: pair.answer,
+      branch: chats.archive == null ? null : () => branchAt(index),
+      draft: () => input.text,
+      current: () =>
+          mounted &&
+          !busy &&
+          epoch == widget.session._selection &&
+          current(thread, input.text) &&
+          thread.history.contains(pair),
+      append: (text) {
+        input.value = TextEditingValue(
+          text: text,
+          selection: TextSelection.collapsed(offset: text.length),
+        );
+        setState(() => error = null);
+      },
+    );
+  }
+
+  Future<void> chooseTaskTools() async {
+    if (!mounted || busy) return;
+    final session = widget.session;
+    final thread = chats.current;
+    final selected = thread.taskTools;
+    final draft = input.text;
+    final source = choice;
+    final generation = chats.generation;
+    final effort = thread.effortGeneration;
+    bool valid() =>
+        mounted &&
+        !busy &&
+        widget.session == session &&
+        choice == source &&
+        generation == chats.generation &&
+        effort == thread.effortGeneration &&
+        identical(thread.taskTools, selected) &&
+        current(thread, draft);
+    if (selected == null || !valid()) return;
+    FocusScope.of(context).unfocus();
+    final next = await pickTaskTools(context, selected);
+    if (next == null || next.isEmpty || !valid()) return;
+    setState(() => thread.taskTools = next);
   }
 
   void insertExcerpt(String excerpt) {
@@ -873,17 +1161,35 @@ class _ChatState extends State<_Chat> {
     if (chats.current.continuous) {
       final thread = chats.current;
       final selection = widget.session._selection;
+      final session = widget.session;
+      final source = choice;
+      final generation = chats.generation;
+      final effortGeneration = thread.effortGeneration;
+      final native = nativeTools;
       try {
+        // The web form covers this route while the user checks a source.
+        bool owns() =>
+            mounted &&
+            widget.session == session &&
+            ModelScope.of(context) == session &&
+            sameSelection &&
+            choice == source &&
+            widget.session._selection == selection &&
+            chats.generation == generation &&
+            thread.effortGeneration == effortGeneration &&
+            chats.current == thread &&
+            (!native || nativeTools) &&
+            input.text == question;
+        _taskCurrent = owns;
         task = AgentRun(
           question,
-          agentTools,
-          () =>
-              current(thread, question) &&
-              widget.session._selection == selection,
+          TaskTool.catalogue(thread.taskTools!),
+          () => owns() && current(thread, question),
+          nativeTools: native,
         );
         completed = null;
         chats.busy.value = true;
-        thread.continuous = false;
+        thread.taskTools = null;
         error = null;
       } on FormatException {
         error = '请精简到 1800 字以内，去掉链接和敏感内容。';
@@ -915,10 +1221,12 @@ class _ChatState extends State<_Chat> {
       thread.tools = false;
       return finish(thread, question, await useTool(thread, question));
     }
+    if (canStream) return streamReply(thread, question);
     ModelReply reply;
     try {
       final revision = _revision;
-      final sendApproved = await prepare(chats.prompt(question));
+      final prompt = chats.prompt(question);
+      final sendApproved = await prepare(prompt);
       if (!mounted ||
           sendApproved == null ||
           _revision != revision ||
@@ -926,7 +1234,8 @@ class _ChatState extends State<_Chat> {
           ModelScope.of(context) != widget.session ||
           !sameSelection ||
           input.text != question ||
-          ModalRoute.of(context)?.isCurrent != true) {
+          ModalRoute.of(context)?.isCurrent != true ||
+          prompt != chats.prompt(question)) {
         reply = (answer: null, error: 'denied');
       } else {
         reply = await sendApproved();
@@ -935,6 +1244,123 @@ class _ChatState extends State<_Chat> {
       reply = (answer: null, error: 'unavailable');
     }
     return finish(thread, question, reply);
+  }
+
+  bool get canStream =>
+      choice.account == null &&
+      widget.session.requestStream != null &&
+      widget.session.supportsStream?.call(choice.provider, choice.model) ==
+          true;
+
+  Future<void> streamReply(_Conversation thread, String question) async {
+    final revision = _revision;
+    final target = choice;
+    final session = widget.session;
+    final level = thread.selectedEffort;
+    final generation = thread.contextGeneration;
+    final prompt = chats.prompt(question);
+    bool valid() =>
+        mounted &&
+        _revision == revision &&
+        widget.session == session &&
+        choice == target &&
+        current(thread, question) &&
+        canStream &&
+        thread.contextGeneration == generation &&
+        session.providers.contains(target.provider) &&
+        thread.selectedEffort == level &&
+        (level == null || session._levels(target).contains(level));
+
+    ApprovedStream? handle;
+    try {
+      if (valid()) {
+        handle = await session.requestStream!(target, prompt, level);
+      }
+    } catch (_) {
+      return finish(thread, question, (answer: null, error: 'unavailable'));
+    }
+    final approved = handle;
+    if (approved == null || !valid() || prompt != chats.prompt(question)) {
+      approved?.stop();
+      return finish(thread, question, (answer: null, error: 'denied'));
+    }
+    final pending = ReplyDraft(question);
+    // Invalidate before stopping the host. A late callback must not release
+    // the busy state or replace the draft of a subsequent approved request.
+    void stop() {
+      if (stopReply != stop) return;
+      stopReply = null;
+      pending.status = '已停止 · 未完成';
+      chats.busy.value = false;
+      approved.stop();
+    }
+
+    final previous = thread.partial;
+    thread.partial = pending;
+    setState(() => stopReply = stop);
+    ModelReply reply;
+    try {
+      reply = await approved.start((text) {
+        if (stopReply != stop) return;
+        if (!valid()) return stop();
+        pending.answer.value = text;
+      });
+    } catch (_) {
+      reply = (answer: null, error: 'unavailable');
+    }
+    if (stopReply != stop) return;
+    if (!valid() || reply.error == 'stopped') return stop();
+    stopReply = null;
+    if (pending.answer.value.isEmpty &&
+        (reply.error == 'invalid' || reply.error == 'denied')) {
+      thread.partial = previous;
+      return finish(thread, question, (answer: null, error: reply.error));
+    }
+    if (reply.error != null || reply.answer == null) {
+      pending.status = '回答中断 · 未完成';
+      chats.busy.value = false;
+      return;
+    }
+    return finish(thread, question, reply, takeNext: true);
+  }
+
+  Widget followUp(_Conversation thread) {
+    final target = choice;
+    final stream = stopReply;
+    bool active() =>
+        mounted &&
+        sameSelection &&
+        choice == target &&
+        ModelScope.of(context) == widget.session &&
+        ModalRoute.isCurrentOf(context) == true &&
+        chats.current == thread &&
+        stopReply == stream &&
+        (stream != null || !busy) &&
+        !thread.continuous &&
+        !thread.tools;
+    return NextQuestion(
+      key: ValueKey((thread, stream)),
+      initial: thread.nextQuestion,
+      streaming: stream != null,
+      original: input,
+      save: (text) {
+        if (active()) thread.nextQuestion = text;
+      },
+      discard: () {
+        if (active()) setState(() => thread.nextQuestion = '');
+      },
+      insert: () {
+        if (!active() ||
+            busy ||
+            thread.draft.isNotEmpty ||
+            input.text.isNotEmpty) {
+          return;
+        }
+        thread.draft = thread.nextQuestion;
+        thread.nextQuestion = '';
+        refresh();
+      },
+    );
   }
 
   Future<ModelReply> useTool(_Conversation thread, String question) async {
@@ -958,11 +1384,21 @@ class _ChatState extends State<_Chat> {
   Future<void> finish(
     _Conversation thread,
     String question,
-    ModelReply reply,
-  ) async {
+    ModelReply reply, {
+    bool takeNext = false,
+  }) async {
     if (reply.answer case final text?) {
+      thread.partial = null;
       thread.history.insert(0, (question: question, answer: text));
-      thread.draft = '';
+      if (!takeNext || thread.draft == question) thread.draft = '';
+      // Only the live, successfully completed stream can promote a draft.
+      if (takeNext && thread.draft.isEmpty && current(thread, question)) {
+        if (thread.nextQuestion.trim().isNotEmpty) {
+          thread.draft = thread.nextQuestion;
+        }
+        thread.nextQuestion = '';
+        refresh();
+      }
       await chats.persist();
     } else {
       thread.error = switch (reply.error) {
@@ -976,10 +1412,65 @@ class _ChatState extends State<_Chat> {
     chats.busy.value = false;
   }
 
+  late bool Function() _taskCurrent;
+
+  bool get nativeTools {
+    final session = widget.session;
+    final effort = chats.current.selectedEffort;
+    return choice.provider == 'deepseek' &&
+        choice.model == 'deepseek-flash' &&
+        choice.account == null &&
+        effort == 'none' &&
+        session._levels(choice).contains(effort) &&
+        session.requestAgentTools != null &&
+        session.supportsAgentTools?.call(
+              choice.provider,
+              choice.model,
+              effort,
+            ) ==
+            true;
+  }
+
+  int _agentGrant = 0;
+
+  Future<AgentOperation?> prepareAgent(AgentRun run, AgentPlan plan) async {
+    final revision = _revision;
+    final grant = ++_agentGrant;
+    bool valid() =>
+        mounted &&
+        task == run &&
+        run.nativeTools &&
+        run.phase == RunPhase.planning &&
+        plan.goal == run.goal &&
+        plan.tools.length == run.tools.length &&
+        plan.tools.toSet().containsAll(run.tools.keys) &&
+        _revision == revision &&
+        grant == _agentGrant &&
+        _taskCurrent() &&
+        ModalRoute.isCurrentOf(context) == true;
+    if (!valid()) return null;
+    final approved = await widget.session.requestAgentTools!(
+      choice,
+      plan,
+      chats.current.selectedEffort,
+    );
+    if (approved == null || !valid()) return null;
+    var used = false;
+    return () async {
+      if (used || !valid()) return null;
+      used = true;
+      final decision = await approved();
+      return valid() ? decision : null;
+    };
+  }
+
   Widget active(AgentRun run) => AgentCard(
     key: ObjectKey(run),
+    current: _taskCurrent,
     run: run,
+    prepareTools: run.nativeTools ? (plan) => prepareAgent(run, plan) : null,
     prepare: (text) async {
+      if (run.nativeTools) return null;
       final send = await prepare(text);
       return send == null ? null : () async => (await send()).answer;
     },
@@ -997,6 +1488,14 @@ class _ChatState extends State<_Chat> {
   @override
   Widget build(BuildContext c) {
     final config = choice;
+    final showNext =
+        sameSelection &&
+        (stopReply != null ||
+            (!busy &&
+                !chats.current.tools &&
+                !chats.current.continuous &&
+                chats.current.nextQuestion.trim().isNotEmpty));
+    final pending = task == null ? chats.current.partial : null;
     final history = task == null
         ? chats.current.history
         : [(question: task!.goal, answer: ''), ...chats.current.history];
@@ -1057,6 +1556,7 @@ class _ChatState extends State<_Chat> {
                     onReset: busy ? null : () => changeModel(reset: true),
                   );
             final minHeight =
+                (showNext ? MediaQuery.textScalerOf(context).scale(132) : 0) +
                 (marker != null && compact ? 48 : 0) +
                 (chats.archive == null ? 90 : 186) +
                 MediaQuery.textScalerOf(context).scale(200);
@@ -1086,26 +1586,30 @@ class _ChatState extends State<_Chat> {
                       if (task != null)
                         const Text('本次不带入记忆。已发出的请求无法撤回。')
                       else if (chats.archive != null &&
+                          !chats.current.tools &&
                           !chats.current.continuous)
-                        Align(
-                          alignment: Alignment.centerLeft,
-                          child: FilterChip(
-                            avatar: const Icon(
-                              Icons.psychology_outlined,
-                              size: 18,
-                            ),
-                            label: const Text(
-                              '带入记忆和最近问答',
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                            selected: chats.current.useNotes,
-                            onSelected: busy ? null : (_) => toggleMemory(),
-                          ),
+                        ContextStrip(
+                          input,
+                          chats.current.mode,
+                          chats.current.useNotes,
+                          busy ? null : toggleMemory,
+                          busy ? null : preview,
                         ),
                       Expanded(
-                        child: ListView.builder(
+                        child: ReplyList(
                           key: ObjectKey(task),
-                          reverse: true,
+                          latest: pending == null
+                              ? null
+                              : PartialReply(
+                                  pending,
+                                  input,
+                                  retry:
+                                      busy ||
+                                          chats.current.tools ||
+                                          chats.current.continuous
+                                      ? null
+                                      : send,
+                                ),
                           itemCount: history.length,
                           itemBuilder: (_, i) => Column(
                             crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1124,11 +1628,13 @@ class _ChatState extends State<_Chat> {
                                 padding: const EdgeInsets.symmetric(
                                   vertical: 14,
                                 ),
-                                child: SelectableText(
+                                child: AnswerBody(
                                   history[i].answer,
-                                  style: const TextStyle(height: 1.55),
+                                  key: ObjectKey(history[i]),
                                 ),
                               ),
+                              if (!busy && history[i].answer.isNotEmpty)
+                                actionsFor(history[i], i),
                             ],
                           ),
                         ),
@@ -1146,22 +1652,38 @@ class _ChatState extends State<_Chat> {
                         Align(
                           alignment: Alignment.centerLeft,
                           child: InputChip(
-                            avatar: const Icon(Icons.build_outlined, size: 16),
+                            avatar: Icon(
+                              chats.current.continuous
+                                  ? Icons.tune
+                                  : Icons.build_outlined,
+                              size: 16,
+                            ),
                             label: Text(
                               chats.current.continuous
-                                  ? '连续任务 · 不带记忆'
+                                  ? '${nativeTools ? '多轮工具 · 已选' : '连续任务 · 工具'} '
+                                        '${chats.current.taskTools!.length}/${TaskTool.values.length} · 不带记忆'
                                   : '本轮工具 · 不带记忆',
                             ),
+                            tooltip: chats.current.continuous
+                                ? '选择本次任务可用工具'
+                                : null,
+                            onPressed:
+                                chats.current.continuous &&
+                                    !busy &&
+                                    sameSelection
+                                ? chooseTaskTools
+                                : null,
                             onDeleted: busy
                                 ? null
-                                : () => setState(
-                                    () => chats.current.tools =
-                                        chats.current.continuous = false,
-                                  ),
+                                : () => setState(() {
+                                    chats.current.tools = false;
+                                    chats.current.taskTools = null;
+                                  }),
                           ),
                         ),
                       if (marker != null && compact)
                         Align(alignment: Alignment.centerLeft, child: marker),
+                      if (showNext) followUp(chats.current),
                       VoiceComposer(
                         controller: input,
                         enabled: !busy,
@@ -1183,8 +1705,10 @@ class _ChatState extends State<_Chat> {
                             ],
                             Expanded(
                               child: TextField(
-                                key: ObjectKey(task),
-                                controller: task == null ? input : null,
+                                key: ObjectKey(task ?? stopReply),
+                                controller: task == null && stopReply == null
+                                    ? input
+                                    : null,
                                 readOnly: busy,
                                 autocorrect: false,
                                 // On Android, disabling suggestions also marks
@@ -1193,18 +1717,24 @@ class _ChatState extends State<_Chat> {
                                 minLines: 1,
                                 maxLines: 3,
                                 decoration: InputDecoration(
-                                  hintText: task == null
-                                      ? '输入要发给模型的问题'
-                                      : '连续任务中',
+                                  hintText: task != null
+                                      ? '连续任务中'
+                                      : stopReply != null
+                                      ? '正在回答…'
+                                      : '输入要发给模型的问题',
                                 ),
                               ),
                             ),
                           ],
                         ),
                         sendButton: IconButton.filled(
-                          tooltip: '核对发送',
-                          onPressed: busy ? null : send,
-                          icon: const Icon(Icons.arrow_upward),
+                          tooltip: stopReply == null ? '核对发送' : '停止生成',
+                          onPressed: stopReply ?? (busy ? null : send),
+                          icon: Icon(
+                            stopReply == null
+                                ? Icons.arrow_upward
+                                : Icons.stop_rounded,
+                          ),
                         ),
                       ),
                     ],
