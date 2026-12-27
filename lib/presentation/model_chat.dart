@@ -10,6 +10,7 @@ import 'chat_model_switch.dart';
 import 'cx_entry.dart';
 import 'design.dart';
 import 'effort_picker.dart';
+import 'message_search.dart';
 import 'model_picker.dart';
 import 'partial_reply.dart';
 import 'phone_control.dart';
@@ -661,6 +662,28 @@ class _ChatState extends State<_Chat> {
     chats.busy.value = false;
   }
 
+  Future<void> searchMessages() async {
+    final thread = chats.current;
+    final epoch = widget.session._selection;
+    final before = input.text;
+    final count = thread.history.length;
+    if (busy || count == 0) return;
+    final quote = await findChatMessage(
+      context,
+      thread.history,
+      8000 - before.length - (before.isEmpty ? 1 : 3),
+    );
+    if (quote == null ||
+        !mounted ||
+        busy ||
+        !current(thread, before) ||
+        epoch != widget.session._selection ||
+        thread.history.length != count) {
+      return;
+    }
+    insertExcerpt(quote);
+  }
+
   Future<void> showHistory() async {
     FocusScope.of(context).unfocus();
     chats.remember();
@@ -673,7 +696,21 @@ class _ChatState extends State<_Chat> {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            const Text('历史对话', style: rowTitle),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                const Flexible(child: Text('历史对话', style: rowTitle)),
+                if (chats.current.history.isNotEmpty)
+                  IconButton(
+                    tooltip: '查找当前对话',
+                    icon: const Icon(Icons.search_rounded),
+                    onPressed: () {
+                      Navigator.pop(c);
+                      searchMessages();
+                    },
+                  ),
+              ],
+            ),
             if (chats.archive != null)
               TextButton.icon(
                 icon: const Icon(Icons.manage_search),
