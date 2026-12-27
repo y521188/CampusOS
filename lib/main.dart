@@ -4,6 +4,7 @@ import 'bootstrap.dart';
 import 'presentation/design.dart';
 import 'presentation/home.dart';
 import 'presentation/model_chat.dart';
+import 'services/reasoning_options.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -30,6 +31,13 @@ Widget configuredCampusApp(
   ValueNotifier<ThemeMode> mode,
   ValueNotifier<CampusStyle> style,
 ) => ModelScope(
-  session: ModelSession(modelProviders(), approveModelText),
+  session: ModelSession(
+    modelProviders(),
+    approveModelText,
+    requestWithEffort: approveModelWithEffort,
+    reasoningLevels: reasoningLevels,
+    requestStream: approveModelStream,
+    supportsStream: supportsModelStream,
+  ),
   child: CampusApp(workspace: mobileWorkspace(), mode: mode, style: style),
 );
