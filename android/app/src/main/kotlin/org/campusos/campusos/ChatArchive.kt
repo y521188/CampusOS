@@ -31,7 +31,7 @@ internal class ChatArchive(host: Activity) {
         val active = MethodChannel(messenger, "org.campusos/chat-archive")
         channel = active
         active.setMethodCallHandler { call, result ->
-            if (call.method !in setOf("load", "save", "loadPrompts", "savePrompts")) {
+            if (call.method !in setOf("load", "save", "loadPrompts", "savePrompts", "loadTasks", "saveTasks")) {
                 return@setMethodCallHandler result.notImplemented()
             }
             try {
@@ -64,18 +64,43 @@ internal class ChatArchive(host: Activity) {
         // Different methods, files, keys and revisions. Old app versions
         // cannot lose templates by writing their v1 chat snapshots.
         val prompts = method == "loadPrompts" || method == "savePrompts"
-        val alias = if (prompts) "campusos.prompts.v1" else ALIAS
-        val limit = if (prompts) 320 * 1024 else ChatArchiveCipher.LIMIT
-        val cipher = ChatArchiveCipher(provider, model, account, prompts)
+        val tasks = method == "loadTasks" || method == "saveTasks"
+        val alias = when {
+            tasks -> TASK_KEY
+            prompts -> "campusos.prompts.v1"
+            else -> ALIAS
+        }
+        val limit = when {
+            tasks -> TaskArchive.LIMIT
+            prompts -> 320 * 1024
+            else -> ChatArchiveCipher.LIMIT
+        }
+        val cipher = ChatArchiveCipher(provider, model, account, prompts, tasks)
         val file = AtomicFile(File(app.noBackupFilesDir, cipher.name))
-        val previous = if (file.baseFile.exists() || File(file.baseFile.path + ".bak").exists()) {
-            file.openRead().use {
-                require(it.channel.size() in 29L..(limit + 28L))
-                it.readBytes()
-            }
-        } else null
+        val queue = ChatArchiveCipher(provider, model, account, tasks = true)
+        val journal = ChatArchiveCipher(provider, model, account, tasks = true, journal = true)
+        val taskFile = AtomicFile(File(app.noBackupFilesDir, queue.name))
+        val pending = AtomicFile(File(app.noBackupFilesDir, queue.name + ".pending"))
+        // The chat revision is the commit point. Resolve an interrupted
+        // deletion before exposing either archive, on the same serial worker.
+        fun recover() {
+            val blob = read(pending, TaskArchive.LIMIT + 128) ?: return
+            val chat = ChatArchiveCipher(provider, model, account)
+            val saved = checkNotNull(read(AtomicFile(File(app.noBackupFilesDir, chat.name)), ChatArchiveCipher.LIMIT))
+            val secret = key(TASK_KEY, false)
+            val entry = journal.open(blob, secret)
+            try {
+                TaskArchive.recover(entry, ChatArchiveCipher.digest(saved)) {
+                    write(taskFile, queue.seal(it, secret), current)
+                }
+                pending.delete()
+                check(read(pending, TaskArchive.LIMIT + 128) == null)
+            } finally { entry.fill(0) }
+        }
+        if (!prompts) recover()
+        val previous = read(file, limit)
         val revision = previous?.let { ChatArchiveCipher.digest(it) }.orEmpty()
-        if (method == "load" || method == "loadPrompts") {
+        if (method == "load" || method == "loadPrompts" || method == "loadTasks") {
             if (previous == null) return mapOf("revision" to revision)
             return mapOf("revision" to revision, "data" to cipher.open(previous, key(alias, false)))
         }
@@ -83,10 +108,45 @@ internal class ChatArchive(host: Activity) {
         require(args["revision"] == revision)
         val data = args["data"] as ByteArray
         require(data.size in 1..limit)
+        if (tasks) TaskArchive.validate(data)
         current.checkOpen()
         val local = key(alias, previous == null)
-        if (previous != null) cipher.open(previous, local).fill(0)
         val encrypted = cipher.seal(data, local)
+        val next = ChatArchiveCipher.digest(encrypted)
+        if (previous != null) {
+            val old = cipher.open(previous, local)
+            try {
+                if (method == "save") {
+                    val deleted = TaskArchive.removed(old, data)
+                    if (deleted.isNotEmpty()) {
+                        // Stage even an empty queue to invalidate stale writers.
+                        val snapshot = read(taskFile, TaskArchive.LIMIT)
+                        val secret = key(TASK_KEY, snapshot == null)
+                        val prior = snapshot?.let { queue.open(it, secret) }
+                        try {
+                            val entry = TaskArchive.prepare(revision, next, prior, deleted)
+                            try {
+                                write(pending, journal.seal(entry, secret), current)
+                            } finally { entry.fill(0) }
+                        } finally { prior?.fill(0) }
+                    }
+                }
+            } finally { old.fill(0) }
+        }
+        write(file, encrypted, current)
+        if (method == "save") recover()
+        return mapOf("revision" to next)
+    }
+
+    private fun read(file: AtomicFile, limit: Int): ByteArray? {
+        if (!file.baseFile.exists() && !File(file.baseFile.path + ".bak").exists()) return null
+        return file.openRead().use {
+            require(it.channel.size() in 29L..(limit + 28L))
+            it.readBytes()
+        }
+    }
+
+    private fun write(file: AtomicFile, encrypted: ByteArray, current: ChatArchiveSession) {
         current.checkOpen()
         val output = file.startWrite()
         try {
@@ -99,7 +159,6 @@ internal class ChatArchive(host: Activity) {
             throw e
         }
         check(file.readFully().contentEquals(encrypted))
-        return mapOf("revision" to ChatArchiveCipher.digest(encrypted))
     }
 
     private fun key(alias: String, create: Boolean): SecretKey {
@@ -115,6 +174,7 @@ internal class ChatArchive(host: Activity) {
     }
 
     private companion object {
+        const val TASK_KEY = "campusos.tasks.v1"
         const val ALIAS = "campusos.chats.v1"
         // One serializer across Activity recreation, with a bounded backlog.
         val worker = ThreadPoolExecutor(1, 1, 30L, TimeUnit.SECONDS, ArrayBlockingQueue(8))
