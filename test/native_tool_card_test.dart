@@ -159,14 +159,43 @@ void main() {
     },
   );
 
+  for (final target in [
+    (provider: 'qwen', model: 'qwen-plus', account: null),
+    (provider: 'kimi', model: 'kimi-k2.6', account: null),
+    (provider: 'deepseek', model: 'deepseek-v4-pro', account: null),
+  ]) {
+    testWidgets('uses the configured tools channel for $target', (t) async {
+      final grants = <Map>[];
+      final bus = t.binding.defaultBinaryMessenger;
+      const consent = MethodChannel('org.campusos/consent');
+      bus.setMockMethodCallHandler(consent, (call) async {
+        expect(call.method, 'confirmAgent');
+        grants.add(call.arguments as Map);
+        return null;
+      });
+      addTearDown(() => bus.setMockMethodCallHandler(consent, null));
+      final app = configuredCampusApp(
+        ValueNotifier(ThemeMode.light),
+        ValueNotifier(CampusStyle.simple),
+      ) as ModelScope;
+      await start(t, app, model: target);
+      expect(find.text('多轮工具模式'), findsOneWidget);
+      expect(grants.single['provider'], target.provider);
+      expect(grants.single['model'], target.model);
+      expect(grants.single['effort'], 'none');
+      expect(grants.single['mode'], 'agent');
+      expect(find.text('已暂停'), findsOneWidget);
+    });
+  }
+
   for (final (level, model, available, expected) in [
     (null, choice, true, null),
     ('高', choice, true, 'high'),
     ('关闭', choice, false, 'none'),
     (
       '关闭',
-      (provider: 'deepseek', model: 'deepseek-v4-flash', account: null),
-      true,
+      (provider: 'deepseek', model: 'unsupported', account: null),
+      false,
       'none',
     ),
   ]) {

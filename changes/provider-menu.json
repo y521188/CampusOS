@@ -1,0 +1,13 @@
+{
+  "feature": "provider-menu",
+  "type": "SEC",
+  "goal": "按当前服务商与模型的原生适配情况显示多轮工具入口",
+  "files": [
+    "lib/presentation/model_chat.dart",
+    "test/native_tool_card_test.dart"
+  ],
+  "visible": true,
+  "sensitive": true,
+  "acceptance": "在支持的模型明确关闭推理后显示原生多轮工具。默认档位、独立账号和不支持的模型继续使用文本任务，逐轮核对不变。",
+  "rollback": "按依赖逆序回退本次合并提交，已有对话和本机资料不受影响。"
+}
