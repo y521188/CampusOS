@@ -1,0 +1,13 @@
+{
+  "feature": "worktree-artifact-cleanup",
+  "type": "INFRA",
+  "goal": "逐个工作区回收临时构建产物，减少批量验证时的磁盘占用",
+  "files": [
+    "AGENTS.md",
+    "CONTRIBUTING.md"
+  ],
+  "visible": false,
+  "sensitive": true,
+  "acceptance": "明确每个工作区的清理时机、产物核验、路径限制、保留范围和清理后复查要求",
+  "rollback": "回退此次说明变更并保留历史清单"
+}
