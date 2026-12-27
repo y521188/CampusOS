@@ -1,4 +1,7 @@
+import 'dart:async';
+
 import 'external/model_api.dart';
+import 'services/agent_run.dart';
 import 'data/demo_tasks.dart';
 import 'external/demo_tutor.dart';
 import 'external/android_host.dart';
@@ -6,11 +9,25 @@ import 'external/portal.dart';
 import 'external/work_reader.dart';
 import 'monitoring/counters.dart';
 import 'services/campus_service.dart';
+import 'services/prompt_library.dart';
 import 'services/reasoning_options.dart';
+import 'services/task_queue.dart';
 import 'services/workspace.dart';
 
 StudyService demoStudy({DateTime Function()? clock}) =>
     StudyService(DemoTasks(clock ?? DateTime.now), DemoTutor(), Counters());
+
+TaskQueue pendingTasks(ApprovedModelChoice choice, Map<String, String> tools) =>
+    TaskQueue(
+      (revision, bytes) => AndroidHost.pendingTasks(
+        choice.provider,
+        choice.model,
+        choice.account,
+        revision,
+        bytes,
+      ),
+      tools,
+    );
 
 AccountService accounts(SessionHost host) =>
     AccountService(PlatformPortal(host), Counters());
@@ -18,6 +35,16 @@ AccountService accounts(SessionHost host) =>
 AccountService androidAccounts() => accounts(AndroidHost());
 
 Future<String> appearance([String? choice]) => AndroidHost.theme(choice);
+
+PromptLibrary promptLibrary(ApprovedModelChoice choice) => PromptLibrary(
+  (revision, data) => AndroidHost.prompts(
+    choice.provider,
+    choice.model,
+    choice.account,
+    revision,
+    data,
+  ),
+);
 
 Workspace mobileWorkspace() {
   final start = DateTime.now();
@@ -39,6 +66,38 @@ typedef ApprovedModelChoice = ({
   String? account,
 });
 typedef ApprovedModelReply = ({String? answer, String? error});
+typedef ApprovedModelStream = ({
+  Future<ApprovedModelReply> Function(void Function(String)) start,
+  void Function() stop,
+});
+
+bool supportsModelStream(String provider, String model) =>
+    provider == 'deepseek' &&
+    const {
+      'deepseek-flash',
+      'deepseek-v4-flash',
+      'deepseek-v4-pro',
+    }.contains(model);
+
+Future<ApprovedModelStream?> approveModelStream(
+  ApprovedModelChoice choice,
+  String text,
+  String? effort,
+) async {
+  final stream = AndroidModelStream();
+  final send = await _prepareModel(choice, text, effort, stream);
+  if (send == null) return null;
+  var started = false;
+  Future<ApprovedModelReply> start(void Function(String) onText) async {
+    if (started) return (answer: null, error: 'denied');
+    started = true;
+    stream.onText = onText;
+    final reply = await send();
+    return stream.stopped ? (answer: null, error: 'stopped') : reply;
+  }
+
+  return (start: start, stop: stream.stop);
+}
 
 Future<Future<ApprovedModelReply> Function()?> approveModelText(
   ApprovedModelChoice choice,
@@ -54,9 +113,11 @@ Future<Future<ApprovedModelReply> Function()?> approveModelWithEffort(
 Future<Future<ApprovedModelReply> Function()?> _prepareModel(
   ApprovedModelChoice choice,
   String text,
-  String? effort,
-) async {
+  String? effort, [
+  AndroidModelStream? stream,
+]) async {
   if (!modelProviders().contains(choice.provider) ||
+      stream != null && !supportsModelStream(choice.provider, choice.model) ||
       effort != null &&
           !reasoningLevels(choice.provider, choice.model).contains(effort)) {
     return () async => (answer: null, error: 'invalid');
@@ -70,9 +131,11 @@ Future<Future<ApprovedModelReply> Function()?> _prepareModel(
       question,
       account,
       effort: effort,
+      stream: stream != null,
     ),
     account: choice.account,
     effort: effort,
+    stream: stream,
   );
   try {
     final send = await api.prepare(text);
@@ -87,4 +150,106 @@ Future<Future<ApprovedModelReply> Function()?> _prepareModel(
     if (error == ApiFailure.denied) return null;
     return () async => (answer: null, error: error.name);
   }
+}
+
+/// Tool turns with thinking enabled would require replaying private
+/// reasoning. Only an explicit opt-out on this verified model is eligible.
+bool supportsAgentTools(String provider, String model, String? effort) =>
+    provider == 'deepseek' && model == 'deepseek-flash' && effort == 'none';
+
+Future<AgentOperation?> approveAgentTools(
+  ApprovedModelChoice choice,
+  AgentPlan plan,
+  String? effort,
+) async {
+  if (choice.account != null ||
+      !supportsAgentTools(choice.provider, choice.model, effort)) {
+    return null;
+  }
+  final enabled = plan.tools.toSet();
+  const known = {'ask', 'calculate', 'document', 'read_page', 'search'};
+  if (enabled.isEmpty ||
+      enabled.length != plan.tools.length ||
+      !known.containsAll(enabled) ||
+      enabled.contains('search') != enabled.contains('read_page') ||
+      plan.calls.any((entry) => !enabled.contains(entry.tool)) ||
+      plan.calls.length > AgentRun.maxSteps ||
+      plan.calls.length == AgentRun.maxSteps && !plan.finalOnly ||
+      plan.revisions.length > AgentRun.maxRevisions ||
+      plan.revisions.any((s) => !AgentRun.validRevisionText(s)) ||
+      plan.goal.isEmpty ||
+      plan.goal.length > 1800) {
+    throw const FormatException();
+  }
+  // Capture a flat snapshot before the first await. Native code validates
+  // and reconstructs the request and verifies the same fields after approval.
+  final fields = <String, String>{
+    'provider': choice.provider,
+    'model': choice.model,
+    'effort': effort!,
+    'allowed': (enabled.toList()..sort()).join(','),
+    'question': plan.goal,
+    'mode': plan.finalOnly ? 'agentFinal' : 'agent',
+    'feedback': ?plan.feedback,
+    for (final (i, text) in plan.revisions.indexed) 'revision$i': text,
+    for (final (i, call) in plan.calls.indexed) ...{
+      'id$i': call.id,
+      'name$i': call.tool,
+      'value$i': call.argument,
+      'result$i': call.result,
+    },
+  };
+  final snapshot = Map<String, String>.unmodifiable(fields);
+  final receipt = await AndroidHost.confirmAgent(snapshot);
+  if (receipt == null) return null;
+  if (!RegExp(r'^[a-zA-Z0-9_-]{8,128}$').hasMatch(receipt) ||
+      fields.values.any((s) => s.contains(receipt))) {
+    throw const FormatException();
+  }
+  var spent = false, cancelled = false, finished = false;
+  void cancel() {
+    if (finished || cancelled) return;
+    cancelled = true;
+    unawaited(AndroidHost.stopAgent(receipt));
+  }
+
+  plan.onCancel(cancel);
+  if (cancelled) return null;
+  return () async {
+    if (spent || cancelled) return null;
+    spent = true;
+    final Map<String, String>? reply;
+    try {
+      reply = await AndroidHost.approvedAgentPost({
+        ...snapshot,
+        'key': receipt,
+      });
+    } on TimeoutException {
+      cancel();
+      rethrow;
+    } finally {
+      finished = true;
+    }
+    if (cancelled || reply == null) return null;
+    if (reply.values.any((v) => v.contains(receipt))) {
+      throw const FormatException();
+    }
+    if (reply.length == 1 && reply.containsKey('answer')) {
+      return (answer: reply['answer'], id: null, tool: null, argument: null);
+    }
+    if (!enabled.contains(reply['name']) ||
+        plan.finalOnly ||
+        reply.length != 3 ||
+        reply['id'] == null ||
+        reply['name'] == null ||
+        reply['value'] == null) {
+      throw const FormatException();
+    }
+    return (
+      answer: null,
+      id: reply['id'],
+      tool: reply['name'],
+      argument: reply['value'],
+    );
+  };
 }

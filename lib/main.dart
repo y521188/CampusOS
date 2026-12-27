@@ -31,11 +31,16 @@ Widget configuredCampusApp(
   ValueNotifier<ThemeMode> mode,
   ValueNotifier<CampusStyle> style,
 ) => ModelScope(
+  prompts: promptLibrary,
   session: ModelSession(
     modelProviders(),
     approveModelText,
     requestWithEffort: approveModelWithEffort,
     reasoningLevels: reasoningLevels,
+    requestStream: approveModelStream,
+    supportsStream: supportsModelStream,
+    requestAgentTools: approveAgentTools,
+    supportsAgentTools: supportsAgentTools,
   ),
   child: CampusApp(workspace: mobileWorkspace(), mode: mode, style: style),
 );

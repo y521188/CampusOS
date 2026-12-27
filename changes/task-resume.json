@@ -1,0 +1,13 @@
+{
+  "feature": "task-resume",
+  "type": "SEC",
+  "goal": "保存连续任务中已核对的步骤并在新会话中恢复为暂停状态",
+  "files": [
+    "lib/services/agent_run.dart",
+    "test/task_resume_test.dart"
+  ],
+  "visible": false,
+  "sensitive": true,
+  "acceptance": "恢复保留原任务范围、请求预算和已核对的资料。不保存授权、未执行提案和网址。仅在用户重新核对后执行。拒绝敏感内容、损坏记录与缺失工具。",
+  "rollback": "回退本次合并提交"
+}
