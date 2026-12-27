@@ -28,6 +28,7 @@ typedef AgentPlan = ({
   String? feedback,
   List<AgentExchange> calls,
   bool finalOnly,
+  void Function(void Function()) onCancel,
 });
 typedef AgentDecision = ({
   String? answer,
@@ -83,6 +84,7 @@ final class AgentRun {
   final _used = <(String, String)>{};
   String? _feedback;
   int _generation = 0, _requests = 0;
+  void Function()? _cancel;
   RunPhase _phase = RunPhase.ready;
   RunIssue? _issue;
   Proposal? _proposal;
@@ -151,6 +153,16 @@ final class AgentRun {
     return out.toString();
   }
 
+  void _cancelPending() {
+    final cancel = _cancel;
+    _cancel = null;
+    try {
+      cancel?.call();
+    } catch (_) {
+      // Even if the host has gone away, this generation stays retired.
+    }
+  }
+
   void stop([RunIssue? reason]) {
     _revisions.clear();
     _calls.clear();
@@ -162,6 +174,7 @@ final class AgentRun {
     _proposal = null;
     _results.clear();
     _used.clear();
+    _cancelPending();
   }
 
   static bool validRevisionText(String text) {
@@ -204,6 +217,7 @@ final class AgentRun {
     _issue = reason;
     _proposal = null;
     _phase = RunPhase.paused;
+    _cancelPending();
   }
 
   bool _active(int id) {
@@ -220,6 +234,7 @@ final class AgentRun {
   // Preserve each complete call, even when its already-screened result
   // must be shortened. The native verifier checks the same 8,000-unit budget.
   AgentPlan _packet(RunIssue? reason) {
+    final generation = _generation;
     var room = 8000 - goal.length;
     for (final text in _revisions) {
       room -= text.length;
@@ -256,6 +271,16 @@ final class AgentRun {
         _ => reason?.name,
       },
       finalOnly: _results.length >= maxSteps || _requests >= maxRequests - 1,
+      onCancel: (cancel) {
+        // A stale approval must revoke its own receipt, never the new one.
+        if (_generation != generation ||
+            _phase != RunPhase.planning ||
+            _cancel != null) {
+          cancel();
+        } else {
+          _cancel = cancel;
+        }
+      },
     );
   }
 
@@ -384,6 +409,8 @@ final class AgentRun {
       if (_active(id)) pause(RunIssue.malformed);
     } catch (_) {
       if (_active(id)) pause(RunIssue.unavailable);
+    } finally {
+      if (_generation == id) _cancel = null;
     }
   }
 

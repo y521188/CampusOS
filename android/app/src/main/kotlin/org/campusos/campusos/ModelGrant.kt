@@ -13,6 +13,12 @@ internal class ModelGrant(private val now: () -> Long) {
         active?.let { if (it.id == id && it.request.stream) revoke() }
     }
 
+    fun stopAgent(id: Any?) {
+        val ticket = active ?: return
+        val mode = ticket.study?.input?.get("mode")
+        if (id == ticket.id && (mode == "agent" || mode == "agentFinal")) revoke()
+    }
+
     fun approve(request: Request, secret: String, study: Study? = null): String? {
         revoke()
         if (study != null && (request.stream || request.effort != null)) return null

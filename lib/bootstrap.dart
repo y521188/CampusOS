@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'external/model_api.dart';
 import 'services/agent_run.dart';
 import 'data/demo_tasks.dart';
@@ -7,6 +9,7 @@ import 'external/portal.dart';
 import 'external/work_reader.dart';
 import 'monitoring/counters.dart';
 import 'services/campus_service.dart';
+import 'services/prompt_library.dart';
 import 'services/reasoning_options.dart';
 import 'services/workspace.dart';
 
@@ -19,6 +22,16 @@ AccountService accounts(SessionHost host) =>
 AccountService androidAccounts() => accounts(AndroidHost());
 
 Future<String> appearance([String? choice]) => AndroidHost.theme(choice);
+
+PromptLibrary promptLibrary(ApprovedModelChoice choice) => PromptLibrary(
+  (revision, data) => AndroidHost.prompts(
+    choice.provider,
+    choice.model,
+    choice.account,
+    revision,
+    data,
+  ),
+);
 
 Workspace mobileWorkspace() {
   final start = DateTime.now();
@@ -180,15 +193,31 @@ Future<AgentOperation?> approveAgentTools(
       fields.values.any((s) => s.contains(receipt))) {
     throw const FormatException();
   }
-  var spent = false;
+  var spent = false, cancelled = false, finished = false;
+  void cancel() {
+    if (finished || cancelled) return;
+    cancelled = true;
+    unawaited(AndroidHost.stopAgent(receipt));
+  }
+
+  plan.onCancel(cancel);
+  if (cancelled) return null;
   return () async {
-    if (spent) return null;
+    if (spent || cancelled) return null;
     spent = true;
-    final reply = await AndroidHost.approvedAgentPost({
-      ...snapshot,
-      'key': receipt,
-    });
-    if (reply == null) return null;
+    final Map<String, String>? reply;
+    try {
+      reply = await AndroidHost.approvedAgentPost({
+        ...snapshot,
+        'key': receipt,
+      });
+    } on TimeoutException {
+      cancel();
+      rethrow;
+    } finally {
+      finished = true;
+    }
+    if (cancelled || reply == null) return null;
     if (reply.values.any((v) => v.contains(receipt))) {
       throw const FormatException();
     }
