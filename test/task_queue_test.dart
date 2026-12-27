@@ -152,6 +152,109 @@ void main() {
     },
   );
 
+  test('first clear loads the queue and preserves unrelated rows', () async {
+    final disk = _Storage();
+    final writer = disk.queue();
+    await writer.track(_chat, null, _run()).save();
+    final kept = writer.track(_other, 'high', _run());
+    await kept.save();
+    await disk.queue().clear(chat: _chat);
+    expect((await disk.queue().load()).single.id, kept.id);
+    await disk.queue().clear();
+    expect(await disk.queue().load(), isEmpty);
+    expect(disk.writes, 4);
+  });
+
+  test('per-chat clear retires only that chat while saves wait', () async {
+    final disk = _Storage()..beforeSave = Completer<void>();
+    final queue = disk.queue();
+    final retired = queue.track(_chat, null, _run());
+    final other = queue.track(_other, null, _run());
+    final clearing = queue.clear(chat: _chat);
+    final blocked = expectLater(retired.save(), throwsStateError);
+    final saving = other.save();
+    disk.beforeSave!.complete();
+    await Future.wait([clearing, blocked, saving]);
+    expect((await disk.queue().load()).single.id, other.id);
+    final fresh = queue.track(_chat, null, _run());
+    await fresh.save();
+    await expectLater(retired.save(), throwsStateError);
+    expect((await queue.load()).map((r) => r.id), [other.id, fresh.id]);
+    final pending = queue.track(_other, null, _run());
+    await queue.clear();
+    await expectLater(pending.save(), throwsStateError);
+    expect(await disk.queue().load(), isEmpty);
+  });
+
+  test('stale clear requires an explicit reload before retry', () async {
+    final disk = _Storage();
+    final stale = disk.queue();
+    await stale.load();
+    await disk.queue().track(_other, null, _run()).save();
+    await expectLater(stale.clear(), throwsStateError);
+    await expectLater(stale.clear(), throwsStateError);
+    expect(disk.writes, 1);
+    expect((await stale.load()).single.chat, _other);
+    await stale.clear();
+    expect(await disk.queue().load(), isEmpty);
+  });
+
+  test('failed initial read retires the binding without a write', () async {
+    final queue = TaskQueue((_, _) async => throw StateError('io'), _tools);
+    final old = queue.track(_chat, null, _run());
+    await Future<void>.delayed(Duration.zero);
+    await expectLater(old.save(), throwsStateError);
+  });
+
+  test('track pins the revision before the first explicit load', () async {
+    final disk = _Storage();
+    final old = disk.queue().track(_chat, null, _run());
+    await disk.queue().clear();
+    await expectLater(old.save(), throwsStateError);
+    expect(await disk.queue().load(), isEmpty);
+  });
+
+  test('reload cannot rebase a pending save across a remote clear', () async {
+    final disk = _Storage();
+    final queue = disk.queue();
+    await queue.load();
+    final old = queue.track(_chat, null, _run());
+    await disk.queue().clear();
+    expect(await queue.load(), isEmpty);
+    await expectLater(old.save(), throwsStateError);
+    expect(disk.writes, 1);
+  });
+
+  test('resume rechecks the session on read and on approval', () async {
+    final disk = _Storage();
+    await disk.queue().track(_chat, null, _run()).save();
+    var active = true;
+    var invalidate = false;
+    final queue = TaskQueue((rev, data) async {
+      if (invalidate) active = false;
+      return disk.open(rev, data);
+    }, _tools);
+    final item = (await queue.load()).single;
+    Future<TaskBinding> resume() => queue.resume(
+      item,
+      chat: _chat,
+      effort: null,
+      nativeTools: false,
+      current: () => active,
+    );
+    invalidate = true;
+    await expectLater(resume(), throwsStateError);
+    invalidate = false;
+    active = true;
+    final run = (await resume()).run;
+    expect(run.proposal, isNull);
+    await run.plan((_) async => () async => 'USE calculate\n2+3');
+    active = false;
+    await run.confirm(run.proposal!, () => fail('expired session'));
+    expect(run.issue, RunIssue.changed);
+    expect(disk.writes, 1);
+  });
+
   test('one writer cannot resurrect a task another engine deleted', () async {
     final disk = _Storage();
     final queue = disk.queue();
@@ -194,6 +297,7 @@ void main() {
       final disk = _Storage()
         ..revision = 'opaque'
         ..bytes = utf8.encode('{"v":1,"secret":"value"}');
+      await expectLater(disk.queue().clear(), throwsFormatException);
       final queue = disk.queue();
       await expectLater(queue.load(), throwsFormatException);
       await expectLater(

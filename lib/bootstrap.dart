@@ -152,10 +152,12 @@ Future<Future<ApprovedModelReply> Function()?> _prepareModel(
   }
 }
 
-/// Tool turns with thinking enabled would require replaying private
-/// reasoning. Only an explicit opt-out on this verified model is eligible.
+/// Tool turns with thinking enabled can require replaying private reasoning.
+/// Enable only explicit opt-out on verified provider/model pairs.
 bool supportsAgentTools(String provider, String model, String? effort) =>
-    provider == 'deepseek' && model == 'deepseek-flash' && effort == 'none';
+    effort == 'none' &&
+    nativeToolModels[provider]?.contains(model) == true &&
+    reasoningLevels(provider, model).contains(effort);
 
 Future<AgentOperation?> approveAgentTools(
   ApprovedModelChoice choice,
