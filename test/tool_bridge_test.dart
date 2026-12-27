@@ -119,7 +119,10 @@ void main() {
       ('qwen', 'qwen-max', 'none'),
       ('qwen', 'qwen-plus', null),
       ('bailianPlan', 'qwen-plus', 'none'),
-      ('openai', 'gpt-5.4', 'none'),
+      ('openai', 'gpt-5.4', null),
+      ('openai', 'gpt-5.4', 'low'),
+      ('openai', 'gpt-5.4-pro', 'none'),
+      ('openRouter', 'gpt-5.4', 'none'),
     ]) {
       expect(supportsAgentTools(provider, id, level), isFalse);
       expect(
@@ -204,6 +207,45 @@ void main() {
           '{"model":"$model","messages":[{"role":"user","content":"报价"}],$suffix}',
         );
       }
+    }
+  });
+
+  test('Responses keeps the function call id and requires another grant to return its result', () async {
+    for (final id in ['gpt-5.4', 'gpt-5.4-2026-03-05']) {
+      events.clear();
+      run = AgentRun('计算', {'calculate': '计算'}, () => true, nativeTools: true);
+      Future<AgentOperation?> approve(AgentPlan plan) => approveAgentTools(
+        (provider: 'openai', model: id, account: null),
+        plan,
+        'none',
+      );
+      messenger.setMockMethodCallHandler(model, (call) async {
+        events.add(call);
+        return events.length == 2
+            ? {'id': 'call_real', 'name': 'calculate', 'value': '2+2'}
+            : {'answer': '结果 4'};
+      });
+      await run.planTools(approve);
+      await run.confirm(run.proposal!, () async => '4');
+      expect(events, hasLength(2));
+      await run.planTools(approve);
+      expect(events[2].arguments, {
+        'provider': 'openai',
+        'model': id,
+        'effort': 'none',
+        'mode': 'agent',
+        'question': '计算',
+        'allowed': 'calculate',
+        'id0': 'call_real',
+        'name0': 'calculate',
+        'value0': '2+2',
+        'result0': '4',
+      });
+      expect(events.last.arguments, {
+        ...events[2].arguments as Map,
+        'key': 'fixture-grant-3',
+      });
+      expect(run.answer, '结果 4');
     }
   });
 
