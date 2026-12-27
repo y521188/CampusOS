@@ -2,14 +2,44 @@
 
 每个 Agent 在独立 worktree 中工作。前端先确认方案，再开发。当前由所有者在本地验收自己的修改。其他贡献者的所有 PR 都需所有者在 GitHub 确认。不要让 Agent 使用所有者的 GitHub 会话代批。
 
+每完成一个可验证步骤即运行相应本地测试并 Commit，里程碑及时 Push。目标完成且整体验证通过后立即 Push、提 PR，不积压、不等再次催促。已批准的界面按原方案实施，范围变化重新确认，展示截图和行为并取得实际验收。主 Agent 持续推动评审、修复、同步和合并，直到核实 Squash 提交和对应主线 CI 成功。缺少验收、人工合并或检查失败时如实报阻塞，继续独立工作。结束时逐个核对本任务 worktree 的 git status -sb、未推送提交和远程 PR，报告链接及残留。
+
+## 本地任务目录与收尾
+
+从任一工作区用 `git rev-parse --path-format=absolute --git-common-dir` 找到共享的 `.git`，核对其父目录是 `git worktree list --porcelain` 中的主工作区。所有本机任务都以该目录为项目根。路径不明、越界、含符号链接或目录联接等重解析点时停止并报告，不得改用项目外的路径。
+
+| 项目根下的路径 | 用途 |
+| --- | --- |
+| `.campus/tasks/<id>/work` | 独立开发工作区。同任务需要的可信主线、验证或预览工作区分别放在同级的 `main`、`verify`、`preview` 等目录 |
+| `.campus/tasks/<id>/tmp`、`logs` | 临时脚本、补丁、测试数据、专用模拟器及日志。构建工具的默认输出可留在本任务工作区内 |
+| `.campus/archive/<id>/` | 需保留的安装包、校验值、截图、验收报告及恢复资料。按版本分开保存，勿覆盖旧文件 |
+
+任务标识只用小写英文、数字和短横线，必须新建且独占，禁止直接拼接分支名或 PR 输入。创建前检查路径及 Git 忽略规则。下例在干净的主工作区根目录运行，临时目录设置仅对任务进程及子进程生效。
+
 ~~~sh
-git fetch origin
-git worktree add -b be/task-order ../campus-task-order origin/main
-cd ../campus-task-order
+set -eu
+test -d .git
+git check-ignore -q -- .campus/tasks/task-order/work
+task="$(git rev-parse --show-toplevel)/.campus/tasks/task-order"
+mkdir -p .campus/tasks
+mkdir "$task"
+mkdir "$task/tmp" "$task/logs"
+export TMPDIR="$task/tmp" TMP="$task/tmp" TEMP="$task/tmp"
+git fetch origin main
+git worktree add --no-track -b be/task-order "$task/work" origin/main
+cd "$task/work"
 git config core.hooksPath .githooks
 ~~~
 
-每完成一个可验证步骤即运行相应本地测试并 Commit，里程碑及时 Push。目标完成且整体验证通过后立即 Push、提 PR，不积压、不等再次催促。已批准的界面按原方案实施，范围变化重新确认，展示截图和行为并取得实际验收。主 Agent 持续推动评审、修复、同步和合并，直到核实 Squash 提交和对应主线 CI 成功。缺少验收、人工合并或检查失败时如实报阻塞，继续独立工作。结束时逐个核对本任务 worktree 的 git status -sb、未推送提交和远程 PR，报告链接及残留。
+所有可配置的任务输出都指向上述位置，禁止另写桌面、下载目录、系统临时目录、盘符根目录或仓库旁。工具无法重定向的临时文件须记录位置并在用后核查。保留 Git 元数据、受信任审核目录、凭据与共享 SDK、依赖缓存的既定位置。不得把密钥复制进项目、强制提交本地资料或把工作区混入交付包。
+
+Windows 中文路径下，在首次 Android 构建前为本任务的 Java 和 Gradle 进程设置 `-Dfile.encoding=UTF-8`，避免 CMake 生成的 JSON 编码不一致。仅调整当前任务的 `JAVA_TOOL_OPTIONS` 和 `GRADLE_OPTS`，保留其他选项，不修改系统设置。
+
+1. 每次验证或打包结束就核对产物，先把需留存的文件保存到归档区，核验副本、校验值和报告引用。只删除路径和归属已核实、进程已退出且不再需要的本任务临时文件和可再生成缓存。中断时保留恢复资料。
+2. 任务完成后从工作区外逐个核对 `git worktree list --porcelain`、分支、提交、推送状态及 `git status --short --ignored --untracked-files=all`。仅对本任务创建、已停用、无锁、无独有提交、无本地改动及未跟踪或忽略文件的临时工作区使用 `git worktree remove`。开发工作区还须确认 PR 已合并且对应主线 CI 通过。
+3. 禁止强制移除、递归清空整个目录或用全局清扫命令。仅移除本任务留下的空目录，保留分支。待评审、待验收、仍在使用或归属不清的内容原位保留。结束时复查 Git 状态和归档，报告清理结果、保留路径及原因。
+
+## 变更清单
 
 在 changes/ 下新增唯一文件，例如 changes/task-order.json。旧清单不能修改。files 必须按字典序列出相对 main 的全部变更路径，含测试和删除的文件，不含清单自身。重命名按删除和新增列出。不要将另一个无关目标塞进同一份清单。
 
