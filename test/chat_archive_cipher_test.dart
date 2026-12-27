@@ -120,6 +120,26 @@ fun main() {
     check(kept.decodeToString().contains("chat-105-1"))
     check(!kept.decodeToString().contains("chat-101-0"))
     TaskArchive.validate(TaskArchive.without(null, removed))
+    val before = "a".repeat(64)
+    val after = "b".repeat(64)
+    val journal = ChatArchiveCipher("cloudflare", "example", "a".repeat(32), tasks = true, journal = true)
+    val pending = journal.seal(TaskArchive.prepare(before, after, bytes, removed), key)
+    check(runCatching { tasks.open(pending, key) }.isFailure)
+    fun resume(rev: String, write: (ByteArray) -> Unit) =
+        TaskArchive.recover(journal.open(pending, key), rev, write)
+    var disk = sealed
+    resume(before) { error("chat write did not commit") }
+    check(tasks.open(disk, key).contentEquals(bytes))
+    check(runCatching { resume(after) { error("interrupted queue write") } }.isFailure)
+    check(runCatching { resume("c".repeat(64)) { disk = it } }.isFailure)
+    check(disk.contentEquals(sealed))
+    repeat(2) {
+        resume(after) { disk = tasks.seal(it, key) }
+        check(!disk.contentEquals(sealed) && tasks.open(disk, key).contentEquals(kept))
+    }
+    TaskArchive.recover(TaskArchive.prepare(before, after, null, removed), after) {
+        check(it.contentEquals(TaskArchive.without(null, removed)))
+    }
     for (bad in listOf(encode(first, first),
         encode(task("chat-101-0", "c", "session_id abc")),
         encode(task("chat-101-0", "c", "https://example.invalid/")),
