@@ -1,4 +1,3 @@
-import 'dart:async';
 import 'dart:convert';
 import 'dart:math';
 
@@ -219,8 +218,8 @@ final class TaskQueue {
   }
 
   TaskBinding track(String chat, String? effort, AgentRun run) {
-    // Pin the first revision now, before another engine can clear the queue.
-    if (_revision == null) unawaited(_serial(_read));
+    // Pin now. On error _read invalidates pending bindings, so save fails.
+    if (_revision == null) _serial(_read).ignore();
     final id = List.generate(
       16,
       (_) => _random.nextInt(256).toRadixString(16).padLeft(2, '0'),

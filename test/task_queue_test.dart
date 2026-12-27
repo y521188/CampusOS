@@ -199,6 +199,13 @@ void main() {
     expect(await disk.queue().load(), isEmpty);
   });
 
+  test('failed initial read retires the binding without a write', () async {
+    final queue = TaskQueue((_, _) async => throw StateError('io'), _tools);
+    final old = queue.track(_chat, null, _run());
+    await Future<void>.delayed(Duration.zero);
+    await expectLater(old.save(), throwsStateError);
+  });
+
   test('track pins the revision before the first explicit load', () async {
     final disk = _Storage();
     final old = disk.queue().track(_chat, null, _run());
