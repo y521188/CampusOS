@@ -1,0 +1,13 @@
+{
+  "feature": "evidence-check",
+  "type": "SEC",
+  "goal": "对回答按句核对数字和引文，并校验独立模型意见的资料出处",
+  "files": [
+    "lib/services/evidence_check.dart",
+    "test/evidence_check_test.dart"
+  ],
+  "visible": false,
+  "sensitive": true,
+  "acceptance": "来源编号、完整原文、具体数值和引语一致才能展示模型支持意见。无来源、冲突、缺项和截断有明确状态，禁止推定真实操作。",
+  "rollback": "按依赖逆序回退接入该能力的变更，再回退本次合并提交。"
+}
