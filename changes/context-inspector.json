@@ -1,0 +1,14 @@
+{
+  "feature": "context-inspector",
+  "type": "SEC",
+  "goal": "在记忆开关旁预览本次发送的上下文用量、来源和原文，按对话选择本机压缩或检索",
+  "files": [
+    "lib/presentation/context_preview.dart",
+    "lib/presentation/model_chat.dart",
+    "test/context_preview_test.dart"
+  ],
+  "visible": true,
+  "sensitive": true,
+  "acceptance": "默认策略不变。预览标明省略原因和摘录，普通和流式发送前重新核对，敏感问题不带记忆。切换模型或对话时隔离选择，任务和单次工具不带入预览。",
+  "rollback": "回退本次合并提交"
+}
