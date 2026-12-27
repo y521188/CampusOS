@@ -29,6 +29,7 @@ enum StudyAction {
   model,
   prompt,
   parallel,
+  autoCheck,
 }
 
 Future<StudyAction?> studyActions(
@@ -39,6 +40,7 @@ Future<StudyAction?> studyActions(
   WidgetBuilder? effortTile,
   bool prompts = false,
   bool parallel = false,
+  bool? autoCheck,
 }) => showModalBottomSheet<StudyAction>(
   context: context,
   isScrollControlled: true,
@@ -93,6 +95,14 @@ Future<StudyAction?> studyActions(
               title: const Text('并行任务'),
               subtitle: const Text('分成 2 至 3 项独立分析，可汇总结果'),
               onTap: () => Navigator.pop(c, StudyAction.parallel),
+            ),
+          if (autoCheck != null)
+            SwitchListTile(
+              secondary: const Icon(Icons.fact_check_outlined),
+              title: const Text('完成后核验'),
+              subtitle: const Text('仅本次对话。每次模型核验仍需确认，可能另计费。'),
+              value: autoCheck,
+              onChanged: (_) => Navigator.pop(c, StudyAction.autoCheck),
             ),
         ],
       ),

@@ -91,7 +91,8 @@ abstract class WorkerPanel<T extends StatefulWidget> extends State<T> {
 }
 
 class ParallelPanel extends StatefulWidget {
-  const ParallelPanel(this.host, this.draft, {super.key});
+  const ParallelPanel(this.host, this.draft, {super.key, this.review});
+  final Widget Function(ParallelRun)? review;
   final WorkerRoute host;
   final String draft;
   @override
@@ -284,6 +285,7 @@ class _ParallelState extends WorkerPanel<ParallelPanel> {
       const SizedBox(height: 16),
       Text('汇总', style: Theme.of(context).textTheme.titleMedium),
       SelectableText(text),
+      if (widget.review case final review?) review(run),
     ] else ...[
       if (run.summaryPhase == WorkerPhase.failed) const Text('汇总未完成，可再次核对。'),
       FilledButton.tonal(
