@@ -101,6 +101,7 @@ internal class ModelGrant(private val now: () -> Long) {
             fun supportsAgent(provider: String, model: String) = when (provider) {
                 "deepseek" -> model in setOf("deepseek-flash", "deepseek-v4-flash", "deepseek-v4-pro")
                 "kimi" -> model == "kimi-k2.6"
+                "openai" -> model in setOf("gpt-5.4", "gpt-5.4-2026-03-05")
                 "qwen" -> model in setOf("qwen-plus", "qwen-flash", "qwen3.5-plus",
                     "qwen3.5-flash", "qwen3.6-plus", "qwen3.6-flash")
                 else -> false
