@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:campusos/bootstrap.dart';
 import 'package:campusos/services/agent_run.dart';
+import 'package:campusos/services/reasoning_options.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -112,7 +113,12 @@ void main() {
     for (final (provider, id, level) in [
       ('deepseek', 'deepseek-flash', null),
       ('deepseek', 'deepseek-flash', 'high'),
-      ('deepseek', 'deepseek-v4-flash', 'none'),
+      ('deepseek', 'deepseek-v4-flash', null),
+      ('kimi', 'kimi-k2.7-code', 'none'),
+      ('kimi', 'kimi-k3', 'none'),
+      ('qwen', 'qwen-max', 'none'),
+      ('qwen', 'qwen-plus', null),
+      ('bailianPlan', 'qwen-plus', 'none'),
       ('openai', 'gpt-5.4', 'none'),
     ]) {
       expect(supportsAgentTools(provider, id, level), isFalse);
@@ -139,6 +145,66 @@ void main() {
       throwsFormatException,
     );
     expect(events, isEmpty);
+  });
+
+  test('verified model pairs bind their selected model and explicit opt-out', () async {
+    const channel = MethodChannel('org.campusos/approved_model');
+    for (final (provider, models) in [
+      ('deepseek', ['deepseek-flash', 'deepseek-v4-flash', 'deepseek-v4-pro']),
+      ('kimi', ['kimi-k2.6']),
+      (
+        'qwen',
+        [
+          'qwen-plus',
+          'qwen-flash',
+          'qwen3.5-plus',
+          'qwen3.5-flash',
+          'qwen3.6-plus',
+          'qwen3.6-flash',
+        ],
+      ),
+    ]) {
+      for (final model in models) {
+        final active = (provider: provider, model: model, account: null);
+        expect(supportsAgentTools(provider, model, 'none'), isTrue);
+        expect(supportsAgentTools(provider, model, null), isFalse);
+        expect(supportsAgentTools(provider, model, 'high'), isFalse);
+        if (provider != 'deepseek') {
+          expect(reasoningLevels(provider, model), ['none']);
+          expect(supportsModelStream(provider, model), isFalse);
+        }
+        events.clear();
+        messenger.setMockMethodCallHandler(channel, (call) async {
+          events.add(call);
+          return {'id': 'call1', 'name': 'calculate', 'value': '2+2'};
+        });
+        final op = await approveAgentTools(active, whole, 'none');
+        expect((await op!())?.tool, 'calculate');
+        expect(events.first.arguments['provider'], provider);
+        expect(events.first.arguments['model'], model);
+        expect(events.first.arguments['effort'], 'none');
+        expect(events.last.arguments, {
+          ...events.first.arguments as Map,
+          'key': 'fixture-grant-1',
+        });
+        expect(await op(), isNull);
+        expect(events, hasLength(2));
+        events.clear();
+        messenger.setMockMethodCallHandler(channel, (call) async {
+          events.add(call);
+          return 'ok';
+        });
+        final send = await approveModelWithEffort(active, '报价', 'none');
+        expect((await send!()).answer, 'ok');
+        final suffix = provider == 'qwen'
+            ? '"enable_thinking":false'
+            : '"thinking":{"type":"disabled"}';
+        expect(
+          events.last.arguments['body'],
+          '{"model":"$model","messages":[{"role":"user","content":"报价"}],$suffix}',
+        );
+      }
+    }
   });
 
   test(
