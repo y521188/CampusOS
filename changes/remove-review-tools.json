@@ -1,0 +1,16 @@
+{
+  "feature": "remove-review-tools",
+  "type": "INFRA",
+  "goal": "移除停用的评审、模型调用、投票和签名代码，交付工具直接核对 GitHub 来源身份",
+  "files": [
+    "tool/check.py",
+    "tool/local_review.py",
+    "tool/merge_queue.py",
+    "tool/review.py",
+    "tool/test_check.py"
+  ],
+  "visible": false,
+  "sensitive": true,
+  "acceptance": "工程检查不分配评审，不访问签票或模型接口，保留来源身份、变更范围、分层和构建验证",
+  "rollback": "回退本次 Squash 并保留变更清单，不改变主线检查配置"
+}

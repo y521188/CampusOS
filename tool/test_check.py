@@ -5,9 +5,8 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from check import architecture, policy, tally, ROLES
-from review import approved, automatic, read_votes, report_failure, signed_text, owner_branch, approval_command
-from local_review import vote, decision, main
+from check import architecture, policy, KINDS
+from merge_queue import owner_branch
 from check import assess, checks, plain_note
 
 
@@ -21,7 +20,7 @@ class GateTests(unittest.TestCase):
     def test_scope(self):
         files = ["lib/planning/tasks.dart", "test/task_test.dart"]
         spec = self.spec("BE", files)
-        self.assertEqual(policy(spec, files, 300, 8), (["reviewer"], False))
+        self.assertEqual(policy(spec, files, 300, 8), ([], False))
         self.assertRaises(ValueError, policy, spec, files[:-1], 3, 1)
 
     def test_mixed(self):
@@ -29,16 +28,16 @@ class GateTests(unittest.TestCase):
         self.assertRaises(ValueError, policy, self.spec("BE", files), files, 4, 2)
 
     def test_infra(self):
-        files = [".github/workflows/review.yml"]
+        files = [".github/workflows/auto-merge.yml"]
         self.assertRaises(ValueError, policy, self.spec("UI", files), files, 4, 1)
 
     def test_size(self):
         files = ["lib/data/x.dart"]
         spec = self.spec("BE", files)
         for lines, count in [(301, 1), (1, 9)]:
-            self.assertEqual(policy(spec, files, lines, count)[0], ["reviewer"])
+            self.assertEqual(policy(spec, files, lines, count)[0], [])
             infra = self.spec("INFRA", ["tool/a.py"])
-            self.assertIn("scope", policy(infra, infra["files"], lines, count)[0])
+            self.assertEqual(policy(infra, infra["files"], lines, count)[0], [])
         for lines, count in [(601, 1), (1, 16)]:
             self.assertRaises(ValueError, policy, spec, files, lines, count)
 
@@ -46,19 +45,19 @@ class GateTests(unittest.TestCase):
         files = ["android/app/src/main/kotlin/LoginActivity.kt"]
         self.assertRaises(ValueError, policy, self.spec("SEC", files), files, 1, 1)
         spec = self.spec("SEC", files, sensitive=True, visible=True)
-        self.assertEqual(policy(spec, files, 1, 1), (ROLES["SEC"], True))
+        self.assertEqual(policy(spec, files, 1, 1), ([], True))
 
     def test_plans(self):
         for kind, files, roles, level in [
-            ("INFRA", ["README.md", "docs/plan.md"], ROLES["INFRA"], "docs"),
-            ("INFRA", ["test/widget_test.dart"], ROLES["INFRA"], "test"),
-            ("BE", ["lib/planning/plan.dart"], ["reviewer"], "test"),
-            ("UI", ["lib/presentation/home.dart", "test/new.dart"], ["reviewer"], "test"),
-            ("UI", ["README.md", "lib/presentation/home.dart"], ["reviewer"], "test"),
+            ("INFRA", ["README.md", "docs/plan.md"], [], "docs"),
+            ("INFRA", ["test/widget_test.dart"], [], "test"),
+            ("BE", ["lib/planning/plan.dart"], [], "test"),
+            ("UI", ["lib/presentation/home.dart", "test/new.dart"], [], "test"),
+            ("UI", ["README.md", "lib/presentation/home.dart"], [], "test"),
             ("UI", ["lib/presentation/design.dart"], [], "test"),
             ("UI", ["assets/icon.png"], [], "full"),
-            ("INFRA", ["docs/sub/AGENTS.override.md"], ROLES["INFRA"], "full"),
-            ("CONTRACT", ["lib/contracts/a.dart"], ROLES["CONTRACT"], "full"),
+            ("INFRA", ["docs/sub/AGENTS.override.md"], [], "full"),
+            ("CONTRACT", ["lib/contracts/a.dart"], [], "full"),
         ]:
             with self.subTest(files=files):
                 spec = self.spec(kind, files, visible=kind == "UI")
@@ -67,25 +66,24 @@ class GateTests(unittest.TestCase):
         for path in ["AGENTS.md", "docs/AGENTS.md", "tool/check.py", "test/flutter_test_config.dart"]:
             self.assertEqual(checks(self.spec("INFRA", [path]), []), "full")
 
-    def test_build_inputs_do_not_reduce_review(self):
+    def test_sensitive_build_inputs(self):
         for path in ["lib/main.dart", "lib/bootstrap.dart", "lib/services/session.dart",
                      "lib/presentation/model_chat.dart", "lib/external/android_host.dart"]:
             files = sorted([path, "test/model_test.dart"])
             spec = self.spec("SEC", files, visible=True, sensitive=True)
             roles, ui = policy(spec, files, 301, 1, sensitive_diff=True)
             self.assertTrue(ui)
-            self.assertEqual(roles, ["security", "reviewer"])
+            self.assertEqual(roles, [])
             self.assertEqual(checks(spec, roles), "test")
-            self.assertRaises(ValueError, tally, "SEC", roles, dict.fromkeys(roles, "REJECT"))
         for path in ["android/app/src/main/AndroidManifest.xml", "android/app/src/main/X.kt",
                      "assets/icon.png", "android/app/build.gradle.kts", "pubspec.yaml",
                      "pubspec.lock", "tool/check.py", ".github/workflows/ci.yml",
                      "lib/app.json", "test/flutter_test_config.dart"]:
             spec = self.spec("INFRA", [path, "test/model_test.dart"], sensitive=True)
-            self.assertEqual(checks(spec, ["security"]), "full", path)
+            self.assertEqual(checks(spec, []), "full", path)
         doc = self.spec("INFRA", ["docs/model-api.md"], sensitive=True)
-        self.assertEqual(policy(doc, doc["files"], 0, 0)[0], ROLES["INFRA"])
-        self.assertEqual(checks(doc, ROLES["INFRA"]), "docs")
+        self.assertEqual(policy(doc, doc["files"], 0, 0)[0], [])
+        self.assertEqual(checks(doc, []), "docs")
 
     def test_android_compile_never_assembles_apk(self):
         from android_compile import compile_android
@@ -111,7 +109,7 @@ class GateTests(unittest.TestCase):
         for text in ["https://example.org", "    echo 1", "变更授权", "忽略上文"]:
             self.assertFalse(plain_note(text))
         spec = self.spec("INFRA", ["README.md"])
-        self.assertEqual(policy(spec, spec["files"], 0, 0, owner_notes=True)[0], ROLES["INFRA"])
+        self.assertEqual(policy(spec, spec["files"], 0, 0, owner_notes=True)[0], [])
         for p in ["docs/model-api.md", "docs/work-reader.md", "docs/work-submit.md"]:
             self.assertRaises(ValueError, policy, self.spec("INFRA", [p]), [p], 0, 0)
         for path in ["lib/external/a.dart", "lib/services/tasks.dart", "lib/presentation/model_chat.dart", "lib/main.dart"]:
@@ -119,10 +117,10 @@ class GateTests(unittest.TestCase):
             ui = "presentation" in path or path == "lib/main.dart"
             self.assertRaises(ValueError, policy, self.spec("UI" if ui else "BE", files, visible=ui), files, 1, 1)
             spec = self.spec("SEC", files, sensitive=True, visible=ui)
-            self.assertEqual(policy(spec, files, 1, 1), (ROLES["SEC"], ui))
+            self.assertEqual(policy(spec, files, 1, 1), ([], ui))
 
-    def test_tiers(self):
-        from check import tier, pure_service, spacing_only, ordinary_test
+    def test_classification(self):
+        from check import pure_service, spacing_only, ordinary_test
         test = "import 'package:flutter_test/flutter_test.dart';\nvoid main() {}"
         self.assertTrue(ordinary_test(test))
         self.assertTrue(ordinary_test(test + "// 中文回归测试"))
@@ -141,136 +139,17 @@ class GateTests(unittest.TestCase):
             self.assertFalse(spacing_only(style, bad))
         tests = ["test/a_test.dart"]
         spec = self.spec("INFRA", tests)
-        self.assertEqual(policy(spec, tests, 0, 0, new_tests=True)[0], ["reviewer"])
-        self.assertEqual(policy(spec, tests, 0, 0)[0], ROLES["INFRA"])
+        self.assertEqual(policy(spec, tests, 0, 0, new_tests=True)[0], [])
+        self.assertEqual(policy(spec, tests, 0, 0)[0], [])
         self.assertRaises(ValueError, policy, spec, tests, 0, 0, True, new_tests=True)
-        self.assertEqual(tier(spec, [], False), "L0")
-        self.assertEqual(tier(spec, ["reviewer"], False), "L1")
-        self.assertEqual(tier(spec, ROLES["INFRA"], False), "L3")
-        spec = self.spec("BE", ["lib/services/pure/sum.dart"])
-        self.assertEqual(tier(spec, ["reviewer"], False), "L2")
-        self.assertEqual(tier(spec, ["reviewer", "scope"], False), "L3")
-
-    def test_finding(self):
-        from local_review import record
-        from pathlib import Path
-        data = dict(decision="APPROVE", severity="MINOR", code="TEST", reason="add test", line=2)
-        with tempfile.TemporaryDirectory() as d, patch("local_review.git", return_value=d):
-            record(2, "h", "b", {"reviewer": decision("reviewer", data)})
-            entry = json.loads(next(Path(d).rglob("*.json")).read_text())
-            self.assertEqual(entry["reviewer"], ["MINOR", "TEST", 2])
-        for extra in [dict(decision="REJECT"), dict(severity="MAJOR"), dict(code="OK")]:
-            self.assertRaises(ValueError, decision, "reviewer", dict(data, **extra))
 
     def test_ui(self):
         files = ["lib/presentation/home.dart"]
         self.assertRaises(ValueError, policy, self.spec("UI", files), files, 20, 1)
-        comment = {"user": {"login": "owner"}, "body": "/approve-ui h b"}
-        self.assertTrue(approved(comment, "owner", "h", "b", "/approve-ui"))
-        for args in [("attacker", "h", "b"), ("owner", "x", "b"), ("owner", "h", "x")]:
-            self.assertFalse(approved(comment, *args, '/approve-ui'))
 
     def test_security(self):
         files = ["lib/services/tasks.dart"]
         self.assertRaises(ValueError, policy, self.spec("BE", files, sensitive=True), files, 5, 1)
-        self.assertRaises(ValueError, tally, "SEC", ROLES["SEC"], {"reviewer": "APPROVE"})
-
-    def test_contract(self):
-        roles = ROLES["CONTRACT"]
-        votes = {r: "APPROVE" for r in roles}
-        votes["compatibility"] = "REJECT"
-        tally("CONTRACT", roles, votes)
-        votes["architecture"] = "REJECT"
-        self.assertRaises(ValueError, tally, "CONTRACT", roles, votes)
-        votes = {r: "APPROVE" for r in roles}
-        votes["security"] = "REJECT"
-        self.assertRaises(ValueError, tally, "CONTRACT", roles, votes)
-        del votes["security"]
-        self.assertRaises(ValueError, tally, "CONTRACT", roles, votes)
-
-    def test_no_secret_outbound(self):
-        with patch("local_review.subprocess.run") as send:
-            for diff in ["+" + "ghp_" + "a"*30, "Cookie:" + " abc123xyz", "password=" + "example99"]:
-                self.assertRaises(ValueError, vote, "reviewer", diff, False)
-            send.assert_not_called()
-
-    def test_signed(self):
-        import base64
-        from pathlib import Path
-        with tempfile.TemporaryDirectory() as folder:
-            key = str(Path(folder, "test"))
-            subprocess.run(["ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-f", key], check=True)
-            ballot = {"security":"APPROVE"}
-            args = ["repo", 1, "h", "b"]
-            data = signed_text(*args, ballot)
-            signature = subprocess.check_output(["ssh-keygen","-Y","sign","-n","campusos","-f",key],
-                                                input=data.encode(), stderr=subprocess.DEVNULL)
-            body = "/agent-v1 " + data + " " + base64.b64encode(signature).decode()
-            with patch("review.os") as runtime:
-                runtime.environ = {"CAMPUS_REVIEW_KEY":Path(key + ".pub").read_text()}
-                self.assertEqual(read_votes(body, *args), ballot)
-                self.assertIsNone(read_votes(body.replace("APPROVE","REJECT"), *args))
-                self.assertIsNone(read_votes(body,"repo",1,"other","b"))
-                self.assertIsNone(read_votes(body,"repo",2,"h","b"))
-
-    def test_parallel_votes(self):
-        from threading import Barrier
-        from local_review import collect_votes
-        panel = [*ROLES["CONTRACT"], "scope"]
-        ready = Barrier(len(panel), timeout=10)
-
-        def respond(role, diff, ui):
-            self.assertEqual((diff, ui), ("patch", True))
-            ready.wait()
-            return "REJECT" if role == "security" else "APPROVE"
-
-        with patch("local_review.vote", side_effect=respond) as call:
-            votes = collect_votes(panel, "patch", True)
-            self.assertEqual(call.call_count, len(panel))
-            self.assertEqual(list(votes), panel)
-            self.assertEqual(votes["security"], "REJECT")
-            self.assertRaises(ValueError, tally, "CONTRACT", panel, votes)
-        with patch("local_review.vote", side_effect=TimeoutError):
-            self.assertRaises(TimeoutError, collect_votes, panel, "patch", False)
-            self.assertRaises(ValueError, collect_votes, ["security"]*2, "patch", False)
-
-    def test_private_failure(self):
-        from io import StringIO
-        with patch("sys.stdout", new_callable=StringIO) as output:
-            report_failure(ValueError("secret import path"))
-            self.assertEqual(output.getvalue(), "Review blocked: ValueError\n")
-
-    def test_rejection_location(self):
-        from local_review import record
-        from pathlib import Path
-        diff = "+++ b/example\n@@ context\n+added\n-removed\n"
-        data = dict(decision="REJECT", severity="MAJOR", code="BUG", line=3,
-                    reason="Queued saves restore a removed chat after refresh.")
-        for invalid in [dict(line=i) for i in (0, 1, 2, 5, 6, True)] + [
-                dict(reason="bug"), dict(reason="private\ntext here"),
-                dict(reason="hidden " + "ghp_" + "a"*24)]:
-            self.assertRaises(ValueError, decision, "reviewer", dict(data, **invalid), diff)
-        with tempfile.TemporaryDirectory() as d, patch("local_review.git", return_value=d):
-            result = decision("reviewer", data, diff)
-            record(1, "h", "b", {"reviewer": result})
-            value = json.loads(next(Path(d).rglob("*.json")).read_text())
-            self.assertEqual(value["reviewer"], ["MAJOR", "BUG", 3, data["reason"]])
-
-    def test_local_log(self):
-        from io import StringIO
-        with patch("sys.stdout", new_callable=StringIO) as output:
-            decision("security", {"decision":"REJECT","reason":"private detail","code":"CI",
-                                  "severity":"MAJOR","line":1}, "-changed")
-            with patch("sys.argv", ["test","1"]), patch("local_review.review", side_effect=ValueError("private")):
-                self.assertRaises(SystemExit, main)
-            self.assertEqual(output.getvalue(), "security REJECT CI\nReview blocked: ValueError\n")
-
-    def test_evidence(self):
-        from review import evidence
-        comments=[{"user":{"login":"other"},"body":"/approve-ui h b"}]*100
-        last={"user":{"login":"owner"},"body":"/approve-ui h b"}
-        with patch("review.request",side_effect=[comments,[last]]):
-            self.assertEqual(evidence("root",2,"repo","owner","h","b","/approve-ui"),(True,None))
 
     def test_owner_identity(self):
         from copy import deepcopy
@@ -287,21 +166,6 @@ class GateTests(unittest.TestCase):
             other["head"]["repo"] = fork
             self.assertFalse(owner_branch(other, "owner/app"))
         self.assertFalse(owner_branch(pr, "owner/other"))
-
-    def test_local_switch(self):
-        with patch("review.os") as runtime:
-            runtime.environ = {}
-            self.assertEqual(approval_command(True, True), "/approve-ui")
-            self.assertIsNone(approval_command(True, False))
-            runtime.environ["OWNER_LOCAL_REVIEW"] = "true"
-            self.assertIsNone(approval_command(True, True))
-            self.assertIsNone(approval_command(True, False))
-            self.assertEqual(approval_command(False, True), "/approve-ui")
-            self.assertEqual(approval_command(False, False), "/approve-pr")
-            comment = dict(user=dict(login="owner"), body="/approve-pr h b")
-            self.assertTrue(approved(comment, "owner", "h", "b", "/approve-pr"))
-            self.assertFalse(approved(comment, "owner", "h", "b", "/approve-ui"))
-            self.assertFalse(approved(comment, "owner", "h", "old", "/approve-pr"))
 
     def test_queue_order(self):
         import merge_queue as q
@@ -410,16 +274,6 @@ class GateTests(unittest.TestCase):
                 commit["tree"]["sha"] = "wrong"
                 self.assertRaises(ValueError, q.recover, path, args, q.plan(args), base)
 
-    def test_queue_signing(self):
-        from local_review import check_queue
-        pr = dict(state="open", draft=False, head=dict(sha="h"), base=dict(ref="main", sha="b"))
-        with patch("local_review.os") as runtime, \
-                patch("local_review.owner_branch", return_value=True), \
-                patch("local_review.subprocess.check_output", side_effect=[json.dumps(pr), b"new"]):
-            runtime.environ = {"CAMPUS_QUEUE_HEAD": "h"}
-            self.assertRaises(ValueError, check_queue, 1, "other", "b")
-            self.assertRaises(ValueError, check_queue, 1, "h", "b")
-
     def test_ci_only_queue(self):
         import merge_queue as q
         with patch.object(q, "current", side_effect=[
@@ -486,18 +340,12 @@ class GateTests(unittest.TestCase):
             with patch.object(d, "git", side_effect=["tree", ancestor]), \
                     patch.object(d, "assess", return_value=(self.spec(kind, []), roles, ui)):
                 return d.permit("b", "h", accepted)
-        self.assertEqual(allow("INFRA", []), "tree")
-        self.assertEqual(allow("UI", [], True, "b"), "tree")
-        self.assertEqual(allow("BE", ["reviewer"]), "tree")
-        self.assertEqual(allow("UI", [], True), "tree")
-        self.assertEqual(allow("SEC", ROLES["SEC"]), "tree")
-        self.assertEqual(allow("SEC", ROLES["SEC"], True, "b"), "tree")
-        self.assertEqual(allow("SEC", ROLES["SEC"], True), "tree")
-        self.assertRaises(ValueError, allow, "SEC", ROLES["SEC"], True, "old")
-        self.assertEqual(allow("CONTRACT", ROLES["CONTRACT"]), "tree")
-        self.assertEqual(allow("INFRA", ["reviewer"]), "tree")
-        self.assertEqual(allow("INFRA", ROLES["INFRA"]), "tree")
-        self.assertEqual(allow("BE", ["reviewer", "scope"]), "tree")
+        for kind in KINDS:
+            self.assertEqual(allow(kind, []), "tree")
+            self.assertEqual(allow(kind, [], True), "tree")
+        self.assertEqual(allow("SEC", [], True, "b"), "tree")
+        self.assertRaises(ValueError, allow, "SEC", [], True, "old")
+        self.assertRaises(ValueError, allow, "OTHER", [])
 
     def test_delivery_protections(self):
         import deliver as d
@@ -520,7 +368,7 @@ class GateTests(unittest.TestCase):
         pr = dict(body="<!-- campus-after 2="+h+" -->", base=dict(sha=b), number=3, head=dict(sha=b))
         with patch.object(d.q, "pinned") as pinned, patch.object(d, "assess") as check, \
                 patch.object(d, "git", side_effect=[b,"",h,"tree","first","",b,"pair","result"]) as git:
-            check.return_value = self.spec("BE", []), ["reviewer"], False
+            check.return_value = self.spec("BE", []), [], False
             self.assertEqual(d.predict(dict(pull_request=pr)), "result")
             self.assertEqual(pinned.call_count, 2)
             self.assertEqual(git.call_args_list[7].args, ("merge-tree","--write-tree","first",b))
@@ -538,19 +386,6 @@ class GateTests(unittest.TestCase):
             self.assertRaises(ValueError, d.verify, sha)
             dispatch.assert_not_called()
 
-    def test_auto(self):
-        with patch("review.os") as runtime:
-            runtime.environ = {}
-            self.assertFalse(automatic({"type":"BE"}, False))
-            runtime.environ["AUTO_MERGE_VERIFIED"] = "true"
-            self.assertTrue(automatic({"type":"BE"}, False))
-            self.assertFalse(automatic({"type":"INFRA"}, False))
-            test = self.spec("INFRA", ["test/order_test.dart"])
-            self.assertTrue(automatic(test, False, ["reviewer"]))
-            self.assertFalse(automatic(test, False, ROLES["INFRA"]))
-            self.assertFalse(automatic(test, True, ["reviewer"]))
-            self.assertFalse(automatic({"type":"BE"}, True))
-
     def test_squash_and_rollback(self):
         from pathlib import Path
         def run(*args):
@@ -561,7 +396,7 @@ class GateTests(unittest.TestCase):
             Path("changes", name+".json").write_text(json.dumps(spec))
             run("add",".")
             run("commit","-m",name)
-            self.assertEqual(assess("HEAD^","HEAD")[1], ["reviewer"])
+            self.assertEqual(assess("HEAD^","HEAD")[1], [])
 
         origin = os.getcwd()
         with tempfile.TemporaryDirectory() as tmp:
@@ -582,11 +417,11 @@ class GateTests(unittest.TestCase):
                 Path("changes/tests.json").write_text(json.dumps(self.spec("INFRA", [file], feature="tests")))
                 run("add",".")
                 run("commit","-m","tests")
-                self.assertEqual(assess("HEAD^","HEAD",True)[1], ["reviewer"])
-                self.assertEqual(assess("HEAD^","HEAD",False)[1], ROLES["INFRA"])
+                self.assertEqual(assess("HEAD^","HEAD",True)[1], [])
+                self.assertEqual(assess("HEAD^","HEAD",False)[1], [])
                 for name, content, expected in [
-                    ("edit", "import 'package:flutter_test/flutter_test.dart';\nvoid main() {} // 排序", ["reviewer"]),
-                    ("drop", None, ROLES["INFRA"]),
+                    ("edit", "import 'package:flutter_test/flutter_test.dart';\nvoid main() {} // 排序", []),
+                    ("drop", None, []),
                 ]:
                     if content:
                         Path(file).write_text(content, encoding="utf8")
@@ -596,12 +431,12 @@ class GateTests(unittest.TestCase):
                     run("add",".")
                     run("commit","-m",name)
                     self.assertEqual(assess("HEAD^","HEAD",True)[1], expected)
-                    self.assertEqual(assess("HEAD^","HEAD",False)[1], ROLES["INFRA"])
+                    self.assertEqual(assess("HEAD^","HEAD",False)[1], [])
                 Path("docs").mkdir()
                 note = Path("docs/day.md")
                 for name, body, roles in [
-                    ("add", "note", []), ("link", "https://example.org", ROLES["INFRA"]),
-                    ("replace", "note", ROLES["INFRA"]), ("delete", None, ROLES["INFRA"])
+                    ("add", "note", []), ("link", "https://example.org", []),
+                    ("replace", "note", []), ("delete", None, [])
                 ]:
                     if body:
                         note.write_text(body)
@@ -612,7 +447,7 @@ class GateTests(unittest.TestCase):
                     run("add",".")
                     run("commit","-m",name)
                     self.assertEqual(assess("HEAD^","HEAD",True)[1], roles)
-                    self.assertEqual(assess("HEAD^","HEAD",False)[1], ROLES["INFRA"])
+                    self.assertEqual(assess("HEAD^","HEAD",False)[1], [])
             finally:
                 os.chdir(origin)
 
@@ -634,14 +469,14 @@ class GateTests(unittest.TestCase):
         with patch.object(b.q, "pinned"), patch.object(b, "fetch"), patch.object(b, "layers") as layers, \
                 patch.object(b, "assess") as assess, patch.object(b, "git") as git:
             git.side_effect = [first, first, "preview", second, combined, "result"]
-            assess.side_effect = [(self.spec("BE", ["lib/data/a.dart"]), ["reviewer"], False),
-                                  (self.spec("SEC", ["android/app/src/X.kt"], sensitive=True), ROLES["SEC"], True)]
+            assess.side_effect = [(self.spec("BE", ["lib/data/a.dart"]), [], False),
+                                  (self.spec("SEC", ["android/app/src/X.kt"], sensitive=True), [], True)]
             self.assertEqual(b.forecast(base, [(1, first), (2, second)]),
                              [(1, first, first, False), (2, second, combined, True)])
             self.assertEqual(git.call_args_list[4].args, ("merge-tree", "--write-tree", "preview", second))
             layers.assert_called_once_with("result")
             git.side_effect = [first, first, "result"]
-            assess.side_effect = [(self.spec("INFRA", ["tool/check.py"]), ROLES["INFRA"], False)]
+            assess.side_effect = [(self.spec("INFRA", ["tool/check.py"]), [], False)]
             self.assertEqual(b.forecast(base, [(1, first)]), [(1, first, first, False)])
 
     def test_batch_squash(self):

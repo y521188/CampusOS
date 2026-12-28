@@ -11,12 +11,24 @@ import tempfile
 import time
 
 from check import git, require
-REPO = "y521188/CampusOS"
 from queue_io import fetch, read_output
-from review import owner_branch
 
+REPO = "y521188/CampusOS"
 URL = "https://github.com/" + REPO + ".git"
 SHA = re.compile("[0-9a-f]{40}")
+
+
+def owner_branch(pr, repo):
+    """Trust GitHub's PR and repository identities, never a commit author or a label."""
+    author = pr.get("user") or {}
+    source = pr["head"].get("repo") or {}
+    target = pr["base"].get("repo") or {}
+    owner = target.get("owner") or {}
+    return (author.get("type") == owner.get("type") == "User"
+            and author.get("login") == owner.get("login") == repo.split("/")[0]
+            and bool(owner.get("id")) and author.get("id") == owner["id"]
+            and source.get("full_name") == target.get("full_name") == repo
+            and bool(target.get("id")) and source.get("id") == target["id"])
 
 
 def plan(args):

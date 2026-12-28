@@ -52,9 +52,7 @@ def architecture(path, source):
 
 
 
-ROLES = {"UI": [], "BE": ["reviewer"], "SEC": ["security", "reviewer"],
-         "CONTRACT": ["architecture", "security", "compatibility"],
-         "INFRA": ["architecture", "security"]}
+KINDS = {"UI", "BE", "SEC", "CONTRACT", "INFRA"}
 
 CI_PLAN_VERSION = 1
 PROTECTED = re.compile(
@@ -128,23 +126,15 @@ def spacing_only(before, after):
     return True
 
 
-def tier(spec, roles, ui):
-    if spec["sensitive"] or "security" in roles or "scope" in roles:
-        return "L3"
-    if spec["type"] == "BE":
-        return "L2"
-    return "L1" if roles or ui else "L0"
-
-
 def queueable(spec, roles):
     """Called only on trusted assess() output for a verified owner branch."""
-    return spec["type"] in ROLES
+    return spec["type"] in KINDS
 
 
 def policy(spec, files, lines, count, sensitive_diff=False, owner_notes=False,
            new_tests=False, pure=(), spacing=False):
     kind = spec["type"]
-    require(kind in ROLES, "invalid type")
+    require(kind in KINDS, "invalid type")
     require(spec["files"] == sorted(files), "files must list the exact sorted PR paths")
     for key in ("goal", "acceptance", "rollback"):
         require(isinstance(spec[key], str) and 5 <= len(spec[key].strip()) <= 500, key)
@@ -167,21 +157,12 @@ def policy(spec, files, lines, count, sensitive_diff=False, owner_notes=False,
     require(groups == {kind} or (not groups and kind == "INFRA"), "split unrelated scopes")
     require(not spec["sensitive"] or kind in ("SEC", "CONTRACT", "INFRA"), "sensitive change needs SEC, CONTRACT or INFRA")
     require(lines <= 600 and count <= 15, "split PR: >600 lines or >15 production files")
-    roles = list(ROLES[kind])
-    if (owner_notes and scopes == {"DOC"} and "README.md" not in files
-            and not spec["sensitive"] and not spec["visible"]):
-        roles = []
-    if (new_tests and scopes == {"TEST"} and not spec["sensitive"] and not ui):
-        roles = ["reviewer"]
-    if kind == "UI" and (spacing or scopes & {"TEST", "DOC"}):
-        roles = list(ROLES["BE"])
-    if (lines > 300 or count > 8) and "reviewer" not in roles:
-        roles.append("scope")
-    return roles, ui
+    # Preserve the validation API for existing clients without assigning reviewers.
+    return [], ui
 
 
 def checks(spec, roles):
-    # Roles govern review. Only the build inputs determine whether to assemble.
+    # Only build inputs determine whether to assemble.
     if spec["type"] == "CONTRACT":
         return "full"
     files = spec["files"]
@@ -197,12 +178,6 @@ def plain_note(body):
     return (bool(re.fullmatch(r"[\w #*.,!?()，。！？、：；“”（）·—\r\n-]+", body)) and
             not re.search(r"(?m)^(    )|ignore|override|execute|shell|curl|忽略|执行|环境变量|命令",
                           body, re.I) and not PROTECTED.search(body))
-
-
-def note_at(rev, path, mode):
-    obj = rev + ":" + path
-    return (mode.startswith("100644 ") and int(git("cat-file", "-s", obj)) <= 24000
-            and plain_note(git("show", obj)))
 
 
 def assess(base, head, internal=False):
@@ -226,17 +201,11 @@ def assess(base, head, internal=False):
     rows.pop(manifest)
     require(0 < len(rows) <= 50, "empty or oversized PR")
     production = lines = 0
-    notes = internal and all(scope(p) == "DOC" for p in rows)
-    tests = internal and all(scope(p) == "TEST" and re.fullmatch(r"test/[a-z_]+_test\.dart", p) for p in rows)
     pure = set()
     spacing = False
     for path, (plus, minus) in rows.items():
         mode = git("ls-tree", head, "--", path)
         old = git("ls-tree", base, "--", path)
-        if tests:
-            tests = (mode.startswith("100644 ") and ordinary_test(git("show", head + ":" + path))
-                     and (not old or (old.startswith("100644 ") and
-                          ordinary_test(git("show", base + ":" + path)))))
         if mode.startswith("100644 ") and (not old or old.startswith("100644 ")):
             if (re.fullmatch(r"lib/services/pure/[a-z_]+\.dart", path)
                     and not PROTECTED.search(path) and pure_service(git("show", head + ":" + path))
@@ -244,8 +213,6 @@ def assess(base, head, internal=False):
                 pure.add(path)
             if len(rows) == 1 and path == "lib/presentation/model_chat.dart" and old:
                 spacing = spacing_only(git("show", base + ":" + path), git("show", head + ":" + path))
-        if notes:
-            notes = note_at(head, path, mode) and (not old or note_at(base, path, old))
         require(not mode or mode.startswith(("100644 ", "100755 ")), "links/submodules forbidden")
         if "-" in (plus, minus):
             require(path.startswith("assets/") and path.endswith((".png", ".jpg", ".webp")),
@@ -264,9 +231,7 @@ def assess(base, head, internal=False):
                    and s not in headers)
     risky = (risky_lines([p for p in rows if scope(p) == "DOC"]) or
              risky_lines([p for p in rows if p.endswith(".dart")], True))
-    roles, ui = policy(spec, rows, lines, production, risky, notes, tests, pure, spacing)
-    if not internal and (spacing or pure) and "security" not in roles:
-        roles.append("security")
+    roles, ui = policy(spec, rows, lines, production, risky, pure=pure, spacing=spacing)
     return spec, roles, ui
 
 
@@ -287,17 +252,6 @@ def layers(head):
         data = stream.read(int(size))
         require(len(data) == int(size) and stream.read(1) == b"\n", "truncated source")
         architecture(path, data.decode("utf8"))
-
-
-def tally(kind, roles, votes):
-    require(set(roles) == set(votes), "incomplete review")
-    require(all(v in ("APPROVE", "REJECT") for v in votes.values()), "invalid decision")
-    if kind == "CONTRACT":
-        core = ROLES[kind]
-        require(votes["security"] == "APPROVE" and sum(
-            votes[r] == "APPROVE" for r in core) >= 2, "contract vote rejected")
-        roles = [r for r in roles if r not in core]
-    require(all(votes[r] == "APPROVE" for r in roles), "review rejected")
 
 
 if __name__ == "__main__":
