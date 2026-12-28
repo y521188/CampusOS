@@ -28,6 +28,9 @@ enum StudyAction {
   effort,
   model,
   prompt,
+  parallel,
+  autoCheck,
+  skills,
   queue,
 }
 
@@ -38,6 +41,8 @@ Future<StudyAction?> studyActions(
   WidgetBuilder? modelTile,
   WidgetBuilder? effortTile,
   bool prompts = false,
+  bool parallel = false,
+  bool? autoCheck,
   bool queue = false,
 }) => showModalBottomSheet<StudyAction>(
   context: context,
@@ -96,6 +101,27 @@ Future<StudyAction?> studyActions(
               subtitle: const Text('查看、恢复或删除本机加密保存的连续任务'),
               onTap: () => Navigator.pop(c, StudyAction.queue),
             ),
+          if (parallel)
+            ListTile(
+              leading: const Icon(Icons.call_split_rounded),
+              title: const Text('并行任务'),
+              subtitle: const Text('分成 2 至 3 项独立分析，可汇总结果'),
+              onTap: () => Navigator.pop(c, StudyAction.parallel),
+            ),
+          if (autoCheck != null)
+            SwitchListTile(
+              secondary: const Icon(Icons.fact_check_outlined),
+              title: const Text('完成后核验'),
+              subtitle: const Text('仅本次对话。每次模型核验仍需确认，可能另计费。'),
+              value: autoCheck,
+              onChanged: (_) => Navigator.pop(c, StudyAction.autoCheck),
+            ),
+          ListTile(
+            leading: const Icon(Icons.extension_outlined),
+            title: const Text('工具与技能'),
+            subtitle: Text(enabled ? '请先关闭「让 AI 选工具」' : '预览并运行本次选取的技能'),
+            onTap: enabled ? null : () => Navigator.pop(c, StudyAction.skills),
+          ),
         ],
       ),
     ),

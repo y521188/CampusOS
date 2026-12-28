@@ -124,6 +124,26 @@ void main() {
     expect(chosen, isNull);
   });
 
+  testWidgets('deleted task cannot be selected from a stale sheet', (t) async {
+    await open(t);
+    await queue.clear();
+    await pressInbox(t, '恢复到对话');
+    expect(chosen, isNull);
+    expect(find.textContaining('队列或账号已变化'), findsOneWidget);
+    expect(find.text('恢复到对话'), findsNothing);
+  });
+
+  testWidgets('clear confirmation excludes tasks saved later', (t) async {
+    await open(t);
+    await pressInbox(t, '清空');
+    await queue
+        .track('chat-3-0', null, AgentRun('新进度', _tools, () => true))
+        .save();
+    await pressInbox(t, '确认删除');
+    expect(find.textContaining('队列或账号已变化'), findsOneWidget);
+    expect(await queue.load(), hasLength(3));
+  });
+
   testWidgets('a stale queue cannot report a successful deletion', (t) async {
     await open(t);
     await queue.clear();

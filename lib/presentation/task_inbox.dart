@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/material.dart';
 
 import '../services/task_queue.dart';
@@ -33,12 +34,34 @@ class _InboxState extends State<_Inbox> {
   late final rows = [...widget.rows];
   final expanded = <String>{};
   bool saving = false, failed = false;
-  bool get active =>
+  bool get active => !saving && current;
+  bool get current =>
       mounted &&
-      !saving &&
       !failed &&
       widget.current() &&
       ModalRoute.isCurrentOf(context) == true;
+
+  bool matches(List<QueuedTask> latest) => current && listEquals(rows, latest);
+
+  Future<void> choose(QueuedTask row) async {
+    if (!active) return;
+    setState(() => saving = true);
+    try {
+      final latest = await widget.queue.load();
+      if (mounted && matches(latest) && latest.contains(row)) {
+        Navigator.pop(context, row);
+        return;
+      }
+    } catch (_) {
+      // Do not return a cached task if storage is unavailable.
+    }
+    if (mounted) {
+      setState(() {
+        failed = true;
+        saving = false;
+      });
+    }
+  }
 
   Future<void> remove([QueuedTask? entry]) async {
     if (!active) return;
@@ -65,6 +88,9 @@ class _InboxState extends State<_Inbox> {
     if (yes != true || !active) return;
     setState(() => saving = true);
     try {
+      // The store also checks this revision atomically at write time.
+      final latest = await widget.queue.load();
+      if (!matches(latest)) throw StateError('Stale queue');
       if (entry == null) {
         await widget.queue.clear();
         rows.clear();
@@ -150,11 +176,7 @@ class _InboxState extends State<_Inbox> {
                   spacing: 12,
                   children: [
                     FilledButton(
-                      onPressed: active
-                          ? () {
-                              if (active) Navigator.pop(c, row);
-                            }
-                          : null,
+                      onPressed: active ? () => choose(row) : null,
                       child: const Text('恢复到对话'),
                     ),
                     TextButton(

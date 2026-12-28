@@ -41,6 +41,7 @@ Widget configuredCampusApp(
     supportsStream: supportsModelStream,
     requestAgentTools: approveAgentTools,
     supportsAgentTools: supportsAgentTools,
+    requestWorker: approveWorker,
     taskQueue: pendingTasks,
   ),
   child: CampusApp(workspace: mobileWorkspace(), mode: mode, style: style),

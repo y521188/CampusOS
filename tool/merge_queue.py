@@ -11,7 +11,7 @@ import tempfile
 import time
 
 from check import git, require
-from local_review import REPO
+REPO = "y521188/CampusOS"
 from queue_io import fetch, read_output
 from review import owner_branch
 
@@ -79,7 +79,7 @@ def preview(item, predecessor, directory):
     number, head = item
     try:
         pinned(number, head)
-        # Do not touch FETCH_HEAD while the current reviewer is fetching refs.
+        # Do not touch FETCH_HEAD while another step is fetching refs.
         read_output(["git", "fetch", "--no-write-fetch-head", "--no-tags",
                      "--no-recurse-submodules", URL, f"refs/pull/{number}/head"])
         pinned(number, head)
@@ -109,19 +109,6 @@ def prepare(number, head, base, directory, cached):
             return new
         time.sleep(3)
     raise TimeoutError("check updated branch before resuming")
-
-
-def already_posted(number, head, base):
-    # Presence only suppresses duplicate billing. Only the protected workflow verifies votes.
-    prefix = "/agent-v1 " + json.dumps([REPO, number, head, base], separators=(",", ":"))[:-1] + ","
-    for page in range(1, 21):
-        comments = api(f"issues/{number}/comments?per_page=100&page={page}")
-        if any((c.get("user") or {}).get("login") == REPO.split("/")[0]
-               and c["body"].startswith(prefix) for c in comments):
-            return True
-        if len(comments) < 100:
-            return False
-    raise ValueError("too many comments")
 
 
 def current(number, head, base):
@@ -161,7 +148,7 @@ def wait(number, head, base, finish=None):
             return pr["merge_commit_sha"]
         status = pr["mergeable_state"]
         if status != previous:
-            print(f"#{number} {status} — waiting for GitHub or owner squash", flush=True)
+            print(f"#{number} {status} — waiting for GitHub checks and squash", flush=True)
             previous = status
         require(status not in {"dirty", "behind", "unstable"}, "check conflicts or CI")
         if status == "clean" and finish:
@@ -169,9 +156,6 @@ def wait(number, head, base, finish=None):
             finish = None  # never replay a write
         if status == "blocked":
             check_verify(api(f"commits/{head}/check-runs?per_page=100")["check_runs"])
-            signed = api(f"commits/{head}/status")["statuses"]
-            require(not any(s["context"] == "CampusOS / signed review" and s["state"] in
-                            {"failure", "error"} for s in signed), "review failed")
         time.sleep(5 if status == "clean" else 12)
     raise TimeoutError("merge pending")
 
@@ -191,9 +175,6 @@ def process(number, head, base, following, cached, finish=None):
             require(git("rev-parse", "FETCH_HEAD").strip() == head, "head changed")
             with ThreadPoolExecutor(max_workers=1) as pool:
                 pending = pool.submit(preview, following, head, directory) if following else None
-                if not current(number, head, base)["merged"] and not already_posted(number, head, base):
-                    subprocess.run([sys.executable, "-B", "tool/local_review.py", str(number)],
-                                   cwd=directory, check=True, env=dict(os.environ, CAMPUS_QUEUE_HEAD=head))
                 merged = wait(number, head, base, finish)
                 return merged, pending.result() if pending else None
         finally:

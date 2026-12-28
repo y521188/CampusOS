@@ -45,6 +45,24 @@ final class AndroidHost implements SessionHost {
       const MethodChannel('org.campusos/consent')
           .invokeMethod<String>('confirmAgent', fields);
 
+  static Future<String?> confirmWorker(Map<String, String?> fields) =>
+      const MethodChannel('org.campusos/consent')
+          .invokeMethod<String>('confirmWorker', fields);
+
+  static Future<String?> askWorker(Map<String, String?> fields) =>
+      const MethodChannel('org.campusos/approved_model')
+          .invokeMethod<String>('askWorker', fields)
+          .timeout(const Duration(seconds: 65));
+
+  static Future<void> stopWorker(String receipt) async {
+    try {
+      await const MethodChannel('org.campusos/approved_model')
+          .invokeMethod<void>('stopWorker', receipt);
+    } catch (_) {
+      // The caller has already retired this operation locally.
+    }
+  }
+
   static Future<Map<String, String>?> approvedAgentPost(
     Map<String, String> fields,
   ) =>
@@ -138,6 +156,8 @@ final class AndroidHost implements SessionHost {
 
 /// The native channel has one active text stream. A delayed cancellation or
 /// event may never affect another receipt, even after a timeout.
+/// Android ModelConsent binds ask/stop on approved_model and emits delta
+/// with id/text from ModelTransport.cancellable. A missing host fails closed.
 final class AndroidModelStream {
   static const _channel = MethodChannel('org.campusos/approved_model');
   static AndroidModelStream? _owner;
@@ -149,7 +169,12 @@ final class AndroidModelStream {
   late final void Function(String) onText;
 
   void bind(String receipt) {
-    if (_id != null || _finished) throw StateError('consumed');
+    if (_id != null ||
+        _finished ||
+        _interrupted.isCompleted ||
+        !RegExp(r'^[a-zA-Z0-9_-]{8,128}$').hasMatch(receipt)) {
+      throw StateError('consumed');
+    }
     _id = receipt;
   }
 
@@ -180,7 +205,8 @@ final class AndroidModelStream {
       throw StateError('unavailable');
     }
     _owner = this;
-    var visible = '';
+    var accumulated = '';
+    var shown = 0;
     try {
       _channel.setMethodCallHandler((call) async {
         if (_owner != this ||
@@ -194,18 +220,31 @@ final class AndroidModelStream {
         if (args.length != 2 ||
             chunk is! String ||
             chunk.isEmpty ||
-            chunk.length + visible.length > 262144) {
+            chunk.length + accumulated.length > 262144) {
           _interrupt(false);
           return;
         }
-        final next = '$visible$chunk';
+        final next = '$accumulated$chunk';
         if (next.contains(id)) {
           _interrupt(false);
           return;
         }
-        visible = next;
+        accumulated = next;
+        // Hold any suffix that could still be a split receipt. An interrupted
+        // or malformed stream must never publish that suffix to its observer.
+        var end = next.length;
+        final min = next.length - id.length + 1;
+        for (var i = min < 0 ? 0 : min; i < next.length; i++) {
+          if (next.codeUnitAt(i) == id.codeUnitAt(0) &&
+              id.startsWith(next.substring(i))) {
+            end = i;
+            break;
+          }
+        }
+        if (end <= shown) return;
+        shown = end;
         try {
-          onText(visible);
+          onText(next.substring(0, end));
         } catch (_) {
           _interrupt(false);
         }
@@ -217,7 +256,8 @@ final class AndroidModelStream {
       if (_interrupted.isCompleted ||
           answer == null ||
           answer.length > 262144 ||
-          !answer.startsWith(visible)) {
+          answer.contains(id) ||
+          !answer.startsWith(accumulated)) {
         throw StateError('incomplete');
       }
       return answer;

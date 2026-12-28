@@ -9,7 +9,8 @@ import 'task_revision.dart';
 import 'task_tools.dart';
 import 'web_research.dart';
 
-String _label(String tool) => proposalLabels[tool] ?? '请你补充';
+String _label(String tool) =>
+    tool == 'mcp' ? '核对外部调用' : proposalLabels[tool] ?? '请你补充';
 
 class TaskSteps extends StatelessWidget {
   const TaskSteps(this.run, {super.key});
@@ -39,7 +40,13 @@ class TaskSteps extends StatelessWidget {
       childrenPadding: const EdgeInsets.fromLTRB(14, 0, 14, 8),
       expandedCrossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text('本次可用工具 · ${TaskTool.names(run.tools)}'),
+        Text(
+          run.tools.containsKey('mcp')
+              ? '本次只允许选定的外部工具'
+              : run.tools.isEmpty
+              ? '本次不使用工具'
+              : '本次可用工具 · ${TaskTool.names(run.tools)}',
+        ),
         const SizedBox(height: 6),
         if (rows.isEmpty) const Text('还没有取得资料。每次发送前都要核对原文，可能多次计费。'),
         for (final (i, text) in revisions.indexed) ...[
@@ -67,6 +74,7 @@ class AgentCard extends StatefulWidget {
     required this.current,
     required this.prepare,
     this.prepareTools,
+    this.external,
     this.save,
     required this.finish,
   });
@@ -74,6 +82,7 @@ class AgentCard extends StatefulWidget {
   final bool Function() current;
   final Future<ModelOperation?> Function(String) prepare;
   final AgentPrepare? prepareTools;
+  final Future<String?> Function(String)? external;
   final VoidCallback? save;
   final VoidCallback finish;
   @override
@@ -131,6 +140,8 @@ class _AgentCardState extends State<AgentCard>
     final c = context;
     final value = p.argument;
     switch (p.tool) {
+      case 'mcp':
+        return widget.external?.call(value);
       case 'calculate':
         return '$value = ${calculateStudyExpression(value)}';
       case 'document':
@@ -302,7 +313,10 @@ class _AgentCardState extends State<AgentCard>
     super.build(c);
     final proposal = run.proposal;
     final waiting = run.phase == RunPhase.ready || run.phase == RunPhase.paused;
-    final review = run.nativeTools && waiting && run.results.isNotEmpty;
+    final review =
+        (run.nativeTools || widget.external != null) &&
+        waiting &&
+        run.results.isNotEmpty;
     final revisions = run.revisions;
     final full = revisions.length >= AgentRun.maxRevisions;
     final issue =
@@ -320,6 +334,11 @@ class _AgentCardState extends State<AgentCard>
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           TaskSteps(run),
+          if (widget.external != null && review)
+            Padding(
+              padding: const EdgeInsets.all(16),
+              child: SelectableText('工具回执 · 未核实\n${run.results.last.text}'),
+            ),
           if (run.nativeTools)
             Padding(
               padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),

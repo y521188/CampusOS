@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart' show PlatformException;
 
 import '../services/agent_run.dart';
+import '../services/parallel_run.dart';
+import '../services/evidence_check.dart';
 import '../services/prompt_library.dart';
 import '../services/study_context.dart';
 import '../services/task_queue.dart';
@@ -13,13 +15,16 @@ import 'context_preview.dart';
 import 'cx_entry.dart';
 import 'design.dart';
 import 'effort_picker.dart';
+import 'evidence_panel.dart';
 import 'message_search.dart';
 import 'model_picker.dart';
 import 'next_question.dart';
 import 'partial_reply.dart';
+import 'parallel_panel.dart';
 import 'phone_control.dart';
 import 'prompt_picker.dart';
 import 'reply_actions.dart';
+import 'skill_panel.dart';
 import 'study_agent.dart';
 import 'task_inbox.dart';
 import 'task_tools.dart';
@@ -47,6 +52,7 @@ class ModelSession {
     this.supportsStream,
     this.requestAgentTools,
     this.supportsAgentTools,
+    this.requestWorker,
     this.taskQueue,
   }) : providers = List.unmodifiable(ids.where(_labels.containsKey).toSet());
   final List<String> providers;
@@ -60,6 +66,8 @@ class ModelSession {
   final Future<AgentOperation?> Function(ModelChoice, AgentPlan, String?)?
   requestAgentTools;
   final bool Function(String, String, String?)? supportsAgentTools;
+  final Future<WorkerPermit?> Function(ModelChoice, String, String?)?
+  requestWorker;
   final TaskQueue Function(ModelChoice, Map<String, String>)? taskQueue;
   ModelChoice? _selected;
   int _selection = 0;
@@ -127,6 +135,7 @@ class _Conversation {
   static int _next = 0;
   final String id;
   bool useNotes = true;
+  bool autoCheck = false;
   ContextMode mode = ContextMode.standard;
   int contextGeneration = 0;
   String effort = 'none';
@@ -950,6 +959,41 @@ class _ChatState extends State<_Chat> {
     refresh();
   }
 
+  WorkerRoute? workerRoute() {
+    final session = widget.session;
+    final approve = session.requestWorker;
+    if (approve == null) return null;
+    final source = choice;
+    final thread = chats.current;
+    final generation = chats.generation;
+    final revision = thread.effortGeneration;
+    final effort = thread.selectedEffort;
+    final settings = thread.contextGeneration;
+    bool bound() =>
+        mounted &&
+        !busy &&
+        sameSelection &&
+        session == widget.session &&
+        choice == source &&
+        chats.generation == generation &&
+        chats.current == thread &&
+        thread.effortGeneration == revision &&
+        thread.contextGeneration == settings &&
+        (effort == null || session._levels(choice).contains(effort));
+    return (
+      label: label(source),
+      attached: (c) => ModelScope.of(c) == session,
+      bound: bound,
+      approve: (text) async {
+        if (!bound()) return null;
+        final permit = await approve(source, text, effort);
+        if (bound()) return permit;
+        permit?.stop();
+        return null;
+      },
+    );
+  }
+
   Future<void> addStudy() async {
     if (busy) return;
     FocusScope.of(context).unfocus();
@@ -967,6 +1011,8 @@ class _ChatState extends State<_Chat> {
       supportsTools(choice.provider, choice.account),
       thread.tools,
       prompts: prompts != null,
+      parallel: session.requestWorker != null,
+      autoCheck: session.requestWorker == null ? null : thread.autoCheck,
       queue: widget.session.taskQueue != null,
       modelTile: (c) => ChatModelTile(
         label(choice),
@@ -984,6 +1030,85 @@ class _ChatState extends State<_Chat> {
     if (!mounted || action == null || busy || !current(thread, before)) return;
     if (action == StudyAction.queue) return inbox();
     if (action == StudyAction.model) return changeModel();
+    if (action == StudyAction.autoCheck) {
+      if (session.requestWorker != null &&
+          session == widget.session &&
+          target == choice &&
+          generation == chats.generation) {
+        setState(() => thread.autoCheck = !thread.autoCheck);
+      }
+      return;
+    }
+    if (action == StudyAction.parallel) {
+      final host = workerRoute();
+      if (host == null ||
+          session != widget.session ||
+          target != choice ||
+          generation != chats.generation ||
+          !host.bound()) {
+        return;
+      }
+      await Navigator.of(context).push<void>(
+        MaterialPageRoute(
+          builder: (_) => ParallelPanel(
+            host,
+            before,
+            review: (run) => EvidencePanel(
+              host,
+              run.goal,
+              run.summary!,
+              [
+                for (final (i, _) in run.tasks.indexed)
+                  if (run.answer(i) case final text?)
+                    (label: '分工 ${i + 1}', text: text),
+              ],
+              inline: true,
+              automatic: thread.autoCheck,
+            ),
+          ),
+        ),
+      );
+      return;
+    }
+    if (action == StudyAction.skills && !thread.tools) {
+      final level = thread.effortGeneration;
+      final rev = thread.contextGeneration;
+      bool bound() =>
+          mounted &&
+          !busy &&
+          sameSelection &&
+          context.getInheritedWidgetOfExactType<ModelScope>() == scope &&
+          session == widget.session &&
+          session._selection == epoch &&
+          choice == target &&
+          chats.generation == generation &&
+          chats.current == thread &&
+          !thread.tools &&
+          thread.effortGeneration == level &&
+          thread.contextGeneration == rev &&
+          thread.draft == before &&
+          input.text == before;
+      if (!bound()) return;
+      final output = await Navigator.push<String>(
+        context,
+        MaterialPageRoute(
+          builder: (_) => SkillPanel(
+            current: bound,
+            library: prompts == null ? null : () => prompts(target),
+            prepare: (text) async {
+              if (!bound()) return null;
+              final action = await session._prepareBound(target, text, bound);
+              if (action == null || !bound()) return null;
+              return () async => (await action()).answer;
+            },
+          ),
+        ),
+      );
+      if (output != null && bound() && current(thread, before)) {
+        insertExcerpt(output);
+      }
+      return;
+    }
     if (action == StudyAction.prompt && prompts != null) {
       bool bound() =>
           mounted &&
@@ -1110,10 +1235,48 @@ class _ChatState extends State<_Chat> {
     if (valid()) switchChat(copy);
   }
 
+  void checkTurn(StudyTurn pair, int index, {bool automatic = false}) {
+    if (!mounted || !current(chats.current, input.text) || busy) return;
+    final history = chats.current.history;
+    if (index < 0 || index >= history.length || history[index] != pair) return;
+    final host = workerRoute();
+    if (host == null || !host.bound()) return;
+    final run =
+        completedAt == history.length - index &&
+            completed?.answer == pair.answer &&
+            completed?.goal == pair.question
+        ? completed
+        : null;
+    final goal = [pair.question, if (run != null) ...run.revisions].join('\n');
+    final sources = <CheckSource>[
+      if (run != null)
+        for (final (i, r) in run.results.indexed)
+          (
+            label: '第 ${i + 1} 步 · ${proposalLabels[r.tool] ?? '用户补充'}',
+            text: r.text,
+          ),
+    ];
+    FocusScope.of(context).unfocus();
+    Navigator.of(context).push<void>(
+      MaterialPageRoute(
+        builder: (_) => EvidencePanel(
+          host,
+          goal,
+          pair.answer,
+          sources,
+          automatic: automatic,
+        ),
+      ),
+    );
+  }
+
   Widget actionsFor(StudyTurn pair, int index) {
     final thread = chats.current;
     final epoch = widget.session._selection;
     return ReplyActions(
+      verify: widget.session.requestWorker == null
+          ? null
+          : () => checkTurn(pair, index),
       question: pair.question,
       answer: pair.answer,
       branch: chats.archive == null ? null : () => branchAt(index),
@@ -1513,6 +1676,7 @@ class _ChatState extends State<_Chat> {
     ModelReply reply, {
     bool takeNext = false,
   }) async {
+    var check = false;
     if (reply.answer case final text?) {
       thread.partial = null;
       thread.history.insert(0, (question: question, answer: text));
@@ -1525,7 +1689,10 @@ class _ChatState extends State<_Chat> {
         thread.nextQuestion = '';
         refresh();
       }
+      final currentRevision = _revision;
+      final generation = chats.generation;
       await chats.persist();
+      check = currentRevision == _revision && generation == chats.generation;
     } else {
       thread.error = switch (reply.error) {
         'denied' => '已取消或未授权，未发送。',
@@ -1536,6 +1703,16 @@ class _ChatState extends State<_Chat> {
       };
     }
     chats.busy.value = false;
+    if (check &&
+        thread.autoCheck &&
+        mounted &&
+        sameSelection &&
+        thread == chats.current &&
+        reply.answer != null &&
+        thread.history.isNotEmpty &&
+        thread.history.first == (question: question, answer: reply.answer)) {
+      checkTurn(thread.history.first, 0, automatic: true);
+    }
   }
 
   late bool Function() _taskCurrent;
@@ -1543,9 +1720,7 @@ class _ChatState extends State<_Chat> {
   bool get nativeTools => nativeAt(chats.current.selectedEffort);
   bool nativeAt(String? effort) {
     final session = widget.session;
-    return choice.provider == 'deepseek' &&
-        choice.model == 'deepseek-flash' &&
-        choice.account == null &&
+    return choice.account == null &&
         effort == 'none' &&
         session._levels(choice).contains(effort) &&
         session.requestAgentTools != null &&

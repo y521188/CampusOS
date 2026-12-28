@@ -43,7 +43,7 @@ final class TaskBinding {
     this.effort,
     this.run,
     this._saved,
-  ) : _born = _queue._cleared {
+  ) : _born = _queue._pending.putIfAbsent(chat, Object.new) {
     _saved?._owner = _owner;
   }
 
@@ -52,14 +52,14 @@ final class TaskBinding {
   final String? effort;
   final AgentRun run;
   final _owner = Object();
-  final int _born;
+  final Object _born;
   QueuedTask? _saved;
   bool _ended = false;
 
   bool get _live =>
       !_ended &&
       (_saved == null
-          ? _born == _queue._cleared
+          ? identical(_born, _queue._pending[chat])
           : _saved!._owner == _owner && _queue._rows.contains(_saved));
 
   Future<void> save() async {
@@ -111,13 +111,16 @@ final class TaskQueue {
     'max',
   };
   final _random = Random.secure();
-  Future<void> _tail = Future.value();
+  Future<void>? _tail;
   String? _revision;
-  int _cleared = 0;
+  bool _readAttempted = false;
+  // Unsaved bindings share an identity only within their own conversation.
+  final _pending = <String, Object>{};
   List<QueuedTask> _rows = const [];
 
   Future<T> _serial<T>(Future<T> Function() f) {
-    final result = _tail.then((_) => f());
+    final last = _tail;
+    final result = last == null ? Future<T>.sync(f) : last.then((_) => f());
     _tail = result.then<void>((_) {}, onError: (Object _) {});
     return result;
   }
@@ -140,6 +143,7 @@ final class TaskQueue {
   }
 
   Future<List<QueuedTask>> _read() async {
+    _readAttempted = true;
     final previous = _revision;
     _revision = null;
     try {
@@ -148,6 +152,9 @@ final class TaskQueue {
       final bytes = reply['data'] as List<int>?;
       if (version.isEmpty != (bytes == null)) throw const FormatException();
       if (version != previous) {
+        // Another engine may have cleared the queue. Pending bindings
+        // created against the old revision must not adopt the new one.
+        if (previous != null) _pending.clear();
         final rows = <QueuedTask>[];
         if (bytes != null) {
           if (bytes.length > _limit) throw const FormatException();
@@ -177,6 +184,7 @@ final class TaskQueue {
       return _rows;
     } catch (_) {
       _rows = const [];
+      _pending.clear();
       throw const FormatException();
     }
   }
@@ -204,12 +212,14 @@ final class TaskQueue {
       _revision = next;
     } catch (_) {
       _rows = const [];
-      _cleared++;
+      _pending.clear();
       throw StateError('Reload queue');
     }
   }
 
   TaskBinding track(String chat, String? effort, AgentRun run) {
+    // Pin now. On error _read invalidates pending bindings, so save fails.
+    if (_revision == null) _serial(_read).ignore();
     final id = List.generate(
       16,
       (_) => _random.nextInt(256).toRadixString(16).padLeft(2, '0'),
@@ -217,6 +227,7 @@ final class TaskQueue {
     return TaskBinding._(this, id, chat, effort, run, null);
   }
 
+  /// Paused progress has no time limit and conveys no authorization.
   /// A sheet may stay open while another engine deletes a chat. Recheck
   /// the revision, original thread, effort, protocol and owner before use.
   Future<TaskBinding> resume(
@@ -253,11 +264,18 @@ final class TaskQueue {
   Future<void> remove(QueuedTask item) => _serial(() => _remove(item));
 
   Future<void> clear({String? chat}) => _serial(() async {
+    // Only a fresh queue may load implicitly. After a failed read or a
+    // revision conflict the caller must inspect the queue again before clearing.
+    if (!_readAttempted) await _read();
     await _write([
       if (chat != null)
         for (final row in _rows)
           if (row.chat != chat) row,
     ]);
-    _cleared++;
+    if (chat == null) {
+      _pending.clear();
+    } else {
+      _pending.remove(chat);
+    }
   });
 }
