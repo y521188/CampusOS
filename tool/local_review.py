@@ -120,31 +120,7 @@ def check_queue(number, head, base):
 
 
 def review(number):
-    require(not git("status","--porcelain").strip(), "clean trusted checkout required")
-    fetch("https://github.com/" + REPO + ".git", "refs/heads/main", f"refs/pull/{number}/head")
-    info = json.loads(read_output(["gh","api",f"repos/{REPO}/pulls/{number}"]))
-    base, head = info["base"]["sha"], info["head"]["sha"]
-    check_queue(number, head, base)
-    require(info["state"] == "open" and info["base"]["ref"] == "main" and not info["draft"],
-            "not ready")
-    require(git("rev-parse","HEAD").strip() == base, "update trusted main first")
-    git("merge-base","--is-ancestor",base,head)
-    spec, roles, ui = assess(base, head, owner_branch(info, REPO))
-    if not roles:
-        print("No local votes required. See GitHub for owner approval policy.")
-        return
-    diff = git("diff","--no-ext-diff","--no-textconv","--no-renames",base,head,"--")
-    results = collect_votes(roles, diff, ui)
-    record(number, head, base, results)
-    votes = {role: value[0] for role, value in results.items()}
-    check_queue(number, head, base)
-    payload = signed_text(REPO, number, head, base, votes)
-    signature = subprocess.check_output(["ssh-keygen","-Y","sign","-f",str(KEY),"-n","campusos"],
-                                         input=payload.encode(), stderr=subprocess.PIPE).replace(b"\r\n", b"\n")
-    body = "/agent-v1 " + payload + " " + base64.b64encode(signature).decode()
-    subprocess.run(["gh","pr","comment",str(number),"--repo",REPO,"--body-file","-"],
-                   input=body.encode(), check=True, capture_output=True)
-    tally(spec["type"], roles, votes)
+    raise ValueError("Local voting retired. Use tool/deliver.py.")
 
 
 def main():

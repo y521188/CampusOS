@@ -1,0 +1,25 @@
+{
+  "feature": "ci-only-delivery",
+  "type": "INFRA",
+  "goal": "所有者在本仓库开发后直接执行自动检查，通过后按已验证提交合并，取消人工验收、模型评审与签票依赖",
+  "files": [
+    ".github/pull_request_template.md",
+    ".github/workflows/auto-merge.yml",
+    ".github/workflows/ci.yml",
+    ".github/workflows/review.yml",
+    "AGENTS.md",
+    "CONTRIBUTING.md",
+    "tool/auto_merge.py",
+    "tool/batch.py",
+    "tool/check.py",
+    "tool/deliver.py",
+    "tool/local_review.py",
+    "tool/merge_queue.py",
+    "tool/review.py",
+    "tool/test_check.py"
+  ],
+  "visible": false,
+  "sensitive": true,
+  "acceptance": "自动合并核对仓库、来源、目标、候选和基线。只合并验证成功的提交，测试失败、过期、草稿和外部来源不得自动合并。保留主线编译、清单与回退。",
+  "rollback": "暂停自动合并，回退本次 Squash，恢复原工作流和签票必需检查，核实保护后再启动。"
+}
