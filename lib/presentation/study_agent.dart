@@ -31,6 +31,7 @@ enum StudyAction {
   parallel,
   autoCheck,
   skills,
+  queue,
 }
 
 Future<StudyAction?> studyActions(
@@ -42,6 +43,7 @@ Future<StudyAction?> studyActions(
   bool prompts = false,
   bool parallel = false,
   bool? autoCheck,
+  bool queue = false,
 }) => showModalBottomSheet<StudyAction>(
   context: context,
   isScrollControlled: true,
@@ -87,9 +89,18 @@ Future<StudyAction?> studyActions(
           ListTile(
             leading: const Icon(Icons.account_tree_outlined),
             title: const Text('连续任务'),
-            subtitle: const Text('逐步查资料和计算，发送前逐次核对，可能多次计费'),
+            subtitle: Text(
+              queue ? '进度在本机加密保存，逐步核对，可能多次计费' : '逐步查资料和计算，发送前逐次核对，可能多次计费',
+            ),
             onTap: () => Navigator.pop(c, StudyAction.continuous),
           ),
+          if (queue)
+            ListTile(
+              leading: const Icon(Icons.playlist_play),
+              title: const Text('任务队列'),
+              subtitle: const Text('查看、恢复或删除本机加密保存的连续任务'),
+              onTap: () => Navigator.pop(c, StudyAction.queue),
+            ),
           if (parallel)
             ListTile(
               leading: const Icon(Icons.call_split_rounded),
