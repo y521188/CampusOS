@@ -45,6 +45,24 @@ final class AndroidHost implements SessionHost {
       const MethodChannel('org.campusos/consent')
           .invokeMethod<String>('confirmAgent', fields);
 
+  static Future<String?> confirmWorker(Map<String, String?> fields) =>
+      const MethodChannel('org.campusos/consent')
+          .invokeMethod<String>('confirmWorker', fields);
+
+  static Future<String?> askWorker(Map<String, String?> fields) =>
+      const MethodChannel('org.campusos/approved_model')
+          .invokeMethod<String>('askWorker', fields)
+          .timeout(const Duration(seconds: 65));
+
+  static Future<void> stopWorker(String receipt) async {
+    try {
+      await const MethodChannel('org.campusos/approved_model')
+          .invokeMethod<void>('stopWorker', receipt);
+    } catch (_) {
+      // The caller has already retired this operation locally.
+    }
+  }
+
   static Future<Map<String, String>?> approvedAgentPost(
     Map<String, String> fields,
   ) =>
@@ -92,6 +110,25 @@ final class AndroidHost implements SessionHost {
   ) => const MethodChannel('org.campusos/chat-archive')
       .invokeMapMethod<Object?, Object?>(
         revision == null ? 'loadPrompts' : 'savePrompts',
+        {
+          'provider': provider,
+          'model': model,
+          'account': account,
+          'revision': ?revision,
+          'data': ?data,
+        },
+      )
+      .timeout(const Duration(seconds: 15));
+
+  static Future<Map<Object?, Object?>?> pendingTasks(
+    String provider,
+    String model,
+    String? account,
+    String? revision,
+    List<int>? data,
+  ) => const MethodChannel('org.campusos/chat-archive')
+      .invokeMapMethod<Object?, Object?>(
+        revision == null ? 'loadTasks' : 'saveTasks',
         {
           'provider': provider,
           'model': model,

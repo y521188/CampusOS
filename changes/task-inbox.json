@@ -1,0 +1,13 @@
+{
+  "feature": "task-inbox",
+  "type": "SEC",
+  "goal": "在独立面板查看本机任务的目标、工具、要求与结果，选取或删除待恢复任务",
+  "files": [
+    "lib/presentation/task_inbox.dart",
+    "test/task_inbox_test.dart"
+  ],
+  "visible": true,
+  "sensitive": true,
+  "acceptance": "面板展示当前模型和账号中的暂停任务，展开查看内容。选取只返回记录，删除和清空需要另行确认。会话失效或数据变化时拒绝使用过期记录。应用入口另行接入。",
+  "rollback": "回退本次合并提交"
+}

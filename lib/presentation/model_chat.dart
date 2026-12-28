@@ -2,8 +2,11 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart' show PlatformException;
 
 import '../services/agent_run.dart';
+import '../services/parallel_run.dart';
+import '../services/evidence_check.dart';
 import '../services/prompt_library.dart';
 import '../services/study_context.dart';
+import '../services/task_queue.dart';
 import 'agent_card.dart';
 import 'answer_body.dart';
 import 'chat_archive.dart';
@@ -12,14 +15,18 @@ import 'context_preview.dart';
 import 'cx_entry.dart';
 import 'design.dart';
 import 'effort_picker.dart';
+import 'evidence_panel.dart';
 import 'message_search.dart';
 import 'model_picker.dart';
 import 'next_question.dart';
 import 'partial_reply.dart';
+import 'parallel_panel.dart';
 import 'phone_control.dart';
 import 'prompt_picker.dart';
 import 'reply_actions.dart';
+import 'skill_panel.dart';
 import 'study_agent.dart';
+import 'task_inbox.dart';
 import 'task_tools.dart';
 import 'voice_composer.dart';
 
@@ -45,6 +52,8 @@ class ModelSession {
     this.supportsStream,
     this.requestAgentTools,
     this.supportsAgentTools,
+    this.requestWorker,
+    this.taskQueue,
   }) : providers = List.unmodifiable(ids.where(_labels.containsKey).toSet());
   final List<String> providers;
   final Future<ApprovedSend?> Function(ModelChoice, String) requestApproval;
@@ -57,6 +66,9 @@ class ModelSession {
   final Future<AgentOperation?> Function(ModelChoice, AgentPlan, String?)?
   requestAgentTools;
   final bool Function(String, String, String?)? supportsAgentTools;
+  final Future<WorkerPermit?> Function(ModelChoice, String, String?)?
+  requestWorker;
+  final TaskQueue Function(ModelChoice, Map<String, String>)? taskQueue;
   ModelChoice? _selected;
   int _selection = 0;
   ModelChoice? get selected => _selected;
@@ -123,6 +135,7 @@ class _Conversation {
   static int _next = 0;
   final String id;
   bool useNotes = true;
+  bool autoCheck = false;
   ContextMode mode = ContextMode.standard;
   int contextGeneration = 0;
   String effort = 'none';
@@ -193,6 +206,8 @@ class _Conversation {
 
 /// Each model/account gets its own client, revision and in-memory drafts.
 class _Chats {
+  TaskQueue? queue;
+  String? queueWarning;
   LocalArchive? archive;
   bool initialized = false;
   String? warning;
@@ -600,6 +615,11 @@ class _ChatState extends State<_Chat> {
       widget.session.selected == global;
   late final input = TextEditingController(text: chats.current.draft);
   AgentRun? task;
+  TaskBinding? binding;
+  TaskQueue? get queue => chats.queue ??= widget.session.taskQueue?.call(
+    choice,
+    TaskTool.catalogue(TaskTool.defaults),
+  );
   VoidCallback? stopReply;
   AgentRun? completed;
   int completedAt = 0;
@@ -624,6 +644,7 @@ class _ChatState extends State<_Chat> {
     final detached = ModelScope.of(context) != widget.session;
     if (detached && task != null) {
       final owner = chats;
+      binding = null;
       task!.stop(RunIssue.changed);
       task = null;
       owner.current.error = '模型服务已切换，任务已停止。草稿已保留。';
@@ -639,6 +660,7 @@ class _ChatState extends State<_Chat> {
       if (task?.phase == RunPhase.planning ||
           task?.phase == RunPhase.proposed) {
         task?.pause();
+        keepTask();
       }
     }
   }
@@ -661,6 +683,10 @@ class _ChatState extends State<_Chat> {
 
   @override
   void dispose() {
+    if (task != null && !task!.closed) {
+      task!.pause();
+      keepTask();
+    }
     task?.stop();
     chats.busy.removeListener(refresh);
     stopReply?.call();
@@ -689,6 +715,8 @@ class _ChatState extends State<_Chat> {
       context,
       chats.snapshot,
       onDelete: (id) async {
+        // The archive removed this thread's tasks under a fresh revision.
+        chats.queue = null;
         chats.recent.removeWhere((c) => c.id == id);
         if (chats.current.id == id) {
           final draft = chats.current.draft;
@@ -931,6 +959,41 @@ class _ChatState extends State<_Chat> {
     refresh();
   }
 
+  WorkerRoute? workerRoute() {
+    final session = widget.session;
+    final approve = session.requestWorker;
+    if (approve == null) return null;
+    final source = choice;
+    final thread = chats.current;
+    final generation = chats.generation;
+    final revision = thread.effortGeneration;
+    final effort = thread.selectedEffort;
+    final settings = thread.contextGeneration;
+    bool bound() =>
+        mounted &&
+        !busy &&
+        sameSelection &&
+        session == widget.session &&
+        choice == source &&
+        chats.generation == generation &&
+        chats.current == thread &&
+        thread.effortGeneration == revision &&
+        thread.contextGeneration == settings &&
+        (effort == null || session._levels(choice).contains(effort));
+    return (
+      label: label(source),
+      attached: (c) => ModelScope.of(c) == session,
+      bound: bound,
+      approve: (text) async {
+        if (!bound()) return null;
+        final permit = await approve(source, text, effort);
+        if (bound()) return permit;
+        permit?.stop();
+        return null;
+      },
+    );
+  }
+
   Future<void> addStudy() async {
     if (busy) return;
     FocusScope.of(context).unfocus();
@@ -948,6 +1011,9 @@ class _ChatState extends State<_Chat> {
       supportsTools(choice.provider, choice.account),
       thread.tools,
       prompts: prompts != null,
+      parallel: session.requestWorker != null,
+      autoCheck: session.requestWorker == null ? null : thread.autoCheck,
+      queue: widget.session.taskQueue != null,
       modelTile: (c) => ChatModelTile(
         label(choice),
         () => Navigator.pop(c, StudyAction.model),
@@ -962,7 +1028,87 @@ class _ChatState extends State<_Chat> {
             ),
     );
     if (!mounted || action == null || busy || !current(thread, before)) return;
+    if (action == StudyAction.queue) return inbox();
     if (action == StudyAction.model) return changeModel();
+    if (action == StudyAction.autoCheck) {
+      if (session.requestWorker != null &&
+          session == widget.session &&
+          target == choice &&
+          generation == chats.generation) {
+        setState(() => thread.autoCheck = !thread.autoCheck);
+      }
+      return;
+    }
+    if (action == StudyAction.parallel) {
+      final host = workerRoute();
+      if (host == null ||
+          session != widget.session ||
+          target != choice ||
+          generation != chats.generation ||
+          !host.bound()) {
+        return;
+      }
+      await Navigator.of(context).push<void>(
+        MaterialPageRoute(
+          builder: (_) => ParallelPanel(
+            host,
+            before,
+            review: (run) => EvidencePanel(
+              host,
+              run.goal,
+              run.summary!,
+              [
+                for (final (i, _) in run.tasks.indexed)
+                  if (run.answer(i) case final text?)
+                    (label: '分工 ${i + 1}', text: text),
+              ],
+              inline: true,
+              automatic: thread.autoCheck,
+            ),
+          ),
+        ),
+      );
+      return;
+    }
+    if (action == StudyAction.skills && !thread.tools) {
+      final level = thread.effortGeneration;
+      final rev = thread.contextGeneration;
+      bool bound() =>
+          mounted &&
+          !busy &&
+          sameSelection &&
+          context.getInheritedWidgetOfExactType<ModelScope>() == scope &&
+          session == widget.session &&
+          session._selection == epoch &&
+          choice == target &&
+          chats.generation == generation &&
+          chats.current == thread &&
+          !thread.tools &&
+          thread.effortGeneration == level &&
+          thread.contextGeneration == rev &&
+          thread.draft == before &&
+          input.text == before;
+      if (!bound()) return;
+      final output = await Navigator.push<String>(
+        context,
+        MaterialPageRoute(
+          builder: (_) => SkillPanel(
+            current: bound,
+            library: prompts == null ? null : () => prompts(target),
+            prepare: (text) async {
+              if (!bound()) return null;
+              final action = await session._prepareBound(target, text, bound);
+              if (action == null || !bound()) return null;
+              return () async => (await action()).answer;
+            },
+          ),
+        ),
+      );
+      if (output != null && bound() && current(thread, before)) {
+        insertExcerpt(output);
+      }
+      return;
+    }
     if (action == StudyAction.prompt && prompts != null) {
       bool bound() =>
           mounted &&
@@ -1089,10 +1235,48 @@ class _ChatState extends State<_Chat> {
     if (valid()) switchChat(copy);
   }
 
+  void checkTurn(StudyTurn pair, int index, {bool automatic = false}) {
+    if (!mounted || !current(chats.current, input.text) || busy) return;
+    final history = chats.current.history;
+    if (index < 0 || index >= history.length || history[index] != pair) return;
+    final host = workerRoute();
+    if (host == null || !host.bound()) return;
+    final run =
+        completedAt == history.length - index &&
+            completed?.answer == pair.answer &&
+            completed?.goal == pair.question
+        ? completed
+        : null;
+    final goal = [pair.question, if (run != null) ...run.revisions].join('\n');
+    final sources = <CheckSource>[
+      if (run != null)
+        for (final (i, r) in run.results.indexed)
+          (
+            label: '第 ${i + 1} 步 · ${proposalLabels[r.tool] ?? '用户补充'}',
+            text: r.text,
+          ),
+    ];
+    FocusScope.of(context).unfocus();
+    Navigator.of(context).push<void>(
+      MaterialPageRoute(
+        builder: (_) => EvidencePanel(
+          host,
+          goal,
+          pair.answer,
+          sources,
+          automatic: automatic,
+        ),
+      ),
+    );
+  }
+
   Widget actionsFor(StudyTurn pair, int index) {
     final thread = chats.current;
     final epoch = widget.session._selection;
     return ReplyActions(
+      verify: widget.session.requestWorker == null
+          ? null
+          : () => checkTurn(pair, index),
       question: pair.question,
       answer: pair.answer,
       branch: chats.archive == null ? null : () => branchAt(index),
@@ -1148,6 +1332,125 @@ class _ChatState extends State<_Chat> {
     setState(() => error = next.length > 8000 ? '草稿超过 8000 字，请精简后发送。' : null);
   }
 
+  void keepTask({bool done = false}) {
+    final link = binding;
+    if (link == null) return;
+    if (done) binding = null;
+    final owner = chats;
+    final write = done ? link.discard() : link.save();
+    write.catchError((Object _) {
+      owner.queueWarning = done ? '未能移除任务，请在队列中核对。' : '未能保存最新进度。请检查敏感内容和队列容量。';
+      if (mounted && owner == chats) setState(() {});
+    });
+  }
+
+  bool Function() taskOwner(
+    _Conversation thread,
+    String question,
+    bool native,
+  ) {
+    final session = widget.session;
+    final selection = session._selection;
+    final source = choice;
+    final generation = chats.generation;
+    final effort = thread.effortGeneration;
+    return () =>
+        mounted &&
+        widget.session == session &&
+        ModelScope.of(context) == session &&
+        sameSelection &&
+        choice == source &&
+        session._selection == selection &&
+        chats.generation == generation &&
+        thread.effortGeneration == effort &&
+        chats.current == thread &&
+        (!native || nativeTools) &&
+        input.text == question;
+  }
+
+  Future<void> inbox() async {
+    final store = queue;
+    if (store == null) return;
+    final session = widget.session;
+    final source = choice;
+    final generation = chats.generation;
+    final before = input.text;
+    final active = chats.current;
+    bool bound() =>
+        mounted &&
+        !busy &&
+        sameSelection &&
+        session == widget.session &&
+        choice == source &&
+        chats.generation == generation &&
+        chats.current == active &&
+        context.getInheritedWidgetOfExactType<ModelScope>()?.session ==
+            session &&
+        input.text == before;
+    bool valid() => bound() && ModalRoute.isCurrentOf(context) == true;
+    try {
+      final rows = await store.load();
+      if (!mounted || !valid()) return;
+      final item = await showTaskInbox(
+        context,
+        store,
+        label(source),
+        active.id,
+        rows,
+        bound,
+      );
+      if (item == null || !valid()) return;
+      final thread = active.id == item.chat
+          ? active
+          : chats.recent.where((e) => e.id == item.chat).firstOrNull ??
+                _Conversation(id: item.chat);
+      if (thread.draft.isNotEmpty && thread.draft != item.goal ||
+          thread.tools ||
+          thread.continuous) {
+        setState(() => error = '原对话有其他草稿或工具设置，处理后再恢复。');
+        return;
+      }
+      bool supported() =>
+          (item.effort == null ||
+              session._levels(choice).contains(item.effort)) &&
+          (!item.nativeTools || nativeAt(item.effort));
+      if (!supported()) {
+        setState(() => error = '当前模型不支持保存时的工具或推理强度。');
+        return;
+      }
+      final draft = thread.draft;
+      final effort = thread.effortGeneration;
+      bool canOpen() =>
+          valid() &&
+          thread.draft == draft &&
+          thread.effortGeneration == effort &&
+          supported();
+      bool attached = false;
+      final restored = await store.resume(
+        item,
+        chat: thread.id,
+        effort: item.effort,
+        nativeTools: item.nativeTools,
+        current: () =>
+            attached ? _taskCurrent() && current(thread, item.goal) : canOpen(),
+      );
+      if (!canOpen()) return;
+      if (thread != active) chats.open(thread);
+      thread.selectedEffort = item.effort;
+      thread.draft = item.goal;
+      input.text = item.goal;
+      binding = restored;
+      task = restored.run;
+      _taskCurrent = taskOwner(thread, item.goal, item.nativeTools);
+      attached = true;
+      completed = null;
+      chats.queueWarning = error = null;
+      chats.busy.value = true;
+    } catch (_) {
+      if (valid()) setState(() => error = '任务队列不可用或已变化，请重新打开。');
+    }
+  }
+
   Future<void> send() async {
     final question = input.text;
     if (busy || question.trim().isEmpty) return;
@@ -1160,26 +1463,9 @@ class _ChatState extends State<_Chat> {
     FocusScope.of(context).unfocus();
     if (chats.current.continuous) {
       final thread = chats.current;
-      final selection = widget.session._selection;
-      final session = widget.session;
-      final source = choice;
-      final generation = chats.generation;
-      final effortGeneration = thread.effortGeneration;
       final native = nativeTools;
       try {
-        // The web form covers this route while the user checks a source.
-        bool owns() =>
-            mounted &&
-            widget.session == session &&
-            ModelScope.of(context) == session &&
-            sameSelection &&
-            choice == source &&
-            widget.session._selection == selection &&
-            chats.generation == generation &&
-            thread.effortGeneration == effortGeneration &&
-            chats.current == thread &&
-            (!native || nativeTools) &&
-            input.text == question;
+        final owns = taskOwner(thread, question, native);
         _taskCurrent = owns;
         task = AgentRun(
           question,
@@ -1187,6 +1473,9 @@ class _ChatState extends State<_Chat> {
           () => owns() && current(thread, question),
           nativeTools: native,
         );
+        binding = queue?.track(thread.id, thread.selectedEffort, task!);
+        chats.queueWarning = null;
+        keepTask();
         completed = null;
         chats.busy.value = true;
         thread.taskTools = null;
@@ -1387,6 +1676,7 @@ class _ChatState extends State<_Chat> {
     ModelReply reply, {
     bool takeNext = false,
   }) async {
+    var check = false;
     if (reply.answer case final text?) {
       thread.partial = null;
       thread.history.insert(0, (question: question, answer: text));
@@ -1399,7 +1689,10 @@ class _ChatState extends State<_Chat> {
         thread.nextQuestion = '';
         refresh();
       }
+      final currentRevision = _revision;
+      final generation = chats.generation;
       await chats.persist();
+      check = currentRevision == _revision && generation == chats.generation;
     } else {
       thread.error = switch (reply.error) {
         'denied' => '已取消或未授权，未发送。',
@@ -1410,13 +1703,23 @@ class _ChatState extends State<_Chat> {
       };
     }
     chats.busy.value = false;
+    if (check &&
+        thread.autoCheck &&
+        mounted &&
+        sameSelection &&
+        thread == chats.current &&
+        reply.answer != null &&
+        thread.history.isNotEmpty &&
+        thread.history.first == (question: question, answer: reply.answer)) {
+      checkTurn(thread.history.first, 0, automatic: true);
+    }
   }
 
   late bool Function() _taskCurrent;
 
-  bool get nativeTools {
+  bool get nativeTools => nativeAt(chats.current.selectedEffort);
+  bool nativeAt(String? effort) {
     final session = widget.session;
-    final effort = chats.current.selectedEffort;
     return choice.account == null &&
         effort == 'none' &&
         session._levels(choice).contains(effort) &&
@@ -1465,6 +1768,7 @@ class _ChatState extends State<_Chat> {
   Widget active(AgentRun run) => AgentCard(
     key: ObjectKey(run),
     current: _taskCurrent,
+    save: keepTask,
     run: run,
     prepareTools: run.nativeTools ? (plan) => prepareAgent(run, plan) : null,
     prepare: (text) async {
@@ -1474,6 +1778,7 @@ class _ChatState extends State<_Chat> {
     },
     finish: () {
       if (!mounted || task != run) return;
+      keepTask(done: true);
       task = null;
       if (run.answer != null) {
         completed = run;
@@ -1581,6 +1886,7 @@ class _ChatState extends State<_Chat> {
                                 : '已完成的问答加密保存在本机，草稿仅本次有效。'),
                         style: TextStyle(color: muted(c)),
                       ),
+                      if (chats.queueWarning != null) Text(chats.queueWarning!),
                       if (task != null)
                         const Text('本次不带入记忆。已发出的请求无法撤回。')
                       else if (chats.archive != null &&

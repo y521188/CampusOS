@@ -25,15 +25,19 @@ class MainActivity : FlutterActivity() {
         AppUpdates.detach(this)
         research?.close()
         research = null
+        mcp?.close()
+        mcp = null
         super.cleanUpFlutterEngine(flutterEngine)
     }
 
     override fun onResume() {
         super.onResume()
+        mcp?.resume()
         AppUpdates.resume(this)
     }
 
     override fun onPause() {
+        mcp?.pause()
         phone.pause()
         AppUpdates.pause(this)
         research?.pause()
@@ -44,6 +48,7 @@ class MainActivity : FlutterActivity() {
     }
 
     private var research: PublicResearch? = null
+    private var mcp: McpHost? = null
     private val loginCode = 4192
     private var reading = false
     private var cxMode = false
@@ -84,6 +89,8 @@ class MainActivity : FlutterActivity() {
         dictation.bind(engine.dartExecutor.binaryMessenger)
         consent.bind(engine.dartExecutor.binaryMessenger, ModelTransport)
         research = PublicResearch(this).also { it.bind(engine.dartExecutor.binaryMessenger) }
+        mcp?.close()
+        mcp = McpHost(this, engine.dartExecutor.binaryMessenger)
         MethodChannel(engine.dartExecutor.binaryMessenger, "org.campusos/portal")
             .setMethodCallHandler { call, result ->
                 if (call.method == "theme") {
