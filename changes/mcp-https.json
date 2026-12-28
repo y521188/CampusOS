@@ -1,0 +1,13 @@
+{
+  "feature": "mcp-https",
+  "type": "SEC",
+  "goal": "为 MCP 建立限定公网 HTTPS 的单次请求与 JSON 和事件流接收通道",
+  "files": [
+    "android/app/src/main/kotlin/org/campusos/campusos/McpHttps.kt",
+    "test/mcp_https_test.dart"
+  ],
+  "visible": true,
+  "sensitive": true,
+  "acceptance": "地址限定公网 HTTPS，拒绝重定向、内网解析与混入的账号信息。不复用登录态、不重试有副作用的请求，限制回执大小和等待时间。",
+  "rollback": "按依赖逆序回退本次合并提交，已有对话和本机资料不受影响。"
+}
