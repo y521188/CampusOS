@@ -1,0 +1,10 @@
+{
+  "feature": "repair-validation",
+  "type": "INFRA",
+  "goal": "中间修复按影响范围测试，最终候选统一完整验证并统计各阶段耗时",
+  "files": ["AGENTS.md", "CONTRIBUTING.md", "tool/test_check.py", "tool/validate.py"],
+  "visible": false,
+  "sensitive": true,
+  "acceptance": "覆盖间接依赖、额外复现测试和全量回退，最终候选不裁剪测试，错误或树变化停止，记录阶段耗时",
+  "rollback": "回退本次工程规则合并提交并保留历史清单"
+}
