@@ -30,6 +30,7 @@ enum StudyAction {
   prompt,
   parallel,
   autoCheck,
+  skills,
 }
 
 Future<StudyAction?> studyActions(
@@ -104,6 +105,12 @@ Future<StudyAction?> studyActions(
               value: autoCheck,
               onChanged: (_) => Navigator.pop(c, StudyAction.autoCheck),
             ),
+          ListTile(
+            leading: const Icon(Icons.extension_outlined),
+            title: const Text('工具与技能'),
+            subtitle: Text(enabled ? '请先关闭「让 AI 选工具」' : '预览并运行本次选取的技能'),
+            onTap: enabled ? null : () => Navigator.pop(c, StudyAction.skills),
+          ),
         ],
       ),
     ),

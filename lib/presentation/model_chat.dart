@@ -23,6 +23,7 @@ import 'parallel_panel.dart';
 import 'phone_control.dart';
 import 'prompt_picker.dart';
 import 'reply_actions.dart';
+import 'skill_panel.dart';
 import 'study_agent.dart';
 import 'task_tools.dart';
 import 'voice_composer.dart';
@@ -1046,6 +1047,45 @@ class _ChatState extends State<_Chat> {
           ),
         ),
       );
+      return;
+    }
+    if (action == StudyAction.skills && !thread.tools) {
+      final level = thread.effortGeneration;
+      final rev = thread.contextGeneration;
+      bool bound() =>
+          mounted &&
+          !busy &&
+          sameSelection &&
+          context.getInheritedWidgetOfExactType<ModelScope>() == scope &&
+          session == widget.session &&
+          session._selection == epoch &&
+          choice == target &&
+          chats.generation == generation &&
+          chats.current == thread &&
+          !thread.tools &&
+          thread.effortGeneration == level &&
+          thread.contextGeneration == rev &&
+          thread.draft == before &&
+          input.text == before;
+      if (!bound()) return;
+      final output = await Navigator.push<String>(
+        context,
+        MaterialPageRoute(
+          builder: (_) => SkillPanel(
+            current: bound,
+            library: prompts == null ? null : () => prompts(target),
+            prepare: (text) async {
+              if (!bound()) return null;
+              final action = await session._prepareBound(target, text, bound);
+              if (action == null || !bound()) return null;
+              return () async => (await action()).answer;
+            },
+          ),
+        ),
+      );
+      if (output != null && bound() && current(thread, before)) {
+        insertExcerpt(output);
+      }
       return;
     }
     if (action == StudyAction.prompt && prompts != null) {
