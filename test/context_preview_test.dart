@@ -130,7 +130,7 @@ void main() {
       t.view.physicalSize = const Size(320, 568);
       addTearDown(t.view.reset);
       await restore(t);
-      const text = '请勿保存 test@example.org';
+      const text = '请勿保存 验证码：示例';
       await t.enterText(field, text);
       await t.pump();
       expect(find.text('本轮不带记忆'), findsOneWidget);

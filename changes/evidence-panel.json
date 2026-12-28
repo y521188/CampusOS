@@ -1,0 +1,17 @@
+{
+  "feature": "evidence-panel",
+  "type": "SEC",
+  "goal": "在回答、连续任务和并行汇总上独立核验，支持对话内自动进入",
+  "files": [
+    "lib/presentation/evidence_panel.dart",
+    "lib/presentation/model_chat.dart",
+    "lib/presentation/parallel_panel.dart",
+    "lib/presentation/reply_actions.dart",
+    "lib/presentation/study_agent.dart",
+    "test/evidence_panel_test.dart"
+  ],
+  "visible": true,
+  "sensitive": true,
+  "acceptance": "逐条列出资料原文、差异和模型意见。缺失依据标明未核实。自动核验仅当前对话，模型调用仍需逐次确认，拒绝不改变原回答。",
+  "rollback": "按依赖逆序回退接入该能力的变更，再回退本次合并提交。"
+}

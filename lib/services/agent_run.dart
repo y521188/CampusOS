@@ -118,6 +118,123 @@ final class AgentRun {
     caseSensitive: false,
   );
 
+  // Be stricter at rest than during an interactive turn. The UI can keep
+  // working in memory when an excerpt isn't eligible for persistence.
+  static final _credential = RegExp(
+    r'cookie|bearer|password|passwd|authorization|token|api[ _-]?key|'
+    r'private[ _-]?key|session[ _-]?id|secret|sk-[a-z0-9_-]+|'
+    r'密码|密钥|验证码|口令|凭据|令牌|学号|://|'
+    r'eyJ[\w-]{6,}\.[\w-]+\.[\w-]+',
+    caseSensitive: false,
+  );
+
+  static String _storable(String text, int limit) {
+    if (!_valid(text, limit) ||
+        text != text.trim() ||
+        _private.hasMatch(text) ||
+        _blocked.hasMatch(text) ||
+        _credential.hasMatch(text)) {
+      throw const FormatException();
+    }
+    return text;
+  }
+
+  /// Only settled observations are durable. No prepared request, outstanding
+  /// proposal, permission, URL lookup or tool definition is serialized.
+  String checkpoint() {
+    if (_phase != RunPhase.ready && _phase != RunPhase.paused) {
+      throw StateError('Pause first');
+    }
+    if (tools.isEmpty ||
+        tools.containsKey('search') != tools.containsKey('read_page') ||
+        !tools.keys.every(_declared.contains)) {
+      throw const FormatException();
+    }
+    return jsonEncode({
+      'v': 1,
+      'goal': _storable(goal, 1800),
+      'native': nativeTools,
+      'tools': tools.keys.toList(),
+      'requests': _requests,
+      'issue': _issue?.name,
+      'revisions': [for (final r in _revisions) _storable(r, maxRevisionUnits)],
+      'results': [
+        for (final (i, result) in _results.indexed)
+          {
+            'tool': result.tool,
+            'text': _storable(result.text, maxExcerpt),
+            if (nativeTools) ...{
+              'id': _storable(_calls[i].id!, 128),
+              'argument': _storable(_calls[i].argument, 512),
+            },
+          },
+      ],
+    });
+  }
+
+  /// The host supplies its local catalogue and a fresh identity check.
+  /// Restoring never dispatches work or reinstates a pending confirmation.
+  static AgentRun restore(
+    String data,
+    Map<String, String> catalogue,
+    bool Function() current,
+  ) {
+    try {
+      if (data.length > 100000) throw const FormatException();
+      final row = jsonDecode(data) as Map;
+      final names = (row['tools'] as List).cast<String>();
+      final run = AgentRun(
+        row['goal'] as String,
+        {for (final name in names) name: catalogue[name]!},
+        current,
+        nativeTools: row['native'] as bool,
+      );
+      run._requests = row['requests'] as int;
+      final results = row['results'] as List;
+      if (run._requests < results.length ||
+          run._requests > maxRequests ||
+          results.length > maxSteps) {
+        throw const FormatException();
+      }
+      for (final item in results.cast<Map>()) {
+        final tool = item['tool'] as String;
+        if (!run.tools.containsKey(tool)) throw const FormatException();
+        if (run.nativeTools) {
+          final id = item['id'] as String;
+          final value = item['argument'] as String;
+          if (!RegExp(r'^[a-zA-Z0-9_-]{1,128}$').hasMatch(id) ||
+              !run._ids.add(id) ||
+              !run._used.add((tool, value)) ||
+              RegExp(r'[\r\n\t]').hasMatch(value) ||
+              !run._allowed(tool, value)) {
+            throw const FormatException();
+          }
+          run._calls.add(Proposal._(tool, value, id));
+        }
+        run._results.add((tool: tool, text: item['text'] as String));
+      }
+      final issue = row['issue'] as String?;
+      run.pause(issue == null ? null : RunIssue.values.byName(issue));
+      for (final r in (row['revisions'] as List).cast<String>()) {
+        if (!validRevisionText(r) ||
+            run._revisions.contains(r) ||
+            run._revisions.length >= maxRevisions) {
+          throw const FormatException();
+        }
+        run._revisions.add(r);
+      }
+      // A strict round-trip rejects extra fields, duplicate keys and
+      // unsupported versions without propagating a decoder's raw input.
+      if (run.checkpoint() != data ||
+          !run.nativeTools && run._prompt().length > 8000) {
+        throw const FormatException();
+      }
+      return run;
+    } catch (_) {
+      throw const FormatException();
+    }
+  }
+
   // No implicit history, credentials or tool arguments are added to later
   // requests. The host previews and validates each complete prompt.
   String _prompt() {
