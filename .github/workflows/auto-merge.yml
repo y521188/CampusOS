@@ -1,0 +1,32 @@
+name: Auto squash
+on:
+  workflow_run:
+    workflows: [Android]
+    types: [completed]
+permissions: {}
+concurrency:
+  group: auto-squash-${{ github.event.workflow_run.head_sha }}
+  cancel-in-progress: false
+jobs:
+  merge:
+    if: >-
+      vars.AUTO_MERGE_VERIFIED == 'true' &&
+      github.repository == 'y521188/CampusOS' &&
+      github.event.workflow_run.event == 'pull_request' &&
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.head_repository.id == github.event.repository.id
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    permissions:
+      actions: write
+      contents: write
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Squash the exact verified owner branch
+        run: python3 -B tool/auto_merge.py
+        env:
+          GH_TOKEN: ${{ github.token }}
