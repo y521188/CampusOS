@@ -1,0 +1,18 @@
+{
+  "feature": "ci-local-once",
+  "type": "INFRA",
+  "goal": "在本机离线验证，通过后在 PR 和主线复用同一基线和文件树的真实测试结果",
+  "files": [
+    ".github/workflows/ci.yml",
+    "AGENTS.md",
+    "CONTRIBUTING.md",
+    "tool/deliver.py",
+    "tool/local_ci.py",
+    "tool/test_check.py",
+    "tool/test_local_ci.py"
+  ],
+  "visible": false,
+  "sensitive": true,
+  "acceptance": "本地失败或文件变化时不发布结果。只接受仓库所有者的对应状态。缺失或不匹配保留完整检查。安装包构建不复用。",
+  "rollback": "回退本次 Squash 并保留清单，恢复 GitHub 完整构建。"
+}

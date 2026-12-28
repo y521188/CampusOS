@@ -13,6 +13,8 @@ on:
         default: false
 permissions:
   contents: read
+  pull-requests: read
+  statuses: read
 concurrency:
   group: verify-${{ github.event.pull_request.number || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
@@ -29,14 +31,81 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 0
+      - name: Match owner tests to this exact tree
+        id: local
+        if: >-
+          env.PACKAGE_APK != 'true' && github.run_attempt == 1 &&
+          (github.event_name == 'pull_request' || github.ref == 'refs/heads/main')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          python3 -IB - <<'PY'
+          import json, os, re, subprocess
+          from pathlib import Path
+
+          def api(path):
+              cmd = ['gh','api','repos/' + os.environ['GITHUB_REPOSITORY'] + '/' + path]
+              return json.loads(subprocess.check_output(cmd, timeout=15))
+
+          def matches(event, sha, parents, tree, lookup):
+              repo = event['repository']
+              owner = repo['owner']
+              if repo['full_name'] != 'y521188/CampusOS' or owner['type'] != 'User':
+                  return False
+              if 'pull_request' in event:
+                  pr = event['pull_request']
+                  if pr['draft'] or pr['state'] != 'open' or parents != [pr['base']['sha'], pr['head']['sha']]:
+                      return False
+              else:
+                  prs = [p for p in lookup(f'commits/{sha}/pulls') if p.get('merged_at')
+                         and p['merge_commit_sha'] == sha and p['base']['ref'] == 'main']
+                  if len(prs) != 1 or parents != [prs[0]['base']['sha']]:
+                      return False
+                  pr = prs[0]
+              if (pr['base']['ref'] != 'main' or pr['head']['ref'] == 'main'
+                      or pr['user']['id'] != owner['id'] or pr['user']['type'] != 'User'
+                      or pr['head']['repo']['id'] != repo['id'] or pr['base']['repo']['id'] != repo['id']):
+                  return False
+              head = pr['head']['sha']
+              if not re.fullmatch('[0-9a-f]{40}', head):
+                  return False
+              statuses = lookup(f'commits/{head}/statuses?per_page=100')
+              current = next((s for s in statuses if s['context'] == 'CampusOS / local tests'), None)
+              return bool(current and current['state'] == 'success' and current['creator']['id'] == owner['id']
+                          and current['description'] == f'v1 {parents[0]} {tree}')
+
+          def verify():
+              event = json.loads(Path(os.environ['GITHUB_EVENT_PATH']).read_text())
+              tip = subprocess.check_output(['git','show','-s','--format=%H %T %P','HEAD'], text=True)
+              sha, tree, *parents = tip.split()
+              return sha == os.environ['GITHUB_SHA'] and matches(event, sha, parents, tree, api)
+
+          try:
+              reuse = verify()
+          except (OSError, ValueError, KeyError, TypeError, IndexError, subprocess.SubprocessError):
+              reuse = False
+          if reuse:
+              print('Reusing successful local checks for the exact base and tree')
+              with open(os.environ['GITHUB_OUTPUT'], 'a') as out:
+                  print('matched=true', file=out)
+          else:
+              print('No matching local result. Running hosted checks.')
+          PY
       - id: plan
         env:
+          MATCHED: ${{ steps.local.outputs.matched }}
           BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
         run: |
           set -euo pipefail
           if [[ "$PACKAGE_APK" == true && "$GITHUB_REF" != refs/heads/main ]]; then
             echo "APK delivery requires main" >&2
             exit 1
+          fi
+          if [[ "$MATCHED" == true ]]; then
+            echo "level=local" >> "$GITHUB_OUTPUT"
+            echo "Verified the exact local test result for this tree." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
           fi
           level=full
           if [[ "$BASE" =~ ^[0-9a-f]{40}$ && "$BASE" == "$(git rev-parse HEAD^)" ]] &&
@@ -55,7 +124,7 @@ jobs:
           fi
           echo "level=$level" >> "$GITHUB_OUTPUT"
       - run: python3 -B tool/check.py
-      - if: steps.plan.outputs.level != 'docs'
+      - if: steps.plan.outputs.level != 'docs' && steps.plan.outputs.level != 'local'
         run: python3 -B tool/test_check.py
       - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961
         if: steps.plan.outputs.level == 'full'
@@ -64,19 +133,19 @@ jobs:
           java-version: '17'
           cache: gradle
       - name: Restore Flutter and Pub from the locked toolchain
-        if: steps.plan.outputs.level != 'docs'
+        if: steps.plan.outputs.level != 'docs' && steps.plan.outputs.level != 'local'
         id: sdk
         uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25
         with:
           path: ${{ runner.temp }}/campus-flutter
           key: campus-flutter-v1-${{ runner.os }}-${{ runner.arch }}-${{ env.FLUTTER_VERSION }}-${{ hashFiles('pubspec.lock') }}
       - uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc
-        if: steps.plan.outputs.level != 'docs'
+        if: steps.plan.outputs.level != 'docs' && steps.plan.outputs.level != 'local'
         with:
           flutter-version: ${{ env.FLUTTER_VERSION }}
           cache-path: ${{ runner.temp }}/campus-flutter/sdk
           pub-cache-path: ${{ runner.temp }}/campus-flutter/pub
-      - if: steps.plan.outputs.level != 'docs'
+      - if: steps.plan.outputs.level != 'docs' && steps.plan.outputs.level != 'local'
         run: |
           set -euo pipefail
           flutter pub get --enforce-lockfile
