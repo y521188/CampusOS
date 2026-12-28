@@ -1,0 +1,17 @@
+{
+  "feature": "tool-responses",
+  "type": "SEC",
+  "goal": "让明确关闭思考的 GPT-5.4 通过 Responses 执行多轮工具请求",
+  "files": [
+    "android/app/src/main/kotlin/org/campusos/campusos/AgentPacket.kt",
+    "android/app/src/main/kotlin/org/campusos/campusos/ModelGrant.kt",
+    "android/app/src/main/kotlin/org/campusos/campusos/ModelTransport.kt",
+    "lib/services/reasoning_options.dart",
+    "test/agent_packet_test.dart",
+    "test/tool_bridge_test.dart"
+  ],
+  "visible": true,
+  "sensitive": true,
+  "acceptance": "逐轮核对本机已确认的调用与结果，使用 call_id 关联。关闭响应存储和并行工具，禁止引用远端会话、混合结果和私有推理，支持原有单次授权与撤销。",
+  "rollback": "先回退依赖此能力的入口，再回退本次合并提交。"
+}

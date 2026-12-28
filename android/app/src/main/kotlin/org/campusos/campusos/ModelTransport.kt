@@ -13,7 +13,7 @@ import java.util.concurrent.atomic.AtomicReference
 internal object ModelTransport : ModelConsent.Sender {
     // Each worker owns one slot. Cancelling retires only that worker, so its
     // finally block cannot unlock a newer request.
-    private val busy = AtomicReference<Any?>()
+    private val slots = RequestSlots()
     private val chat = mapOf(
         "deepseek" to "api.deepseek.com",
         "qwen" to "dashscope.aliyuncs.com/compatible-mode/v1",
@@ -42,10 +42,11 @@ internal object ModelTransport : ModelConsent.Sender {
 
     fun cancellable(
         args: Map<*, *>, credential: String, reply: MethodChannel.Result,
-        visibleText: ((String) -> Unit)? = null
+        worker: Boolean = false, visibleText: ((String) -> Unit)? = null
     ): () -> Unit {
-        val slot = Any()
-        if (!busy.compareAndSet(null, slot)) {
+        require(!worker || visibleText == null && args["mode"] == null && args["stream"] == null)
+        val slot = slots.take(worker)
+        if (slot == null) {
             reply.error("busy", null, null)
             return {}
         }
@@ -57,7 +58,7 @@ internal object ModelTransport : ModelConsent.Sender {
             if (text == null) reply.error("unavailable", null, null) else reply.success(text)
         }
         val timeout = Runnable {
-            busy.compareAndSet(slot, null)
+            slots.release(slot)
             complete(null)
             Thread { active.get()?.disconnect() }.start()
         }
@@ -69,7 +70,7 @@ internal object ModelTransport : ModelConsent.Sender {
                 }
                 request(args, credential, active, done, progress)
             } catch (_: Exception) { null }
-                finally { busy.compareAndSet(slot, null) }
+                finally { slots.release(slot) }
             main.post {
                 main.removeCallbacks(timeout)
                 complete(answer)
@@ -78,7 +79,7 @@ internal object ModelTransport : ModelConsent.Sender {
         return {
             main.removeCallbacks(timeout)
             if (done.compareAndSet(false, true)) {
-                busy.compareAndSet(slot, null)
+                slots.release(slot)
                 Thread { active.get()?.disconnect() }.start()
             }
         }
@@ -98,7 +99,8 @@ internal object ModelTransport : ModelConsent.Sender {
             ModelGrant.Request.supportsStream(provider, args["model"] as String))
         val endpoint = when (provider) {
             "anthropic" -> "api.anthropic.com/v1/messages"
-            "openai" -> if (mode == null) "api.openai.com/v1/responses" else "api.openai.com/v1/chat/completions"
+            "openai" -> if (mode == null || mode == "agent" || mode == "agentFinal")
+                "api.openai.com/v1/responses" else "api.openai.com/v1/chat/completions"
             "gemini" -> {
                 val model = args["model"] as String
                 require(model.matches(Regex("[A-Za-z0-9][A-Za-z0-9_.-]{0,127}")))
@@ -155,7 +157,7 @@ internal object ModelTransport : ModelConsent.Sender {
             val raw = out.toString("UTF-8")
             return when (mode) {
                 null -> modelText(provider, raw, credential)
-                "agent", "agentFinal" -> AgentPacket.response(raw, credential, mode == "agent",
+                "agent", "agentFinal" -> AgentPacket.response(provider, raw, credential, mode == "agent",
                     args["allowed"] as String)
                 else -> StudyTools.response(raw, credential, mode == "plan")
             }

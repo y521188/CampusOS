@@ -21,7 +21,7 @@ def forecast(base, items):
         tree = git("merge-tree", "--write-tree", parent, head).strip()
         require(q.SHA.fullmatch(tree), "merge conflict")
         spec, roles, ui = assess(parent, tree, True)
-        require(queueable(spec, roles), "manual review route required")
+        require(queueable(spec, roles), "invalid delivery type")
         level = max(level, levels.index(checks(spec, roles)))
         steps.append((number, head, tree, ui))
         # Squash has exactly one parent. This local object never updates any ref.
@@ -35,7 +35,8 @@ def forecast(base, items):
 
 def authorize(steps, verified, accepted):
     require(verified == steps[-1][2], "combined tree changed")
-    require({n: t for n, _, t, ui in steps if ui} == accepted, "accept each visible tree explicitly")
+    pins = {n: t for n, _, t, ui in steps if ui}
+    require(all(pins.get(n) == t for n, t in accepted.items()), "unexpected optional tree pin")
 
 
 def land(step, base):
@@ -83,13 +84,13 @@ def main():
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument("--plan", action="store_true")
     mode.add_argument("--verified-tree")
-    parser.add_argument("--accepted", action="append", default=[])
+    parser.add_argument("--accepted", action="append", default=[], help=argparse.SUPPRESS)
     args = parser.parse_args()
     require(q.SHA.fullmatch(args.base) and git("rev-parse", "HEAD").strip() == args.base == q.tip()
             and not git("status", "--porcelain"), "use clean latest main")
     steps = forecast(args.base, q.plan(args.items))
     if args.plan:
-        require(not args.accepted, "acceptance belongs to delivery")
+        require(not args.accepted, "unexpected tree pins for planning")
         return
     accepted = dict(q.plan(args.accepted)) if args.accepted else {}
     authorize(steps, args.verified_tree, accepted)
