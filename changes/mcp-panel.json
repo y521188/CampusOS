@@ -1,0 +1,15 @@
+{
+  "feature": "mcp-panel",
+  "type": "SEC",
+  "goal": "将选定的外部工具接入手动操作和独立的多轮任务卡",
+  "files": [
+    "lib/presentation/agent_card.dart",
+    "lib/presentation/mcp_panel.dart",
+    "lib/presentation/skill_panel.dart",
+    "test/mcp_panel_test.dart"
+  ],
+  "visible": true,
+  "sensitive": true,
+  "acceptance": "连接和每次执行分别核对。模型只能提议一个当前选中的工具，每步先核对外发参数，再核对回传。断开、切后台和身份变化结束连接。",
+  "rollback": "按依赖逆序回退本次合并提交，已有对话和本机资料不受影响。"
+}
