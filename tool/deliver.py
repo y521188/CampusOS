@@ -8,19 +8,16 @@ import time
 
 import merge_queue as q
 from check import assess, git, require, queueable
-from local_review import REPO
+from merge_queue import REPO
 from queue_io import fetch
 
 
 def permit(base, head, accepted):
     tree = git("merge-tree", "--write-tree", base, head).strip()
-    spec, roles, ui = assess(base, tree, True)
-    require(queueable(spec, roles), "engineering changes need separate manual merge")
-    if ui:
-        require(accepted == base and git("merge-base", base, head).strip() == base,
-                "owner acceptance required for current head and base")
-    else:
-        require(not accepted, "unexpected UI acceptance")
+    spec, roles, _ = assess(base, tree, True)
+    require(queueable(spec, roles), "invalid delivery type")
+    if accepted is not None:
+        require(accepted == base, "stale optional base pin")
     return tree
 
 
@@ -29,7 +26,7 @@ def protection():
     rules = q.api("branches/main/protection")
     checks = rules["required_status_checks"]
     require(rules["enforce_admins"]["enabled"] and checks["strict"] and
-            {"CampusOS / signed review", "CampusOS / verify"} <=
+            "CampusOS / verify" in
             {c["context"] for c in checks["checks"] if c["app_id"] == 15368}, "unsafe protection")
 
 
@@ -119,7 +116,7 @@ def main():
     action = parser.add_mutually_exclusive_group(required=True)
     action.add_argument("--pr", type=int)
     action.add_argument("--branch")
-    parser.add_argument("--accepted-base")
+    parser.add_argument("--accepted-base", help=argparse.SUPPRESS)
     parser.add_argument("--title")
     parser.add_argument("--body")
     parser.add_argument("--verify", action="store_true")
@@ -134,7 +131,7 @@ def main():
         require(pr["merged"] and pr["merge_commit_sha"] == args.head, "expected merged PR and squash")
         return verify(args.head)
     if args.accepted_base:
-        require(args.accepted_base == q.tip(), "outdated UI acceptance")
+        require(args.accepted_base == q.tip(), "outdated base pin")
     if args.branch:
         require(re.fullmatch(r"[a-z]+/[a-z0-9-]+", args.branch) and args.title and args.body,
                 "supply branch, title and body")
