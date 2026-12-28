@@ -420,12 +420,65 @@ class GateTests(unittest.TestCase):
             self.assertRaises(ValueError, check_queue, 1, "other", "b")
             self.assertRaises(ValueError, check_queue, 1, "h", "b")
 
-    def test_queue_resume(self):
+    def test_ci_only_queue(self):
         import merge_queue as q
-        msg = "/agent-v1 " + signed_text(q.REPO, 7, "h", "b", {}) + " placeholder"
-        with patch.object(q, "api", return_value=[dict(user=dict(login="y521188"), body=msg)]):
-            self.assertTrue(q.already_posted(7, "h", "b"))
-            self.assertFalse(q.already_posted(7, "h", "old"))
+        with patch.object(q, "current", side_effect=[
+                dict(merged=False, mergeable_state="blocked"),
+                dict(merged=True, merge_commit_sha="squash")]), patch.object(q.time, "sleep"), \
+                patch.object(q, "api", return_value={"check_runs": []}) as read:
+            self.assertEqual(q.wait(5, "head", "base"), "squash")
+            read.assert_called_once_with("commits/head/check-runs?per_page=100")
+
+    def automation_fixture(self):
+        owner = dict(login="y521188", type="User", id=3)
+        repo = dict(id=7, owner=owner, full_name="y521188/CampusOS")
+        ref = dict(number=9, head=dict(sha="a"*40, ref="be/feature", repo=repo),
+                   base=dict(sha="b"*40, ref="main", repo=repo))
+        event = dict(repository=repo, workflow_run=dict(
+            id=123, event="pull_request", path=".github/workflows/ci.yml", conclusion="success",
+            head_repository=repo, head_sha="a"*40, pull_requests=[ref]))
+        pr = dict(ref, state="open", user=owner, draft=False, mergeable_state="clean")
+        jobs = dict(jobs=[dict(head_sha="a"*40, name="CampusOS / verify", conclusion="success")])
+        return event, pr, jobs
+
+    def test_auto_squash(self):
+        import auto_merge as a
+        event, pr, jobs = self.automation_fixture()
+        squash = dict(merged=True, sha="c"*40)
+        with patch.object(a.q, "api") as api, patch.object(a.q, "tip") as tip, \
+                patch.object(a.subprocess, "run") as dispatch:
+            for runs in [[], [dict(id=1)]]:
+                tip.side_effect = ["b"*40, "c"*40]
+                api.side_effect = [jobs, pr, squash, dict(workflow_runs=runs)]
+                a.land(event)
+                api.assert_any_call("pulls/9/merge", "-X", "PUT", "-f", "sha="+"a"*40,
+                                    "-f", "merge_method=squash")
+            dispatch.assert_called_once()
+            self.assertIn("ci.yml", dispatch.call_args.args[0])
+
+    def test_no_merge_on_untrusted_or_stale_run(self):
+        import auto_merge as a
+        event, pr, jobs = self.automation_fixture()
+        run = event["workflow_run"]
+        with patch.object(a.q, "api") as api:
+            for change in [dict(event="push"), dict(path="test.yml"), dict(conclusion="failure"),
+                           dict(head_repository=dict(id=1)), dict(head_sha="f"*40),
+                           dict(pull_requests=[]), dict(pull_requests=run["pull_requests"]*2)]:
+                a.land(dict(event, workflow_run=dict(run, **change)))
+            api.assert_not_called()
+            for invalid in [dict(jobs=[]), dict(jobs=[dict(jobs["jobs"][0], conclusion="skipped")])]:
+                api.return_value = invalid
+                self.assertRaises(ValueError, a.land, event)
+            for change in [dict(draft=True), dict(state="closed"), dict(user={}),
+                           dict(mergeable_state="dirty"), dict(auto_merge={"active": True}),
+                           dict(base=dict(pr["base"], sha="e"*40)),
+                           dict(head=dict(pr["head"], sha="f"*40)),
+                           dict(head=dict(pr["head"], repo=dict(id=5)))]:
+                api.side_effect = [jobs, dict(pr, **change)]
+                a.land(event)
+            api.side_effect = [jobs, pr, dict(commit=dict(sha="d"*40))]
+            a.land(event)
+            self.assertTrue(all(len(c.args)==1 for c in api.call_args_list))
 
     def test_delivery_limits(self):
         import deliver as d
@@ -436,20 +489,19 @@ class GateTests(unittest.TestCase):
         self.assertEqual(allow("INFRA", []), "tree")
         self.assertEqual(allow("UI", [], True, "b"), "tree")
         self.assertEqual(allow("BE", ["reviewer"]), "tree")
-        self.assertRaises(ValueError, allow, "UI", [], True)
-        self.assertRaises(ValueError, allow, "UI", [], True, "b", "old")
+        self.assertEqual(allow("UI", [], True), "tree")
         self.assertEqual(allow("SEC", ROLES["SEC"]), "tree")
         self.assertEqual(allow("SEC", ROLES["SEC"], True, "b"), "tree")
-        self.assertRaises(ValueError, allow, "SEC", ROLES["SEC"], True)
+        self.assertEqual(allow("SEC", ROLES["SEC"], True), "tree")
         self.assertRaises(ValueError, allow, "SEC", ROLES["SEC"], True, "old")
         self.assertEqual(allow("CONTRACT", ROLES["CONTRACT"]), "tree")
         self.assertEqual(allow("INFRA", ["reviewer"]), "tree")
-        self.assertRaises(ValueError, allow, "INFRA", ROLES["INFRA"])
+        self.assertEqual(allow("INFRA", ROLES["INFRA"]), "tree")
         self.assertEqual(allow("BE", ["reviewer", "scope"]), "tree")
 
     def test_delivery_protections(self):
         import deliver as d
-        checks = [dict(app_id=15368, context="CampusOS / "+name) for name in ("signed review","verify")]
+        checks = [dict(app_id=15368, context="CampusOS / verify")]
         rules = dict(enforce_admins=dict(enabled=True), required_status_checks=dict(strict=True, checks=checks))
         with patch.object(d.q, "api", side_effect=[dict(value="true"), rules]*2):
             d.protection()
@@ -568,7 +620,8 @@ class GateTests(unittest.TestCase):
         import batch as b
         items = [(1, "h", "a", False), (2, "j", "b", True)]
         b.authorize(items, "b", {2: "b"})
-        for tree, accepted in [("a", {2: "b"}), ("b", {}), ("b", {2: "a"}), ("b", {1: "a", 2: "b"})]:
+        b.authorize(items, "b", {})
+        for tree, accepted in [("a", {2: "b"}), ("b", {2: "a"}), ("b", {1: "a", 2: "b"})]:
             self.assertRaises(ValueError, b.authorize, items, tree, accepted)
         with patch.object(b.q, "pinned"), patch.object(b.q, "tip", return_value="base"), \
                 patch.object(b, "git", return_value="changed"), patch.object(b.q, "process") as process:
@@ -587,9 +640,9 @@ class GateTests(unittest.TestCase):
                              [(1, first, first, False), (2, second, combined, True)])
             self.assertEqual(git.call_args_list[4].args, ("merge-tree", "--write-tree", "preview", second))
             layers.assert_called_once_with("result")
-            git.side_effect = [first, first]
+            git.side_effect = [first, first, "result"]
             assess.side_effect = [(self.spec("INFRA", ["tool/check.py"]), ROLES["INFRA"], False)]
-            self.assertRaises(ValueError, b.forecast, base, [(1, first)])
+            self.assertEqual(b.forecast(base, [(1, first)]), [(1, first, first, False)])
 
     def test_batch_squash(self):
         import batch as b

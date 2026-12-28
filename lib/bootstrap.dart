@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'external/model_api.dart';
 import 'services/agent_run.dart';
+import 'services/parallel_run.dart';
 import 'data/demo_tasks.dart';
 import 'external/demo_tutor.dart';
 import 'external/android_host.dart';
@@ -11,10 +12,23 @@ import 'monitoring/counters.dart';
 import 'services/campus_service.dart';
 import 'services/prompt_library.dart';
 import 'services/reasoning_options.dart';
+import 'services/task_queue.dart';
 import 'services/workspace.dart';
 
 StudyService demoStudy({DateTime Function()? clock}) =>
     StudyService(DemoTasks(clock ?? DateTime.now), DemoTutor(), Counters());
+
+TaskQueue pendingTasks(ApprovedModelChoice choice, Map<String, String> tools) =>
+    TaskQueue(
+      (revision, bytes) => AndroidHost.pendingTasks(
+        choice.provider,
+        choice.model,
+        choice.account,
+        revision,
+        bytes,
+      ),
+      tools,
+    );
 
 AccountService accounts(SessionHost host) =>
     AccountService(PlatformPortal(host), Counters());
@@ -53,6 +67,64 @@ typedef ApprovedModelChoice = ({
   String? account,
 });
 typedef ApprovedModelReply = ({String? answer, String? error});
+
+/// Native code independently validates the model, fields and one-use receipt
+/// and builds the body from the confirmed text. There is no fallback sender.
+Future<WorkerPermit?> approveWorker(
+  ApprovedModelChoice choice,
+  String text,
+  String? effort,
+) async {
+  if (!modelProviders().contains(choice.provider) ||
+      !WorkerRequest.safeText(text) ||
+      effort != null &&
+          !reasoningLevels(choice.provider, choice.model).contains(effort)) {
+    throw const FormatException();
+  }
+  final fields = Map<String, String?>.unmodifiable({
+    'provider': choice.provider,
+    'model': choice.model,
+    'account': choice.account,
+    'question': text,
+    'effort': ?effort,
+  });
+  final id = await AndroidHost.confirmWorker(fields);
+  if (id == null) return null;
+  if (!RegExp(r'^[a-zA-Z0-9_-]{8,128}$').hasMatch(id) ||
+      fields.values.any((v) => v?.contains(id) ?? false)) {
+    throw const FormatException();
+  }
+  var stopped = false, used = false, finished = false;
+  void stop() {
+    if (stopped || finished) return;
+    stopped = true;
+    unawaited(AndroidHost.stopWorker(id));
+  }
+
+  Future<String?> send() async {
+    if (used || stopped) return null;
+    used = true;
+    try {
+      final text = await AndroidHost.askWorker({...fields, 'key': id});
+      if (stopped ||
+          text == null ||
+          text.contains(id) ||
+          text.trim().isEmpty ||
+          text.length > 16000) {
+        return null;
+      }
+      return text;
+    } catch (_) {
+      stop();
+      return null;
+    } finally {
+      finished = true;
+    }
+  }
+
+  return (send: send, stop: stop);
+}
+
 typedef ApprovedModelStream = ({
   Future<ApprovedModelReply> Function(void Function(String)) start,
   void Function() stop,
@@ -139,10 +211,12 @@ Future<Future<ApprovedModelReply> Function()?> _prepareModel(
   }
 }
 
-/// Tool turns with thinking enabled would require replaying private
-/// reasoning. Only an explicit opt-out on this verified model is eligible.
+/// Tool turns with thinking enabled can require replaying private reasoning.
+/// Enable only explicit opt-out on verified provider/model pairs.
 bool supportsAgentTools(String provider, String model, String? effort) =>
-    provider == 'deepseek' && model == 'deepseek-flash' && effort == 'none';
+    effort == 'none' &&
+    nativeToolModels[provider]?.contains(model) == true &&
+    reasoningLevels(provider, model).contains(effort);
 
 Future<AgentOperation?> approveAgentTools(
   ApprovedModelChoice choice,

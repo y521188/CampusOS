@@ -1,0 +1,13 @@
+{
+  "feature": "parallel-run",
+  "type": "SEC",
+  "goal": "为二至三个隔离的模型子任务提供串行确认、并发执行和部分汇总",
+  "files": [
+    "lib/services/parallel_run.dart",
+    "test/parallel_run_test.dart"
+  ],
+  "visible": false,
+  "sensitive": true,
+  "acceptance": "检查逐笔重新确认、单项停用和重试、旧结果隔离、部分失败与截取前过滤。",
+  "rollback": "按依赖逆序回退接入该能力的变更，再回退本次合并提交。"
+}

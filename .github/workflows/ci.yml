@@ -45,9 +45,12 @@ jobs:
              grep -Fxq 'CI_PLAN_VERSION = 1' "$RUNNER_TEMP/plan.py"; then
             level=$(python3 -IB "$RUNNER_TEMP/plan.py" --plan "$BASE" HEAD)
           fi
+          if [[ "$GITHUB_EVENT_NAME" == pull_request && "$level" == full ]]; then
+            python3 -IB tool/check.py "$BASE" HEAD
+          fi
           case "$level" in docs|test|full) ;; *) exit 1 ;; esac
           # A tests/docs-only push cannot change the application binary.
-          if [[ "$GITHUB_EVENT_NAME" == push && "$level" == test ]]; then
+          if [[ "$level" == test ]]; then
             if ! git diff --quiet "$BASE" HEAD -- lib; then level=full; fi
           fi
           echo "level=$level" >> "$GITHUB_OUTPUT"

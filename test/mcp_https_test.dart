@@ -24,7 +24,8 @@ fun main() {
     for (url in listOf("http://example.org/mcp","https://example.org:443/a",
         "https://127.0.0.1/mcp","https://host.local/mcp","https://host/x",
         "https://example.org/../mcp","https://example.org/#jump",
-        "https://example.org/?token=x","https://me@example.org/",
+        "https://example.org/?token=x","https://@example.org/",
+        public.newBuilder().username("sample").build().toString(),
         "https://example.org/a%2Fb","https://example.org/\nmcp"))
         bad { McpHttps.endpoint(url) }
 

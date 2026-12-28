@@ -14,6 +14,7 @@ class ReplyActions extends StatelessWidget {
     required this.current,
     required this.append,
     this.branch,
+    this.verify,
   });
 
   final String question, answer;
@@ -21,6 +22,7 @@ class ReplyActions extends StatelessWidget {
   final bool Function() current;
   final ValueChanged<String> append;
   final VoidCallback? branch;
+  final VoidCallback? verify;
 
   Future<void> copy(BuildContext context) async {
     if (!current()) return;
@@ -65,6 +67,8 @@ class ReplyActions extends StatelessWidget {
         (Icons.edit_outlined, '重新编辑问题', () => compose(context, false)),
         if (branch case final fork?)
           (Icons.call_split_rounded, '从这里新建对话', fork),
+        if (verify case final check?)
+          (Icons.fact_check_outlined, '核验回答', check),
       ])
         IconButton(
           tooltip: label,
