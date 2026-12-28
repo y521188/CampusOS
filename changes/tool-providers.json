@@ -1,0 +1,18 @@
+{
+  "feature": "tool-providers",
+  "type": "SEC",
+  "goal": "让多轮工具协议支持已核实可关闭思考的 DeepSeek、通义千问和 Kimi 型号",
+  "files": [
+    "android/app/src/main/kotlin/org/campusos/campusos/AgentPacket.kt",
+    "android/app/src/main/kotlin/org/campusos/campusos/ModelGrant.kt",
+    "lib/bootstrap.dart",
+    "lib/external/model_api.dart",
+    "lib/services/reasoning_options.dart",
+    "test/agent_packet_test.dart",
+    "test/tool_bridge_test.dart"
+  ],
+  "visible": true,
+  "sensitive": true,
+  "acceptance": "仅在指定服务商和模型明确关闭思考时开启，原生校验与普通请求一致。逐步授权与取消绑定原文、型号和可用工具。禁止私有推理、未验证型号和自动重发。",
+  "rollback": "撤回依赖新增模型的入口后回退本次合并提交。"
+}
