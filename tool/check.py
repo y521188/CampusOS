@@ -138,9 +138,7 @@ def tier(spec, roles, ui):
 
 def queueable(spec, roles):
     """Called only on trusted assess() output for a verified owner branch."""
-    if spec["type"] == "INFRA":
-        return not spec["sensitive"] and roles in ([], ["reviewer"])
-    return spec["type"] in {"UI", "BE", "SEC", "CONTRACT"}
+    return spec["type"] in ROLES
 
 
 def policy(spec, files, lines, count, sensitive_diff=False, owner_notes=False,
@@ -167,7 +165,7 @@ def policy(spec, files, lines, count, sensitive_diff=False, owner_notes=False,
     if groups in ({"BE"}, {"UI"}) and spec["sensitive"]:
         groups = {"SEC"}
     require(groups == {kind} or (not groups and kind == "INFRA"), "split unrelated scopes")
-    require(not spec["sensitive"] or kind in ("SEC", "CONTRACT", "INFRA"), "security review required")
+    require(not spec["sensitive"] or kind in ("SEC", "CONTRACT", "INFRA"), "sensitive change needs SEC, CONTRACT or INFRA")
     require(lines <= 600 and count <= 15, "split PR: >600 lines or >15 production files")
     roles = list(ROLES[kind])
     if (owner_notes and scopes == {"DOC"} and "README.md" not in files

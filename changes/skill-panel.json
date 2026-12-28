@@ -1,0 +1,15 @@
+{
+  "feature": "skill-panel",
+  "type": "SEC",
+  "goal": "从对话加号导入和预览技能，逐次核对后用任务卡运行",
+  "files": [
+    "lib/presentation/model_chat.dart",
+    "lib/presentation/skill_panel.dart",
+    "lib/presentation/study_agent.dart",
+    "test/skill_panel_test.dart"
+  ],
+  "visible": true,
+  "sensitive": true,
+  "acceptance": "导入不会触发外发，技能只能在本次勾选的工具中提议，支持将结果放回草稿。切换会话和返回时使旧操作失效。",
+  "rollback": "按依赖逆序回退本次合并提交，已有对话和本机资料不受影响。"
+}
