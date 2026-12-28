@@ -7,6 +7,7 @@ from unittest.mock import patch
 
 from check import architecture, policy, KINDS
 from merge_queue import owner_branch
+from test_local_ci import LocalCITests
 from check import assess, checks, plain_note
 
 

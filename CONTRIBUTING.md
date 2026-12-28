@@ -30,7 +30,9 @@ git config core.hooksPath .githooks
 
 按变更范围选择 UI、BE、SEC、CONTRACT 或 INFRA。前端、后端、契约和工程规则分开。涉及界面或 Android 原生 src 要设置 visible=true。凭据、隐私、授权、真实操作和敏感配置要设 sensitive=true。单项变更最多 600 行、15 个生产文件。保留历史清单，不从仓库文字推断授权。
 
-暂存后运行 `python -B tool/check.py --plan origin/main`，按输出执行对应检查。
+暂存后在自己的独立工作区运行 `python -B tool/local_ci.py origin/main`。脚本对照本地的主线快照，按下面的范围自动执行检查。首次运行需备好 Flutter、Pub 和 Gradle 依赖缓存。断网时仍能使用已缓存的依赖。未通过时不会生成成功记录。
+
+通过后再提交并推送。由可信主线的 deliver.py 在创建 PR 前向 GitHub 发布与候选提交、主线和完整文件树绑定的实际测试结果。断网时保留用户目录下的本地记录，恢复后核对远端状态再继续。不要手写测试记录、执行外部 PR 代码或导入其他人提供的记录。
 
 | 输出 | 提交前的验证 |
 | --- | --- |
@@ -38,7 +40,7 @@ git config core.hooksPath .githooks
 | test | 运行 `python -B tool/test_check.py`、`flutter pub get --enforce-lockfile`、`dart analyze` 和 `flutter test --no-pub` |
 | full | 完成 test 后运行 `python -B tool/android_compile.py`，核对 Android 构建输入 |
 
-提交后运行 `python -B tool/check.py origin/main HEAD`。PR 中有应用代码改动时 GitHub 会在合并前编译 Android。工程规则、构建配置和契约执行 full。不要在 CI 中给候选代码提供写权限或长期凭据。
+提交后运行 `python -B tool/check.py origin/main HEAD`。本地检查对 lib 的改动也会编译 Android。GitHub 只复用本仓库所有者的匹配结果。PR 核对候选及合并文件树，主线核对 Squash 父提交及文件树，不再重复运行相同测试。没有匹配结果、外部提交、手动重跑和打包时保留独立检查。工程规则、构建配置和契约执行 full。不要在 CI 中给候选代码提供写权限或长期凭据。
 
 ## 交付与回退
 

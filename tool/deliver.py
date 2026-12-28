@@ -7,6 +7,7 @@ import subprocess
 import time
 
 import merge_queue as q
+import local_ci
 from check import assess, git, require, queueable
 from merge_queue import REPO
 from queue_io import fetch
@@ -139,7 +140,8 @@ def main():
                 "push exact branch first")
         pending = sorted((Path(git("rev-parse", "--git-common-dir").strip()) /
                           "campus-ready").glob("*=*"))
-        if pending and not args.accepted_base:
+        local = local_ci.publish(git("rev-parse", "HEAD").strip(), args.head)
+        if pending and not args.accepted_base and not local:
             prior = pending[-1].name.split("-", 1)[1]
             q.plan([prior])
             args.body += f"\n\n<!-- campus-after {prior} -->"
