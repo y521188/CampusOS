@@ -636,7 +636,10 @@ class _ModelSettingsState extends State<ModelSettings> {
                   if (canFetch) ...[
                     Divider(height: 1, indent: 16, color: line(c)),
                     ListTile(
-                      leading: Icon(Icons.view_list_outlined, color: accent(c)),
+                      leading: SizedBox(
+                        width: 38,
+                        child: Icon(Icons.view_list_outlined, color: accent(c)),
+                      ),
                       title: Text(
                         '获取模型',
                         style: rowTitle.copyWith(color: accent(c)),
@@ -697,7 +700,7 @@ class _ModelSettingsState extends State<ModelSettings> {
             const SizedBox(height: 16),
             Text(
               widget.local != null
-                  ? '默认模型不变。不同模型和账号的历史与记忆相互独立。'
+                  ? '默认模型不变。历史与记忆按模型和账号分开。'
                   : connected
                   ? '本机只记住服务商和模型 ID。'
                   : '模型目录暂不可用，手填选择仅本次有效。',

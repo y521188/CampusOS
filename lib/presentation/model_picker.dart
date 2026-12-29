@@ -162,7 +162,15 @@ class _ModelPickerState extends State<ModelPicker> {
                           ),
                       ],
                     )
-                  : ListView.builder(
+                  : ListView.separated(
+                      key: ValueKey(query),
+                      separatorBuilder: (c, i) => i == 0
+                          ? const SizedBox.shrink()
+                          : Divider(
+                              height: 1,
+                              indent: pageInset,
+                              color: line(c),
+                            ),
                       keyboardDismissBehavior:
                           ScrollViewKeyboardDismissBehavior.onDrag,
                       itemCount: matches.length + 1,
@@ -196,10 +204,19 @@ class _ModelPickerState extends State<ModelPicker> {
                     ),
             ),
             if (!loading && !compact)
-              TextButton.icon(
-                icon: const Icon(Icons.edit_outlined, size: 18),
-                onPressed: manual,
-                label: const Text('手动填写模型 ID'),
+              Material(
+                color: Theme.of(context).scaffoldBackgroundColor,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Divider(height: 1, color: line(context)),
+                    TextButton.icon(
+                      icon: const Icon(Icons.edit_outlined, size: 18),
+                      onPressed: manual,
+                      label: const Text('手动填写模型 ID'),
+                    ),
+                  ],
+                ),
               ),
           ],
         ),
