@@ -1,0 +1,12 @@
+{
+  "feature": "interface-assets",
+  "type": "INFRA",
+  "goal": "为离线操作图标和模型标识启用 Flutter 资源目录，不递归打包验收截图。",
+  "files": [
+    "pubspec.yaml"
+  ],
+  "acceptance": "宿主应用只包含 assets 根目录资源，不包含 assets/review 内的截图。不引入第三方运行时依赖。",
+  "visible": false,
+  "sensitive": true,
+  "rollback": "回退本次合并的界面或配置改动，保留历史清单。"
+}
