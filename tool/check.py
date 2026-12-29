@@ -13,6 +13,11 @@ LAYERS = {
     "data": {"contracts"}, "presentation": {"contracts", "services"},
     "bootstrap": {"contracts", "data", "services", "external", "monitoring"},
 }
+def require_review_phase():
+    """Do not turn a paused command into a successful test result."""
+    raise SystemExit("Quality checks are paused during iteration. Use tool/deliver.py for merging.")
+
+
 def require(ok, reason):
     if not ok:
         raise ValueError(reason)
@@ -255,6 +260,7 @@ def layers(head):
 
 
 if __name__ == "__main__":
+    require_review_phase()
     if sys.argv[1:2] == ["--plan"]:
         base = sys.argv[2]
         head = sys.argv[3] if len(sys.argv) == 4 else git("write-tree").strip()

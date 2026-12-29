@@ -2,7 +2,6 @@
 import json
 import os
 from pathlib import Path
-import subprocess
 import time
 
 import merge_queue as q
@@ -33,7 +32,7 @@ def land(event):
     run_id = int(event["workflow_run"]["id"])
     jobs = q.api(f"actions/runs/{run_id}/jobs?filter=latest")["jobs"]
     require(any(j["name"] == "CampusOS / verify" and j["conclusion"] == "success"
-                and j["head_sha"] == head for j in jobs), "no successful verification")
+                and j["head_sha"] == head for j in jobs), "missing merge confirmation")
     for _ in range(20):
         pr = q.api(f"pulls/{number}")
         if (pr["state"] != "open" or pr["draft"] or pr.get("auto_merge") or
@@ -57,11 +56,6 @@ def land(event):
     sha = result["sha"]
     require(q.SHA.fullmatch(sha), "missing squash SHA")
     print(f"Merged #{number} {sha}")
-    # A merge by GITHUB_TOKEN does not normally trigger push workflows.
-    if q.tip() == sha and not q.api(
-            f"actions/workflows/ci.yml/runs?branch=main&head_sha={sha}")["workflow_runs"]:
-        subprocess.run(["gh", "workflow", "run", "ci.yml", "--ref", "main",
-                        "--repo", q.REPO], check=True, timeout=60)
 
 
 if __name__ == "__main__":

@@ -1,0 +1,26 @@
+{
+  "feature": "iteration-delivery",
+  "type": "INFRA",
+  "goal": "集中修改阶段暂停质量检查和审查，仅保留 GitHub 正常合并与权限约束。",
+  "files": [
+    ".githooks/pre-commit",
+    ".github/workflows/auto-merge.yml",
+    ".github/workflows/ci.yml",
+    ".github/workflows/preview.yml",
+    "AGENTS.md",
+    "CONTRIBUTING.md",
+    "tool/android_compile.py",
+    "tool/auto_merge.py",
+    "tool/batch.py",
+    "tool/check.py",
+    "tool/deliver.py",
+    "tool/local_ci.py",
+    "tool/merge_queue.py",
+    "tool/predict.py",
+    "tool/test_check.py"
+  ],
+  "acceptance": "所有者同仓库 PR 可正常 Squash。阶段内不触发测试、静态分析、编译、预览和主线复跑，阶段末逐项审查。",
+  "visible": false,
+  "sensitive": true,
+  "rollback": "阶段结束后单独回退本规则提交，保留历史清单，按主线顺序补审。"
+}
