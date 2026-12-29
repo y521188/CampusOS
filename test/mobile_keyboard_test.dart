@@ -126,7 +126,7 @@ void main() {
     expect(find.text('请解释极限\n举个例子'), findsOneWidget);
     await transfer(t);
     await type(t, 'example');
-    await tap(t, '使用此模型');
+    await tap(t, '设为默认模型');
     expect(find.text('请解释极限\n举个例子'), findsOneWidget);
     await type(t, '修改后的问题');
     expect(approvals, isEmpty);

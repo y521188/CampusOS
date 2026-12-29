@@ -18,6 +18,7 @@ import 'effort_picker.dart';
 import 'evidence_panel.dart';
 import 'message_search.dart';
 import 'model_picker.dart';
+import 'model_providers.dart';
 import 'next_question.dart';
 import 'partial_reply.dart';
 import 'parallel_panel.dart';
@@ -346,6 +347,8 @@ class _ModelSettingsState extends State<ModelSettings> {
   bool busy = false;
   bool saved = false;
   bool connected = false;
+  final modelFocus = FocusNode();
+  ({String provider, String model})? remembered;
   bool get canFetch => connected && ModelPicker.supported.contains(provider);
   String? warning;
 
@@ -368,6 +371,7 @@ class _ModelSettingsState extends State<ModelSettings> {
           widget.session.providers.contains(pair!['provider'])) {
         provider = pair['provider']!;
         model.text = pair['model']!;
+        remembered = (provider: provider, model: model.text);
       }
     } on PlatformException catch (e) {
       connected = e.code == 'storage';
@@ -389,6 +393,7 @@ class _ModelSettingsState extends State<ModelSettings> {
       if (!mounted) return;
       widget.session.selected = null;
       saved = false;
+      remembered = null;
       warning = null;
       provider = widget.session.providers.first;
       model.clear();
@@ -411,11 +416,19 @@ class _ModelSettingsState extends State<ModelSettings> {
       ),
     );
     if (!mounted || id == null || provider != original) return;
+    if (id == ModelPicker.manual) {
+      modelFocus.requestFocus();
+      return;
+    }
     model.text = id;
   }
 
   Future<void> useModel() async {
-    if (busy || !form.currentState!.validate()) return;
+    if (busy) return;
+    if (!form.currentState!.validate()) {
+      if (model.text.trim().isEmpty) modelFocus.requestFocus();
+      return;
+    }
     final choice = (
       provider: provider,
       model: model.text.trim(),
@@ -448,6 +461,7 @@ class _ModelSettingsState extends State<ModelSettings> {
 
   @override
   void dispose() {
+    modelFocus.dispose();
     account.dispose();
     model.dispose();
     super.dispose();
@@ -464,95 +478,247 @@ class _ModelSettingsState extends State<ModelSettings> {
     ),
   );
 
+  void changeProvider(String id) {
+    FocusScope.of(context).unfocus();
+    if (id == provider) return;
+    setState(() {
+      provider = id;
+      model.clear();
+      account.clear();
+    });
+  }
+
+  Widget providers(ValueChanged<String> choose) => ModelProviders(
+    providers: widget.session.providers,
+    labels: _labels,
+    selected: provider,
+    directory: connected,
+    onSelect: choose,
+  );
+
+  Future<void> pickProvider() async {
+    FocusScope.of(context).unfocus();
+    final id = await showModalBottomSheet<String>(
+      context: context,
+      useSafeArea: true,
+      isScrollControlled: true,
+      showDragHandle: true,
+      backgroundColor: paper(context),
+      builder: (c) => Padding(
+        padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(c).bottom),
+        child: FractionallySizedBox(
+          heightFactor: .88,
+          child: SafeArea(
+            top: false,
+            child: providers((value) => Navigator.pop(c, value)),
+          ),
+        ),
+      ),
+    );
+    if (mounted && id != null) changeProvider(id);
+  }
+
   Widget settings(BuildContext c) {
+    final wide = MediaQuery.sizeOf(c).width >= 840;
+    final local = widget.local != null;
+    final editor = Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Expanded(child: fields(c, wide)),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(20, 8, 20, 16),
+          child: FilledButton(
+            onPressed: useModel,
+            child: Text(local ? '仅在本次对话使用' : '设为默认模型'),
+          ),
+        ),
+      ],
+    );
+    return SafeArea(
+      child: Row(
+        children: [
+          if (wide) ...[
+            SizedBox(width: 272, child: providers(changeProvider)),
+            VerticalDivider(width: 1, color: line(c)),
+          ],
+          Expanded(
+            child: Center(
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 600),
+                child: editor,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget summary(BuildContext c) {
+    final active = widget.local ?? widget.session.selected;
+    final source = active?.provider ?? remembered?.provider;
+    final id = active?.model ?? remembered?.model;
+    final scope = widget.local != null
+        ? '本次对话'
+        : active != null
+        ? '默认模型'
+        : '上次选择';
+    return ListTile(
+      contentPadding: EdgeInsets.zero,
+      leading: Container(
+        width: 48,
+        height: 48,
+        decoration: BoxDecoration(
+          color: Theme.of(c).colorScheme.secondaryContainer,
+          borderRadius: BorderRadius.circular(16),
+        ),
+        child: Icon(Icons.forum_outlined, color: accent(c)),
+      ),
+      title: Text(
+        source == null ? '默认模型' : '$scope · ${_labels[source]}',
+        style: Theme.of(c).textTheme.bodyMedium?.copyWith(color: muted(c)),
+      ),
+      subtitle: Text(
+        id ?? '选择对话模型',
+        maxLines: 2,
+        overflow: TextOverflow.ellipsis,
+        style: Theme.of(c).textTheme.titleLarge?.copyWith(
+          fontWeight: FontWeight.w600,
+          color: ink(c),
+          fontFamily: id == null ? null : 'monospace',
+        ),
+      ),
+    );
+  }
+
+  InputDecoration input(BuildContext c, String hint) => InputDecoration(
+    hintText: hint,
+    hintStyle: TextStyle(color: muted(c)),
+    filled: true,
+    fillColor: paper(c),
+    border: OutlineInputBorder(borderRadius: BorderRadius.circular(16)),
+    enabledBorder: OutlineInputBorder(
+      borderRadius: BorderRadius.circular(16),
+      borderSide: BorderSide(color: line(c)),
+    ),
+    errorMaxLines: 2,
+  );
+
+  Widget fields(BuildContext c, bool wide) {
+    final name = _labels[provider]!;
     return Form(
       key: form,
-      child: SafeArea(
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.all(pageInset),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              DropdownButtonFormField<String>(
-                key: ValueKey(provider),
-                initialValue: provider,
-                isExpanded: true,
-                decoration: const InputDecoration(labelText: '服务商'),
-                items: [
-                  for (final id in widget.session.providers)
-                    DropdownMenuItem(value: id, child: Text(_labels[id] ?? id)),
+      child: SingleChildScrollView(
+        keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+        padding: const EdgeInsets.all(20),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            summary(c),
+            const SizedBox(height: 24),
+            const Text('服务商', style: rowTitle),
+            const SizedBox(height: 10),
+            Material(
+              color: paper(c),
+              borderRadius: BorderRadius.circular(18),
+              clipBehavior: Clip.antiAlias,
+              child: Column(
+                children: [
+                  ListTile(
+                    leading: ProviderMark(name, active: true),
+                    title: Text(name),
+                    minTileHeight: 68,
+                    trailing: wide
+                        ? null
+                        : const Icon(Icons.unfold_more_rounded),
+                    onTap: wide ? null : pickProvider,
+                  ),
+                  if (canFetch) ...[
+                    Divider(height: 1, indent: 16, color: line(c)),
+                    ListTile(
+                      leading: SizedBox(
+                        width: 38,
+                        child: Icon(Icons.view_list_outlined, color: accent(c)),
+                      ),
+                      title: Text(
+                        '获取模型',
+                        style: rowTitle.copyWith(color: accent(c)),
+                      ),
+                      subtitle: Text(
+                        provider == 'openRouter' ? '公开目录，无需密钥' : '查询时在弹窗中输入密钥',
+                      ),
+                      trailing: const Icon(Icons.chevron_right_rounded),
+                      onTap: selectModel,
+                    ),
+                  ],
                 ],
-                onChanged: (id) {
-                  if (id == null || id == provider) return;
-                  setState(() {
-                    provider = id;
-                    model.clear();
-                    account.clear();
-                  });
-                },
               ),
-              const SizedBox(height: 16),
+            ),
+            const SizedBox(height: 24),
+            Wrap(
+              spacing: 12,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                const Text('模型 ID', style: rowTitle),
+                Text('请勿填写密钥', style: TextStyle(color: muted(c))),
+              ],
+            ),
+            const SizedBox(height: 10),
+            TextFormField(
+              key: ValueKey(provider),
+              focusNode: modelFocus,
+              autovalidateMode: AutovalidateMode.onUserInteraction,
+              controller: model,
+              autocorrect: false,
+              enableIMEPersonalizedLearning: false,
+              decoration: input(c, canFetch ? '从目录选择或手动填写' : '填写服务商提供的模型 ID'),
+              validator: (value) {
+                final id = value?.trim() ?? '';
+                final shape = provider == 'gemini'
+                    ? RegExp(r'^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,127}$')
+                    : RegExp(r'^[a-zA-Z0-9@][a-zA-Z0-9._:/@-]{0,159}$');
+                return !shape.hasMatch(id) || id.toLowerCase().startsWith('sk-')
+                    ? '请输入有效的模型 ID'
+                    : null;
+              },
+            ),
+            if (provider == 'cloudflare') ...[
+              const SizedBox(height: 20),
+              const Text('Cloudflare 账号编号', style: rowTitle),
+              const SizedBox(height: 10),
               TextFormField(
-                controller: model,
+                controller: account,
                 autocorrect: false,
                 enableIMEPersonalizedLearning: false,
-                decoration: InputDecoration(
-                  labelText: '模型名',
-                  helperMaxLines: 3,
-                  helperText: canFetch ? '可直接填模型 ID，勿填密钥' : '请手填模型 ID，勿填密钥',
-                  suffixIcon: canFetch
-                      ? TextButton(
-                          onPressed: selectModel,
-                          child: const Text('获取模型'),
-                        )
-                      : null,
-                ),
-                validator: (value) {
-                  final id = value?.trim() ?? '';
-                  final shape = provider == 'gemini'
-                      ? RegExp(r'^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,127}$')
-                      : RegExp(r'^[a-zA-Z0-9@][a-zA-Z0-9._:/@-]{0,159}$');
-                  return !shape.hasMatch(id) ||
-                          id.toLowerCase().startsWith('sk-')
-                      ? '请检查模型名'
-                      : null;
-                },
+                decoration: input(c, '32 位十六进制账号编号'),
+                validator: (v) =>
+                    RegExp(r'^[a-fA-F0-9]{32}$').hasMatch(v?.trim() ?? '')
+                    ? null
+                    : '请输入 32 位十六进制账号编号',
               ),
-              if (provider == 'cloudflare')
-                TextFormField(
-                  controller: account,
-                  autocorrect: false,
-                  enableIMEPersonalizedLearning: false,
-                  decoration: const InputDecoration(
-                    labelText: 'Cloudflare 账号编号',
-                  ),
-                  validator: (v) =>
-                      RegExp(r'^[a-fA-F0-9]{32}$').hasMatch(v?.trim() ?? '')
-                      ? null
-                      : '请输入 32 位十六进制账号编号',
-                ),
-              const SizedBox(height: 24),
-              Text(
-                widget.local != null
-                    ? '仅在本次对话中切换，默认模型不变。不同模型和账号的历史与记忆相互独立。每次发送前仍需核对原文并输入密钥，可能产生费用。'
-                    : connected
-                    ? '本机只记住上次使用的服务商和模型 ID。每次发送前仍需核对原文并输入密钥，可能产生费用。'
-                    : '模型目录暂不可用，手填选择仅本次有效。每次发送前仍需核对原文并输入密钥，可能产生费用。',
-                style: TextStyle(color: muted(c), height: 1.6),
-              ),
-              if (warning != null) Text(warning!),
-              const SizedBox(height: 16),
-              FilledButton(
-                onPressed: busy ? null : useModel,
-                child: const Text('使用此模型'),
-              ),
-              if (widget.local == null && (saved || warning != null))
-                TextButton(
-                  onPressed: busy ? null : clearChoice,
-                  child: const Text('清除上次选择'),
-                ),
             ],
-          ),
+            const SizedBox(height: 16),
+            Text(
+              widget.local != null
+                  ? '默认模型不变。历史与记忆按模型和账号分开。'
+                  : connected
+                  ? '本机只记住服务商和模型 ID。'
+                  : '模型目录暂不可用，手填选择仅本次有效。',
+              style: TextStyle(color: muted(c), height: 1.6),
+            ),
+            const SizedBox(height: 8),
+            Text(
+              '每次发送前需核对原文并输入密钥，可能产生费用。',
+              style: TextStyle(color: muted(c), height: 1.6),
+            ),
+            if (warning != null)
+              Text(
+                warning!,
+                style: TextStyle(color: Theme.of(c).colorScheme.error),
+              ),
+            if (widget.local == null && (saved || warning != null))
+              TextButton(onPressed: clearChoice, child: const Text('清除上次选择')),
+          ],
         ),
       ),
     );

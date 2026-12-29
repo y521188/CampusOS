@@ -11,6 +11,8 @@ const modelDirectory = MethodChannel('org.campusos/model-directory');
 class ModelPicker extends StatefulWidget {
   const ModelPicker(this.provider, this.label, this.current, {super.key});
 
+  // Empty is never a valid model ID. Back returns null and keeps focus unchanged.
+  static const manual = '';
   static const supported = {'deepseek', 'openai', 'openRouter'};
   final String provider, label, current;
 
@@ -86,10 +88,23 @@ class _ModelPickerState extends State<ModelPicker> {
               row.name.toLowerCase().contains(query),
         )
         .toList();
+    final current = matches.indexWhere((row) => row.id == widget.current);
+    if (current > 0) matches.insert(0, matches.removeAt(current));
+    final compact =
+        MediaQuery.sizeOf(context).height -
+            MediaQuery.viewInsetsOf(context).bottom <
+        300;
+    void manual() => Navigator.pop(context, ModelPicker.manual);
     return Scaffold(
       appBar: AppBar(
-        title: Text(widget.label),
+        title: Text('${widget.label} 模型'),
         actions: [
+          if (!loading && compact)
+            IconButton(
+              tooltip: '手动填写模型 ID',
+              icon: const Icon(Icons.edit_outlined),
+              onPressed: manual,
+            ),
           IconButton(
             tooltip: '刷新模型',
             onPressed: loading ? null : fetch,
@@ -102,9 +117,9 @@ class _ModelPickerState extends State<ModelPicker> {
           children: [
             if (loading) const LinearProgressIndicator(),
             Padding(
-              padding: const EdgeInsets.symmetric(
+              padding: EdgeInsets.symmetric(
                 horizontal: pageInset,
-                vertical: 8,
+                vertical: compact ? 0 : 8,
               ),
               child: TextField(
                 controller: search,
@@ -115,7 +130,12 @@ class _ModelPickerState extends State<ModelPicker> {
                 decoration: InputDecoration(
                   prefixIcon: const Icon(Icons.search),
                   hintText: '搜索模型名称或 ID',
-                  border: const OutlineInputBorder(),
+                  filled: true,
+                  fillColor: paper(context),
+                  border: OutlineInputBorder(
+                    borderSide: BorderSide.none,
+                    borderRadius: BorderRadius.circular(16),
+                  ),
                   suffixIcon: search.text.isEmpty
                       ? null
                       : IconButton(
@@ -142,7 +162,15 @@ class _ModelPickerState extends State<ModelPicker> {
                           ),
                       ],
                     )
-                  : ListView.builder(
+                  : ListView.separated(
+                      key: ValueKey(query),
+                      separatorBuilder: (c, i) => i == 0
+                          ? const SizedBox.shrink()
+                          : Divider(
+                              height: 1,
+                              indent: pageInset,
+                              color: line(c),
+                            ),
                       keyboardDismissBehavior:
                           ScrollViewKeyboardDismissBehavior.onDrag,
                       itemCount: matches.length + 1,
@@ -162,6 +190,10 @@ class _ModelPickerState extends State<ModelPicker> {
                         final row = matches[index - 1];
                         final selected = row.id == widget.current;
                         return ListTile(
+                          tileColor: paper(context),
+                          selectedTileColor: Theme.of(context)
+                              .colorScheme
+                              .secondaryContainer,
                           title: Text(row.name),
                           subtitle: row.name == row.id ? null : Text(row.id),
                           selected: selected,
@@ -171,6 +203,21 @@ class _ModelPickerState extends State<ModelPicker> {
                       },
                     ),
             ),
+            if (!loading && !compact)
+              Material(
+                color: Theme.of(context).scaffoldBackgroundColor,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Divider(height: 1, color: line(context)),
+                    TextButton.icon(
+                      icon: const Icon(Icons.edit_outlined, size: 18),
+                      onPressed: manual,
+                      label: const Text('手动填写模型 ID'),
+                    ),
+                  ],
+                ),
+              ),
           ],
         ),
       ),
