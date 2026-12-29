@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../services/study_math.dart';
+import 'design.dart';
+import 'glyph.dart';
 import 'study_documents.dart';
 import 'web_research.dart';
 
@@ -34,6 +36,30 @@ enum StudyAction {
   queue,
 }
 
+class _ToolGroup extends StatelessWidget {
+  const _ToolGroup(this.title);
+  final String title;
+
+  @override
+  Widget build(BuildContext c) => Padding(
+    padding: const EdgeInsets.fromLTRB(16, 9, 16, 5),
+    child: Row(
+      children: [
+        Text(
+          title,
+          style: TextStyle(
+            color: accent(c),
+            fontSize: 13,
+            fontWeight: FontWeight.w600,
+          ),
+        ),
+        const SizedBox(width: 12),
+        const Expanded(child: Divider(height: 1)),
+      ],
+    ),
+  );
+}
+
 Future<StudyAction?> studyActions(
   BuildContext context,
   bool supported,
@@ -51,32 +77,36 @@ Future<StudyAction?> studyActions(
   showDragHandle: true,
   builder: (c) => SafeArea(
     child: SingleChildScrollView(
+      padding: const EdgeInsets.fromLTRB(4, 0, 4, 16),
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
+          if (modelTile != null || effortTile != null) const _ToolGroup('本次对话'),
           if (modelTile != null) modelTile(c),
           if (effortTile != null) effortTile(c),
+          const _ToolGroup('添加资料'),
           if (prompts)
             ListTile(
-              leading: const Icon(Icons.bookmarks_outlined),
+              leading: const Glyph(Icons.bookmarks_outlined),
               title: const Text('常用指令'),
               subtitle: const Text('从本机选择，预览后加入草稿'),
               onTap: () => Navigator.pop(c, StudyAction.prompt),
             ),
           ListTile(
-            leading: const Icon(Icons.travel_explore),
+            leading: const Glyph(Icons.travel_explore),
             title: const Text('联网搜索与网页阅读'),
             subtitle: const Text('核对来源，选取公开网页摘录'),
             onTap: () => Navigator.pop(c, StudyAction.web),
           ),
           ListTile(
-            leading: const Icon(Icons.description_outlined),
+            leading: const Glyph(Icons.description_outlined),
             title: const Text('读取文档'),
-            subtitle: const Text('PDF、DOCX、PPTX、TXT、Markdown · 12 MB 以内'),
+            subtitle: const Text('PDF、DOCX、PPTX、TXT、Markdown ≤ 12 MB'),
             onTap: () => Navigator.pop(c, StudyAction.document),
           ),
+          const _ToolGroup('任务与工具'),
           SwitchListTile(
-            secondary: const Icon(Icons.build_outlined),
+            secondary: const Glyph(Icons.build_outlined),
             title: const Text('让 AI 选工具'),
             subtitle: Text(
               supported ? '仅本轮，执行和回传前分别确认。需模型支持。' : '当前服务暂不支持工具调用',
@@ -87,7 +117,7 @@ Future<StudyAction?> studyActions(
                 : null,
           ),
           ListTile(
-            leading: const Icon(Icons.account_tree_outlined),
+            leading: const Glyph(Icons.account_tree_outlined),
             title: const Text('连续任务'),
             subtitle: Text(
               queue ? '进度在本机加密保存，逐步核对，可能多次计费' : '逐步查资料和计算，发送前逐次核对，可能多次计费',
@@ -96,28 +126,28 @@ Future<StudyAction?> studyActions(
           ),
           if (queue)
             ListTile(
-              leading: const Icon(Icons.playlist_play),
+              leading: const Glyph(Icons.list_alt),
               title: const Text('任务队列'),
               subtitle: const Text('查看、恢复或删除本机加密保存的连续任务'),
               onTap: () => Navigator.pop(c, StudyAction.queue),
             ),
           if (parallel)
             ListTile(
-              leading: const Icon(Icons.call_split_rounded),
+              leading: const Glyph(Icons.call_split_rounded),
               title: const Text('并行任务'),
               subtitle: const Text('分成 2 至 3 项独立分析，可汇总结果'),
               onTap: () => Navigator.pop(c, StudyAction.parallel),
             ),
           if (autoCheck != null)
             SwitchListTile(
-              secondary: const Icon(Icons.fact_check_outlined),
+              secondary: const Glyph(Icons.fact_check_outlined),
               title: const Text('完成后核验'),
               subtitle: const Text('仅本次对话。每次模型核验仍需确认，可能另计费。'),
               value: autoCheck,
               onChanged: (_) => Navigator.pop(c, StudyAction.autoCheck),
             ),
           ListTile(
-            leading: const Icon(Icons.extension_outlined),
+            leading: const Glyph(Icons.hub_outlined),
             title: const Text('工具与技能'),
             subtitle: Text(enabled ? '请先关闭「让 AI 选工具」' : '预览并运行本次选取的技能'),
             onTap: enabled ? null : () => Navigator.pop(c, StudyAction.skills),

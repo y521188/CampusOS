@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import 'glyph.dart';
+
 class ChatModelTile extends StatelessWidget {
   const ChatModelTile(this.label, this.onTap, {super.key});
 
@@ -8,10 +10,10 @@ class ChatModelTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => ListTile(
-    leading: const Icon(Icons.swap_horiz_rounded),
+    leading: const Glyph(Icons.unfold_more_rounded),
     title: const Text('切换模型'),
     subtitle: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis),
-    trailing: const Icon(Icons.chevron_right_rounded, size: 20),
+    trailing: const Glyph(Icons.chevron_right_rounded, size: 20),
     onTap: onTap,
   );
 }

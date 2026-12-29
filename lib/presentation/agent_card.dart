@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../services/agent_run.dart';
 import '../services/study_math.dart';
 import 'design.dart';
+import 'glyph.dart';
 import 'study_agent.dart';
 import 'study_documents.dart';
 import 'task_revision.dart';
@@ -23,10 +24,18 @@ class TaskSteps extends StatelessWidget {
     return ExpansionTile(
       tilePadding: const EdgeInsets.symmetric(horizontal: 12),
       shape: const Border(),
-      leading: Icon(
-        run.closed ? Icons.check_circle_outline : Icons.route_outlined,
-        color: accent(c),
-        size: 20,
+      leading: Container(
+        width: 36,
+        height: 36,
+        decoration: BoxDecoration(
+          color: Theme.of(c).colorScheme.secondaryContainer,
+          borderRadius: BorderRadius.circular(11),
+        ),
+        child: Glyph(
+          run.closed ? Icons.check_rounded : Icons.list_alt,
+          color: accent(c),
+          size: 20,
+        ),
       ),
       title: Text('连续任务 · ${rows.length} 步', style: rowTitle),
       subtitle: Text(switch (run.phase) {
@@ -328,8 +337,9 @@ class _AgentCardState extends State<AgentCard>
           RunIssue.unavailable => '上一步未完成，请检查参数和网络。',
           _ => null,
         };
-    return Card.filled(
-      margin: const EdgeInsets.only(top: 10),
+    return Card(
+      color: paper(c),
+      margin: const EdgeInsets.only(top: 12),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [

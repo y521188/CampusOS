@@ -178,7 +178,24 @@ class _VoiceComposerState extends State<VoiceComposer>
   }
 
   @override
-  Widget build(BuildContext c) => TextFieldTapRegion(child: bar(c));
+  Widget build(BuildContext c) => TextFieldTapRegion(
+    child: Container(
+      padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 6),
+      decoration: BoxDecoration(
+        color: paper(c),
+        borderRadius: BorderRadius.circular(22),
+        border: Border.all(color: line(c)),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: .045),
+            blurRadius: 18,
+            offset: const Offset(0, 4),
+          ),
+        ],
+      ),
+      child: bar(c),
+    ),
+  );
 
   Widget bar(BuildContext c) {
     final active = capture != null;

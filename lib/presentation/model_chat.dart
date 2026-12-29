@@ -1006,7 +1006,7 @@ class _ChatState extends State<_Chat> {
             ),
             if (chats.archive != null)
               TextButton.icon(
-                icon: const Icon(Icons.manage_search),
+                icon: const Glyph(Icons.search_rounded, size: 18),
                 label: const Text('搜索历史与管理记忆'),
                 onPressed: () {
                   Navigator.pop(c);
@@ -1022,15 +1022,21 @@ class _ChatState extends State<_Chat> {
               Flexible(
                 child: ListView.builder(
                   shrinkWrap: true,
-                  padding: const EdgeInsets.symmetric(vertical: 12),
+                  padding: const EdgeInsets.all(12),
                   itemCount: chats.recent.length,
                   itemBuilder: (_, i) {
                     final entry = chats.recent[i];
                     return ListTile(
                       selected: entry == chats.current,
-                      leading: Icon(
+                      selectedTileColor: Theme.of(c)
+                          .colorScheme
+                          .secondaryContainer,
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(14),
+                      ),
+                      leading: Glyph(
                         entry.draft.trim().isEmpty
-                            ? Icons.chat_bubble_outline_rounded
+                            ? Icons.chat_bubble_outline
                             : Icons.edit_note_rounded,
                       ),
                       title: Text(
@@ -1984,7 +1990,9 @@ class _ChatState extends State<_Chat> {
         : [(question: task!.goal, answer: ''), ...chats.current.history];
     return Scaffold(
       appBar: AppBar(
-        title: const Text('模型对话'),
+        centerTitle: false,
+        titleSpacing: 0,
+        title: const FittedBox(fit: BoxFit.scaleDown, child: Text('模型对话')),
         actions: [
           IconButton(
             tooltip: '学习通助手',
@@ -2048,24 +2056,64 @@ class _ChatState extends State<_Chat> {
               child: SizedBox(
                 height: box.maxHeight < minHeight ? minHeight : box.maxHeight,
                 child: Padding(
-                  padding: const EdgeInsets.all(pageInset),
+                  padding: EdgeInsets.symmetric(
+                    vertical: 10,
+                    horizontal: ((box.maxWidth - 760) / 2).clamp(
+                      pageInset,
+                      double.infinity,
+                    ),
+                  ),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      Text(
-                        label(config),
-                        style: rowTitle,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
+                      Material(
+                        color: Colors.transparent,
+                        child: InkWell(
+                          borderRadius: BorderRadius.circular(12),
+                          onTap: busy ? null : changeModel,
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(vertical: 6),
+                            child: Row(
+                              children: [
+                                ProviderMark(
+                                  config.provider,
+                                  _labels[config.provider]!,
+                                ),
+                                const SizedBox(width: 10),
+                                Expanded(
+                                  child: Text(
+                                    label(config),
+                                    style: rowTitle,
+                                    maxLines: 2,
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
+                                ),
+                                const SizedBox(width: 8),
+                                Glyph(
+                                  Icons.unfold_more_rounded,
+                                  color: muted(c),
+                                  size: 20,
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
                       ),
-                      const SizedBox(height: 6),
+                      const SizedBox(height: 4),
                       Text(
                         chats.warning ??
                             (chats.archive == null
                                 ? '正在读取本机历史…'
                                 : '已完成的问答加密保存在本机，草稿仅本次有效。'),
-                        style: TextStyle(color: muted(c)),
+                        style: TextStyle(
+                          color: chats.warning == null
+                              ? muted(c)
+                              : Theme.of(c).colorScheme.error,
+                          fontSize: 13,
+                          height: 1.5,
+                        ),
                       ),
+                      const SizedBox(height: 6),
                       if (chats.queueWarning != null) Text(chats.queueWarning!),
                       if (task != null)
                         const Text('本次不带入记忆。已发出的请求无法撤回。')
@@ -2099,11 +2147,7 @@ class _ChatState extends State<_Chat> {
                             crossAxisAlignment: CrossAxisAlignment.stretch,
                             children: [
                               const SizedBox(height: 16),
-                              Text(
-                                history[i].question,
-                                textAlign: TextAlign.end,
-                                style: TextStyle(color: accent(c)),
-                              ),
+                              QuestionBubble(history[i].question),
                               if (i == 0 && task != null) active(task!),
                               if (completed != null &&
                                   completedAt == history.length - i)
@@ -2201,11 +2245,13 @@ class _ChatState extends State<_Chat> {
                                 minLines: 1,
                                 maxLines: 3,
                                 decoration: InputDecoration(
+                                  border: InputBorder.none,
+                                  isDense: true,
                                   hintText: task != null
                                       ? '连续任务中'
                                       : stopReply != null
                                       ? '正在回答…'
-                                      : '输入要发给模型的问题',
+                                      : '输入问题',
                                 ),
                               ),
                             ),

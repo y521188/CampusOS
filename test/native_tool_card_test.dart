@@ -53,7 +53,7 @@ Future<void> start(
     await tap(t, level);
   }
   await button(t, '添加资料或工具');
-  await tap(t, '连续任务');
+  await press(t, '连续任务');
   await button(t, '核对发送');
 }
 

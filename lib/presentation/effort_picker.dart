@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import 'glyph.dart';
+
 const effortLabels = {
   'none': '关闭',
   'low': '低',
@@ -25,7 +27,7 @@ class EffortTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => ListTile(
-    leading: const Icon(Icons.psychology_outlined),
+    leading: const Glyph(Icons.psychology_outlined),
     title: const Text('推理强度'),
     subtitle: Text(
       tools ? '本轮工具不使用推理设置' : model,
@@ -42,7 +44,7 @@ class EffortTile extends StatelessWidget {
                 style: TextStyle(color: Theme.of(context).colorScheme.primary),
               ),
               const SizedBox(width: 4),
-              const Icon(Icons.chevron_right_rounded, size: 20),
+              const Glyph(Icons.chevron_right_rounded, size: 20),
             ],
           ),
     enabled: !tools,
