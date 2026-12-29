@@ -1,0 +1,13 @@
+{
+  "feature": "frontend-screenshot-acceptance",
+  "type": "INFRA",
+  "goal": "纯前端修改以实际截图验收，只有用户明确要求时才打包 APK。",
+  "files": [
+    "AGENTS.md",
+    "CONTRIBUTING.md"
+  ],
+  "visible": false,
+  "sensitive": true,
+  "acceptance": "两份规则一致，截图验收保留测试和编译检查，日常交付不自动生成 APK 或启用远端打包。",
+  "rollback": "回退本次合并提交中的两份规则文件，保留变更清单。"
+}
