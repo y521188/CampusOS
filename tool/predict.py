@@ -28,6 +28,8 @@ def predict(event):
 
 
 if __name__ == "__main__":
+    from check import require_review_phase
+    require_review_phase()
     with open(os.environ["GITHUB_EVENT_PATH"], encoding="utf8") as f:
         result = predict(json.load(f))
     # No hooks, credentials, cache saves, artifacts, status writes or signing.

@@ -98,4 +98,6 @@ def main():
 
 
 if __name__ == "__main__":
+    from check import require_review_phase
+    require_review_phase()
     main()

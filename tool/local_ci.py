@@ -82,5 +82,7 @@ def publish(base, head):
 
 
 if __name__ == "__main__":
+    from check import require_review_phase
+    require_review_phase()
     require(len(sys.argv) <= 2, "usage: python -B tool/local_ci.py [BASE]")
     verify_local(sys.argv[1] if len(sys.argv) == 2 else "origin/main")
