@@ -1,0 +1,19 @@
+{
+  "feature": "model-setup",
+  "type": "SEC",
+  "goal": "在模型服务和对话内分清当前选择与待确认输入，通过分组搜索选择服务商和模型。",
+  "files": [
+    "lib/presentation/model_chat.dart",
+    "lib/presentation/model_picker.dart",
+    "lib/presentation/model_providers.dart",
+    "test/chat_model_switch_test.dart",
+    "test/mobile_keyboard_test.dart",
+    "test/model_buttons_test.dart",
+    "test/model_entry_test.dart",
+    "test/model_picker_test.dart"
+  ],
+  "visible": true,
+  "sensitive": true,
+  "acceptance": "手机在底部面板搜索服务商，宽屏并排显示导航和编辑区。目录支持置顶当前选项和返回手填。确认前不改变选择，切换对话不更改默认模型，保留账号隔离和原生密钥确认。",
+  "rollback": "回退本次合并提交，保留既有的模型偏好和对话记录。"
+}

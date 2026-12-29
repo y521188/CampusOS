@@ -34,7 +34,7 @@ void main() {
       await menu(t, '设置');
       await tap(t, '模型服务');
       await t.enterText(find.byType(TextField), 'demo-chat');
-      await tap(t, '使用此模型');
+      await tap(t, '设为默认模型');
       await t.pageBack();
       await t.pumpAndSettle();
       await tap(t, '模型对话');
@@ -89,12 +89,12 @@ void main() {
       await tap(t, '模型对话');
       final fields = find.byType(TextField);
       await t.enterText(fields.last, 'a' * 32);
-      await t.ensureVisible(find.text('使用此模型'));
-      await tap(t, '使用此模型');
+      await t.ensureVisible(find.text('设为默认模型'));
+      await tap(t, '设为默认模型');
       expect(session.selected, isNull);
       await t.enterText(fields.first, 'example');
-      await t.ensureVisible(find.text('使用此模型'));
-      await tap(t, '使用此模型');
+      await t.ensureVisible(find.text('设为默认模型'));
+      await tap(t, '设为默认模型');
       expect(session.selected?.account, 'a' * 32);
       t.view.physicalSize = const Size(360, 220);
       await t.pumpAndSettle();

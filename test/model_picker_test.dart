@@ -55,7 +55,7 @@ void main() {
     expect(find.text('获取模型'), findsNothing);
     expect(find.textContaining('仅本次有效'), findsOneWidget);
     await t.enterText(find.byType(TextField), 'manual-chat');
-    await tap(t, '使用此模型');
+    await tap(t, '设为默认模型');
     expect(session.selected?.model, 'manual-chat');
     expect(calls.map((c) => c.method), ['load']);
   });
@@ -89,7 +89,8 @@ void main() {
       }
     };
     await open(t);
-    expect(find.text('a/m1'), findsOneWidget);
+    expect(find.text('上次选择 · OpenRouter'), findsOneWidget);
+    expect(find.text('a/m1'), findsNWidgets(2));
     await tap(t, '获取模型');
     expect(find.text('Alpha'), findsOneWidget);
     await t.enterText(find.byType(TextField), 'BET');
@@ -105,7 +106,7 @@ void main() {
     expect(find.text('b/test:free'), findsOneWidget);
     expect(session.selected, isNull);
     expect(stored['model'], 'a/m1');
-    await tap(t, '使用此模型');
+    await tap(t, '设为默认模型');
     expect(stored, {'provider': 'openRouter', 'model': 'b/test:free'});
     expect(session.selected?.model, 'b/test:free');
     await tap(t, '设置');
@@ -144,7 +145,7 @@ void main() {
     await t.pageBack();
     await t.pumpAndSettle();
     expect(find.text('manual'), findsOneWidget);
-    await tap(t, '使用此模型');
+    await tap(t, '设为默认模型');
     expect(session.selected?.model, 'manual');
   });
 
@@ -172,16 +173,161 @@ void main() {
     expect(t.takeException(), isNull);
   });
 
+  testWidgets(
+    'narrow sheet filters by both names and IDs without making requests',
+    (t) async {
+      t.view.devicePixelRatio = 1;
+      t.view.physicalSize = const Size(320, 568);
+      addTearDown(t.view.resetDevicePixelRatio);
+      addTearDown(t.view.resetPhysicalSize);
+      session = ModelSession([
+        'deepseek',
+        'qwen',
+        'openRouter',
+      ], (_, _) => fail('send'));
+      handler = (_) async => <String, String>{};
+      await open(t);
+      await t.enterText(find.byType(TextField), 'draft');
+      await tap(t, 'DeepSeek');
+      expect(find.text('可获取模型'), findsOneWidget);
+      expect(find.text('手动填写模型 ID'), findsOneWidget);
+      final search = find.widgetWithText(TextField, '搜索服务商');
+      await t.enterText(search, 'missing');
+      await t.pumpAndSettle();
+      expect(find.text('没有匹配的服务商'), findsOneWidget);
+      await t.enterText(search, '千问');
+      await t.pumpAndSettle();
+      expect(find.text('通义千问'), findsOneWidget);
+      await t.binding.handlePopRoute();
+      await t.pumpAndSettle();
+      expect(find.text('搜索服务商'), findsNothing);
+      expect(find.text('draft'), findsOneWidget);
+      await tap(t, 'DeepSeek');
+      await t.enterText(search, 'QweN');
+      t.view.viewInsets = const FakeViewPadding(bottom: 260);
+      addTearDown(t.view.resetViewInsets);
+      await t.pumpAndSettle();
+      await tap(t, '通义千问');
+      expect(find.text('获取模型'), findsNothing);
+      expect(find.text('draft'), findsNothing);
+      expect(session.selected, isNull);
+      expect(calls.map((c) => c.method), ['load']);
+      expect(t.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'wide navigation and manual fallback keep the live choice isolated',
+    (t) async {
+      t.view.devicePixelRatio = 1;
+      t.view.physicalSize = const Size(960, 680);
+      addTearDown(t.view.resetDevicePixelRatio);
+      addTearDown(t.view.resetPhysicalSize);
+      const original = (provider: 'deepseek', model: 'live', account: null);
+      session.selected = original;
+      handler = (call) async {
+        if (call.method == 'load') {
+          return {'provider': 'openai', 'model': 'stored'};
+        }
+        expect(call.method, 'list');
+        return [
+          {'id': 'a', 'name': 'Alpha'},
+          {'id': 'draft', 'name': 'Beta'},
+        ];
+      };
+      await open(t);
+      expect(find.text('默认模型 · DeepSeek'), findsOneWidget);
+      expect(find.text('stored'), findsNothing);
+      expect(find.text('搜索服务商'), findsOneWidget);
+      await tap(t, 'OpenRouter');
+      expect(find.textContaining('公开目录'), findsOneWidget);
+      await t.enterText(find.byType(TextField).last, 'draft');
+      await tap(t, '获取模型');
+      expect(
+        t.getTopLeft(find.text('Beta')).dy,
+        lessThan(t.getTopLeft(find.text('Alpha')).dy),
+      );
+      await t.enterText(find.byType(TextField), 'other');
+      await t.pumpAndSettle();
+      await tap(t, '手动填写模型 ID');
+      expect(find.text('draft'), findsOneWidget);
+      expect(t.testTextInput.isVisible, isTrue);
+      await t.pageBack();
+      await t.pumpAndSettle();
+      expect(session.selected, original);
+      expect(calls.map((c) => c.method), ['load', 'list']);
+    },
+  );
+
+  testWidgets(
+    'invalid input cannot be saved and a valid pick clears the error',
+    (t) async {
+      handler = (call) async {
+        if (call.method == 'load') return <String, String>{};
+        expect(call.method, 'list');
+        return [
+          {'id': 'ready', 'name': 'Available'},
+        ];
+      };
+      await open(t);
+      expect(find.text('请勿填写密钥'), findsOneWidget);
+      for (final value in ['', 'SK-invalid-example']) {
+        await t.enterText(find.byType(TextField), value);
+        await tap(t, '设为默认模型');
+        expect(session.selected, isNull);
+        expect(find.text('请输入有效的模型 ID'), findsOneWidget);
+      }
+      expect(calls.map((c) => c.method), ['load']);
+      await tap(t, '获取模型');
+      await tap(t, 'Available');
+      expect(find.text('请输入有效的模型 ID'), findsNothing);
+      expect(find.text('ready'), findsOneWidget);
+      expect(calls.map((c) => c.method), ['load', 'list']);
+    },
+  );
+
+  testWidgets('landscape keyboard keeps search and manual action available', (
+    t,
+  ) async {
+    t.view.devicePixelRatio = 1;
+    t.view.physicalSize = const Size(568, 320);
+    addTearDown(t.view.resetDevicePixelRatio);
+    addTearDown(t.view.resetPhysicalSize);
+    handler = (call) async {
+      if (call.method == 'load') return <String, String>{};
+      return [
+        {'id': 'first', 'name': 'First'},
+      ];
+    };
+    await open(t);
+    await tap(t, '获取模型');
+    await t.enterText(find.byType(TextField), 'other');
+    t.view.viewInsets = const FakeViewPadding(bottom: 160);
+    addTearDown(t.view.resetViewInsets);
+    await t.pumpAndSettle();
+    expect(t.takeException(), isNull);
+    expect(find.byType(TextField).hitTestable(), findsOneWidget);
+    await t.tap(find.byTooltip('手动填写模型 ID'));
+    await t.pumpAndSettle();
+    expect(t.takeException(), isNull);
+    expect(t.testTextInput.isVisible, isTrue);
+    expect(session.selected, isNull);
+  });
+
   testWidgets('switch clears editor, account never saved or filled', (t) async {
     handler = (call) async => {'provider': 'openai', 'model': 'old'};
     await open(t);
     await tap(t, 'OpenAI');
     await tap(t, 'Cloudflare');
-    expect(find.text('old'), findsNothing);
+    expect(find.text('old'), findsOneWidget); // The saved summary remains.
+    expect(
+      t.widget<TextField>(find.byType(TextField).first).controller!.text,
+      isEmpty,
+    );
     expect(find.text('获取模型'), findsNothing);
     await t.enterText(find.byType(TextField).first, '@abc/chat');
     await t.enterText(find.byType(TextField).last, 'a' * 32);
-    await tap(t, '使用此模型');
+    await tap(t, '设为默认模型');
     expect(calls.last.arguments, {
       'provider': 'cloudflare',
       'model': '@abc/chat',

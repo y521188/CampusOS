@@ -37,7 +37,7 @@ void main() {
     );
     await tap(tester, '模型对话');
     await tester.enterText(find.byType(TextField), 'demo-model');
-    await tap(tester, '使用此模型');
+    await tap(tester, '设为默认模型');
     await tester.enterText(find.byType(TextField), '连接测试');
     await tester.tap(find.byTooltip('核对发送'));
     await tester.pumpAndSettle();

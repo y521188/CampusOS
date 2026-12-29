@@ -16,7 +16,7 @@ void main() {
     await button(t, '添加资料或工具');
     await tap(t, '切换模型');
     await t.enterText(field, 'two');
-    await tap(t, '使用此模型');
+    await tap(t, '仅在本次对话使用');
   }
 
   testWidgets('directory selection is local, copying keeps both drafts', (
@@ -42,7 +42,7 @@ void main() {
     expect(find.text('清除上次选择'), findsNothing);
     await tap(t, '获取模型');
     await tap(t, 'Second');
-    await tap(t, '使用此模型');
+    await tap(t, '仅在本次对话使用');
     await tap(t, '只切换模型');
     expect(find.text('原稿'), findsNothing);
     await t.enterText(field, '目标草稿');
@@ -137,16 +137,16 @@ void main() {
     await tap(t, 'Cloudflare');
     await t.enterText(field.first, 'edge');
     await t.enterText(field.last, 'a' * 32);
-    await tap(t, '使用此模型');
+    await tap(t, '仅在本次对话使用');
     await t.enterText(field, '只给原账号');
     await tap(t, 'edge');
     await t.enterText(field.last, 'b' * 32);
-    await tap(t, '使用此模型');
+    await tap(t, '仅在本次对话使用');
     await tap(t, '只切换模型');
     expect(find.text('只给原账号'), findsNothing);
     await tap(t, 'edge');
     await t.enterText(field.last, 'a' * 32);
-    await tap(t, '使用此模型');
+    await tap(t, '仅在本次对话使用');
     expect(find.text('只给原账号'), findsOneWidget);
   });
 
@@ -162,6 +162,6 @@ void main() {
     expect(t.getSize(field).width, greaterThan(100));
     expect(find.byTooltip('核对发送').hitTestable(), findsOneWidget);
     await tap(t, 'two');
-    expect(find.text('使用此模型'), findsOneWidget);
+    expect(find.text('仅在本次对话使用'), findsOneWidget);
   });
 }
