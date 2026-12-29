@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import 'design.dart';
+import 'glyph.dart';
 
 /// Local drafts, clipboard writes and explicitly confirmed conversation copies.
 /// It never sends a request, rewrites an existing turn or reads the clipboard.
@@ -72,7 +73,7 @@ class ReplyActions extends StatelessWidget {
       ])
         IconButton(
           tooltip: label,
-          icon: Icon(icon),
+          icon: Glyph(icon),
           onPressed: action,
           color: muted(context),
           iconSize: 19,

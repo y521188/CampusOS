@@ -2,7 +2,9 @@ import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/material.dart';
 
 import '../services/task_queue.dart';
+import 'design.dart';
 import 'effort_picker.dart';
+import 'glyph.dart';
 import 'task_tools.dart';
 
 Future<QueuedTask?> showTaskInbox(
@@ -123,14 +125,30 @@ class _InboxState extends State<_Inbox> {
               ),
           ],
         ),
-        Text(widget.model, maxLines: 1, overflow: TextOverflow.ellipsis),
+        const SizedBox(height: 8),
+        Text(
+          widget.model,
+          style: rowTitle.copyWith(color: accent(c)),
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+        ),
         const SizedBox(height: 6),
-        const Text('仅在本机加密保存。恢复后回到原对话，核对后再继续。'),
+        Text(
+          '仅在本机加密保存。恢复后回到原对话，核对后再继续。',
+          style: TextStyle(color: muted(c), height: 1.5),
+        ),
+        const SizedBox(height: 12),
         if (saving) const LinearProgressIndicator(),
         if (rows.isEmpty)
-          const Padding(
-            padding: EdgeInsets.symmetric(vertical: 32),
-            child: Center(child: Text('暂无待继续的任务')),
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 36),
+            child: Column(
+              children: [
+                Glyph(Icons.list_alt, color: accent(c), size: 36),
+                const SizedBox(height: 12),
+                const Text('暂无待继续的任务', style: rowTitle),
+              ],
+            ),
           ),
         if (failed || !widget.current())
           const Text('队列或账号已变化，请重新打开。')
@@ -138,8 +156,13 @@ class _InboxState extends State<_Inbox> {
           for (final row in rows)
             ExpansionTile(
               key: ValueKey(row.id),
-              tilePadding: EdgeInsets.zero,
-              childrenPadding: const EdgeInsets.only(bottom: 12),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(14),
+                side: BorderSide(color: line(c)),
+              ),
+              collapsedShape: Border(bottom: BorderSide(color: line(c))),
+              tilePadding: const EdgeInsets.symmetric(horizontal: 12),
+              childrenPadding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
               onExpansionChanged: (open) => setState(() {
                 if (open) {
                   expanded.add(row.id);

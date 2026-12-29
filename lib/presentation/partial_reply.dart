@@ -2,6 +2,28 @@ import 'package:flutter/material.dart';
 
 import 'design.dart';
 
+class QuestionBubble extends StatelessWidget {
+  const QuestionBubble(this.text, {super.key});
+  final String text;
+  @override
+  Widget build(BuildContext c) => Align(
+    alignment: Alignment.centerRight,
+    child: Container(
+      margin: const EdgeInsets.only(left: 36),
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+      decoration: BoxDecoration(
+        color: Theme.of(c).colorScheme.secondaryContainer,
+        borderRadius: const BorderRadius.all(Radius.circular(18))
+            .copyWith(bottomRight: const Radius.circular(5)),
+      ),
+      child: Text(
+        text,
+        style: TextStyle(fontSize: 16, height: 1.5, color: ink(c)),
+      ),
+    ),
+  );
+}
+
 class ReplyList extends StatelessWidget {
   const ReplyList({
     required this.latest,
@@ -14,13 +36,44 @@ class ReplyList extends StatelessWidget {
   final IndexedWidgetBuilder itemBuilder;
 
   @override
-  Widget build(BuildContext context) => ListView.builder(
-    reverse: true,
-    itemCount: itemCount + (latest == null ? 0 : 1),
-    itemBuilder: latest == null
-        ? itemBuilder
-        : (c, i) => i == 0 ? latest! : itemBuilder(c, i - 1),
-  );
+  Widget build(BuildContext context) {
+    if (itemCount == 0 && latest == null) {
+      return LayoutBuilder(
+        builder: (c, box) {
+          if (box.maxHeight < MediaQuery.textScalerOf(c).scale(174)) {
+            return const SizedBox.shrink();
+          }
+          return Center(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const Mark(52),
+                const SizedBox(height: 14),
+                Text(
+                  '从一个问题开始',
+                  style: Theme.of(c).textTheme.titleLarge
+                      ?.copyWith(fontWeight: FontWeight.w600),
+                ),
+                const SizedBox(height: 8),
+                Text(
+                  '点左下角的加号添加文档或选择工具',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(color: muted(c), height: 1.55),
+                ),
+              ],
+            ),
+          );
+        },
+      );
+    }
+    return ListView.builder(
+      reverse: true,
+      itemCount: itemCount + (latest == null ? 0 : 1),
+      itemBuilder: latest == null
+          ? itemBuilder
+          : (c, i) => i == 0 ? latest! : itemBuilder(c, i - 1),
+    );
+  }
 }
 
 class ReplyDraft {
@@ -45,11 +98,7 @@ class PartialReply extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Text(
-            draft.question,
-            textAlign: TextAlign.end,
-            style: TextStyle(color: accent(context)),
-          ),
+          QuestionBubble(draft.question),
           const SizedBox(height: 14),
           ValueListenableBuilder(
             valueListenable: draft.answer,

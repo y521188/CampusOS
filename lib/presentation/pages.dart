@@ -405,7 +405,7 @@ class Preferences extends StatelessWidget {
         ),
         const SizedBox(height: 16),
         Text(
-          '对话和演示记录仅保留在本次运行中。',
+          '演示记录仅在本次运行中保留。模型问答可在本机加密保存。',
           style: TextStyle(color: muted(c), fontSize: 13),
         ),
       ],

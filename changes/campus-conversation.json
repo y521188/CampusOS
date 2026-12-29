@@ -1,0 +1,26 @@
+{
+  "feature": "campus-conversation",
+  "type": "SEC",
+  "goal": "优化模型对话与任务面板，统一工具图标、输入区和消息布局。",
+  "files": [
+    "assets/lucide.png",
+    "lib/presentation/agent_card.dart",
+    "lib/presentation/chat_model_switch.dart",
+    "lib/presentation/context_preview.dart",
+    "lib/presentation/effort_picker.dart",
+    "lib/presentation/glyph.dart",
+    "lib/presentation/model_chat.dart",
+    "lib/presentation/pages.dart",
+    "lib/presentation/partial_reply.dart",
+    "lib/presentation/reply_actions.dart",
+    "lib/presentation/study_agent.dart",
+    "lib/presentation/task_inbox.dart",
+    "lib/presentation/voice_composer.dart",
+    "test/chat_heading_test.dart",
+    "test/native_tool_card_test.dart"
+  ],
+  "acceptance": "点顶部模型可以切换当前对话，取消后保留草稿。工具分组、任务队列、语音输入和逐次授权仍可使用。",
+  "visible": true,
+  "sensitive": true,
+  "rollback": "回退本次合并的界面或配置改动，保留历史清单。"
+}

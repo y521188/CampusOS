@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../services/study_context.dart';
 import 'design.dart';
+import 'glyph.dart';
 
 typedef PlanFor = ContextPlan Function(ContextMode);
 typedef ContextSelection = ({ContextMode mode, String prompt});
@@ -37,7 +38,12 @@ class ContextStrip extends StatelessWidget {
         children: [
           Flexible(
             child: FilterChip(
-              avatar: const Icon(Icons.psychology_outlined, size: 18),
+              showCheckmark: false,
+              avatar: Glyph(
+                active ? Icons.check_rounded : Icons.psychology_outlined,
+                size: 18,
+                color: active ? accent(c) : muted(c),
+              ),
               label: Text(
                 blocked
                     ? '本轮不带记忆'
@@ -51,7 +57,7 @@ class ContextStrip extends StatelessWidget {
             ),
           ),
           TextButton.icon(
-            icon: const Icon(Icons.donut_large_rounded, size: 17),
+            icon: const Glyph(Icons.layers_outlined, size: 17),
             label: Text(
               active && mode != ContextMode.standard ? _names[mode]! : '上下文',
               semanticsLabel: active ? '上下文预览，${_names[mode]}' : '上下文预览',

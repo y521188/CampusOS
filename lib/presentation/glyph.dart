@@ -38,6 +38,18 @@ const _actions = <IconData>[
   Icons.light_mode_outlined, // sun
   Icons.more_horiz, // ellipsis
   Icons.arrow_forward, // arrow-right
+  Icons.copy_rounded, // copy
+  Icons.format_quote_rounded, // quote
+  Icons.edit_outlined, // pen-line
+  Icons.call_split_rounded, // git-branch
+  Icons.fact_check_outlined, // clipboard-check
+  Icons.bookmarks_outlined, // book-marked
+  Icons.travel_explore, // globe
+  Icons.description_outlined, // file-text
+  Icons.account_tree_outlined, // workflow
+  Icons.psychology_outlined, // brain-circuit
+  Icons.playlist_play, // list-check
+  Icons.swap_horiz_rounded, // split
 ];
 
 // Lobe Icons 1.107.0, 96 px per square, color variant when available.
