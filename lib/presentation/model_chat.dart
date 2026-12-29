@@ -14,6 +14,7 @@ import 'chat_model_switch.dart';
 import 'context_preview.dart';
 import 'cx_entry.dart';
 import 'design.dart';
+import 'glyph.dart';
 import 'effort_picker.dart';
 import 'evidence_panel.dart';
 import 'message_search.dart';
@@ -572,7 +573,9 @@ class _ModelSettingsState extends State<ModelSettings> {
           color: Theme.of(c).colorScheme.secondaryContainer,
           borderRadius: BorderRadius.circular(16),
         ),
-        child: Icon(Icons.forum_outlined, color: accent(c)),
+        child: source == null
+            ? Glyph(Icons.forum_outlined, color: accent(c), size: 25)
+            : ProviderMark(source, _labels[source]!, active: true),
       ),
       title: Text(
         source == null ? '默认模型' : '$scope · ${_labels[source]}',
@@ -620,17 +623,20 @@ class _ModelSettingsState extends State<ModelSettings> {
             const SizedBox(height: 10),
             Material(
               color: paper(c),
-              borderRadius: BorderRadius.circular(18),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(panelRadius),
+                side: BorderSide(color: line(c)),
+              ),
               clipBehavior: Clip.antiAlias,
               child: Column(
                 children: [
                   ListTile(
-                    leading: ProviderMark(name, active: true),
+                    leading: ProviderMark(provider, name, active: true),
                     title: Text(name),
                     minTileHeight: 68,
                     trailing: wide
                         ? null
-                        : const Icon(Icons.unfold_more_rounded),
+                        : const Glyph(Icons.unfold_more_rounded),
                     onTap: wide ? null : pickProvider,
                   ),
                   if (canFetch) ...[
@@ -638,7 +644,13 @@ class _ModelSettingsState extends State<ModelSettings> {
                     ListTile(
                       leading: SizedBox(
                         width: 38,
-                        child: Icon(Icons.view_list_outlined, color: accent(c)),
+                        child: Center(
+                          child: Glyph(
+                            Icons.view_list_outlined,
+                            color: accent(c),
+                            size: 21,
+                          ),
+                        ),
                       ),
                       title: Text(
                         '获取模型',
@@ -647,7 +659,7 @@ class _ModelSettingsState extends State<ModelSettings> {
                       subtitle: Text(
                         provider == 'openRouter' ? '公开目录，无需密钥' : '查询时在弹窗中输入密钥',
                       ),
-                      trailing: const Icon(Icons.chevron_right_rounded),
+                      trailing: const Glyph(Icons.chevron_right_rounded),
                       onTap: selectModel,
                     ),
                   ],
@@ -697,6 +709,8 @@ class _ModelSettingsState extends State<ModelSettings> {
                     : '请输入 32 位十六进制账号编号',
               ),
             ],
+            const SizedBox(height: 20),
+            Divider(height: 1, color: line(c)),
             const SizedBox(height: 16),
             Text(
               widget.local != null
@@ -982,7 +996,7 @@ class _ChatState extends State<_Chat> {
                 if (chats.current.history.isNotEmpty)
                   IconButton(
                     tooltip: '查找当前对话',
-                    icon: const Icon(Icons.search_rounded),
+                    icon: const Glyph(Icons.search_rounded),
                     onPressed: () {
                       Navigator.pop(c);
                       searchMessages();
@@ -1033,7 +1047,7 @@ class _ChatState extends State<_Chat> {
                         ].join(' · '),
                       ),
                       trailing: entry == chats.current
-                          ? const Icon(Icons.check_rounded)
+                          ? const Glyph(Icons.check_rounded)
                           : null,
                       onTap: () => Navigator.pop(c, entry),
                     );
@@ -1975,16 +1989,16 @@ class _ChatState extends State<_Chat> {
           IconButton(
             tooltip: '学习通助手',
             onPressed: busy ? null : () => openCx(c, query: input.text),
-            icon: const Icon(Icons.school_outlined),
+            icon: const Glyph(Icons.school_outlined),
           ),
           IconButton(
             tooltip: '历史对话',
             onPressed: busy ? null : showHistory,
-            icon: const Icon(Icons.history_rounded),
+            icon: const Glyph(Icons.history_rounded),
           ),
           IconButton(
             tooltip: '操作手机',
-            icon: const Icon(Icons.phonelink_ring_outlined),
+            icon: const Glyph(Icons.phonelink_ring_outlined),
             onPressed: busy
                 ? null
                 : () => Navigator.of(c).push<void>(
@@ -2006,7 +2020,7 @@ class _ChatState extends State<_Chat> {
           IconButton(
             tooltip: '新对话',
             onPressed: busy ? null : () => switchChat(),
-            icon: const Icon(Icons.add_comment_outlined),
+            icon: const Glyph(Icons.add_comment_outlined),
           ),
         ],
       ),

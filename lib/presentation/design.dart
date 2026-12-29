@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../contracts/campus.dart' show Campus, StudyTask;
+import 'glyph.dart';
 
 enum CampusStyle { simple, glass }
 
@@ -12,12 +13,12 @@ class StyleScope extends InheritedNotifier<ValueNotifier<CampusStyle>> {
 
 bool glass(BuildContext c) => StyleScope.of(c).value == CampusStyle.glass;
 bool dark(BuildContext c) => Theme.of(c).brightness == Brightness.dark;
-Color ink(BuildContext c) => dark(c) ? Colors.white : const Color(0xff20212a);
+Color ink(BuildContext c) => Theme.of(c).colorScheme.onSurface;
 Color muted(BuildContext c) =>
-    dark(c) ? const Color(0xffb1b0b9) : const Color(0xff686875);
+    dark(c) ? const Color(0xffacb7cb) : const Color(0xff606d81);
 Color accent(BuildContext c) => Theme.of(c).colorScheme.primary;
-Color paper(BuildContext c) => dark(c) ? const Color(0xff171719) : Colors.white;
-Color line(BuildContext c) => ink(c).withValues(alpha: .09);
+Color paper(BuildContext c) => Theme.of(c).colorScheme.surface;
+Color line(BuildContext c) => Theme.of(c).colorScheme.outlineVariant;
 String two(int n) => n.toString().padLeft(2, '0');
 String deadline(StudyTask t) {
   final d = t.due?.toLocal();
@@ -42,7 +43,7 @@ class GlassBackdrop extends CustomPainter {
       ..shader = const LinearGradient(
         begin: Alignment.topLeft,
         end: Alignment.bottomRight,
-        colors: [Color(0x606c55ff), Color(0x087255ff)],
+        colors: [Color(0x386c55ff), Color(0x087255ff)],
       ).createShader(const Rect.fromLTWH(0, 0, 1, .16));
     final wave = Path()
       ..lineTo(1, 0)
@@ -76,7 +77,7 @@ class SurfacePanel extends StatelessWidget {
     final tinted = glass(c);
     if (header && !tinted) return child;
     final base = paper(c);
-    final tint = dark(c) ? const Color(0xff383457) : const Color(0xffe7e3ff);
+    final tint = dark(c) ? const Color(0xff302e49) : const Color(0xffeae6ff);
     return Container(
       margin: header
           ? const EdgeInsets.fromLTRB(pageInset, 4, pageInset, 0)
@@ -106,7 +107,7 @@ class SurfacePanel extends StatelessWidget {
   }
 }
 
-const panelRadius = 20.0;
+const panelRadius = 18.0;
 const pageInset = 16.0;
 const rowTitle = TextStyle(fontSize: 16, fontWeight: FontWeight.w600);
 
@@ -161,21 +162,19 @@ class CampusIcon extends StatelessWidget {
   final Campus campus;
   @override
   Widget build(BuildContext c) {
-    final color = glass(c)
-        ? [
-            const Color(0xff487cef),
-            const Color(0xffdf8233),
-            const Color(0xff1fa886),
-          ][campus.index]
-        : ink(c);
+    final color = [
+      accent(c),
+      dark(c) ? const Color(0xffffbb74) : const Color(0xffb45d0b),
+      dark(c) ? const Color(0xff68d8c4) : const Color(0xff08786b),
+    ][campus.index];
     return Container(
       width: 42,
       height: 42,
       decoration: BoxDecoration(
-        color: color.withValues(alpha: glass(c) ? .12 : .065),
+        color: color.withValues(alpha: dark(c) ? .17 : .09),
         borderRadius: BorderRadius.circular(14),
       ),
-      child: Icon(
+      child: Glyph(
         [
           Icons.science_outlined,
           Icons.menu_book_rounded,
@@ -197,7 +196,7 @@ class TaskRow extends StatelessWidget {
     final now = DateTime.now();
     final late = due != null && due.isBefore(now);
     final urgent = late || DateUtils.isSameDay(due, now);
-    final highlight = urgent && glass(c);
+    final highlight = urgent;
     final color = late
         ? Theme.of(c).colorScheme.error
         : !urgent

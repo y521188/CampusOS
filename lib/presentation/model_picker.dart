@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import 'design.dart';
+import 'glyph.dart';
 
 /// Android's ModelDirectory (bound in MainActivity) answers load with
 /// an empty map on first use. Missing hosts keep the manual-only form.
@@ -108,7 +109,7 @@ class _ModelPickerState extends State<ModelPicker> {
           IconButton(
             tooltip: '刷新模型',
             onPressed: loading ? null : fetch,
-            icon: const Icon(Icons.refresh),
+            icon: const Glyph(Icons.refresh),
           ),
         ],
       ),

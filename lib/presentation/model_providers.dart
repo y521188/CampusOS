@@ -1,10 +1,12 @@
 import 'package:flutter/material.dart';
 
 import 'design.dart';
+import 'glyph.dart';
 import 'model_picker.dart';
 
 class ProviderMark extends StatelessWidget {
-  const ProviderMark(this.name, {this.active = false, super.key});
+  const ProviderMark(this.id, this.name, {this.active = false, super.key});
+  final String id;
   final String name;
   final bool active;
 
@@ -17,13 +19,19 @@ class ProviderMark extends StatelessWidget {
         width: 38,
         height: 38,
         decoration: BoxDecoration(
-          color: active ? accent(context) : scheme.surfaceContainerHigh,
-          borderRadius: BorderRadius.circular(12),
+          color: Colors.white,
+          border: Border.all(
+            color: active
+                ? accent(context).withValues(alpha: .38)
+                : scheme.outlineVariant,
+          ),
+          borderRadius: BorderRadius.circular(11),
         ),
-        child: Text(
-          name[0].toUpperCase(),
-          style: rowTitle.copyWith(
-            color: active ? scheme.onPrimary : scheme.onSurface,
+        child: brandLogo(
+          id,
+          Text(
+            name.characters.first.toUpperCase(),
+            style: rowTitle.copyWith(color: const Color(0xff182235)),
           ),
         ),
       ),
@@ -80,7 +88,7 @@ class _ModelProvidersState extends State<ModelProviders> {
             enableIMEPersonalizedLearning: false,
             onChanged: (_) => setState(() {}),
             decoration: InputDecoration(
-              prefixIcon: const Icon(Icons.search_rounded),
+              prefixIcon: const Glyph(Icons.search_rounded),
               hintText: '搜索服务商',
               filled: true,
               fillColor: Theme.of(context).colorScheme.surfaceContainer,
@@ -93,7 +101,7 @@ class _ModelProvidersState extends State<ModelProviders> {
                   : IconButton(
                       tooltip: '清空搜索',
                       onPressed: () => setState(search.clear),
-                      icon: const Icon(Icons.close_rounded),
+                      icon: const Glyph(Icons.close_rounded),
                     ),
             ),
           ),
@@ -135,9 +143,9 @@ class _ModelProvidersState extends State<ModelProviders> {
         minTileHeight: 60,
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
         selected: selected,
-        leading: ProviderMark(name, active: selected),
+        leading: ProviderMark(id, name, active: selected),
         title: Text(name),
-        trailing: selected ? const Icon(Icons.check_rounded) : null,
+        trailing: selected ? const Glyph(Icons.check_rounded) : null,
         onTap: () => widget.onSelect(id),
       ),
     );

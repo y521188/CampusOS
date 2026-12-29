@@ -1,0 +1,24 @@
+{
+  "feature": "campus-theme",
+  "type": "SEC",
+  "goal": "统一双主题和设置控件，使用本地 Lucide 操作图标及模型服务商品牌标识。",
+  "files": [
+    "assets/icon-licenses.txt",
+    "assets/lucide.png",
+    "assets/providers.png",
+    "lib/presentation/about.dart",
+    "lib/presentation/design.dart",
+    "lib/presentation/glyph.dart",
+    "lib/presentation/home.dart",
+    "lib/presentation/model_chat.dart",
+    "lib/presentation/model_picker.dart",
+    "lib/presentation/model_providers.dart",
+    "lib/presentation/pages.dart",
+    "test/chat_threads_test.dart",
+    "test/glyph_test.dart"
+  ],
+  "acceptance": "手机和宽屏可切换风格与明暗模式，模型选择和搜索正常；无外部图标请求，服务商未知时仍有文字。",
+  "visible": true,
+  "sensitive": true,
+  "rollback": "回退本次合并的界面或配置改动，保留历史清单。"
+}
