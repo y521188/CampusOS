@@ -5,6 +5,7 @@ import '../services/workspace.dart';
 import 'about.dart';
 import 'cx_entry.dart';
 import 'design.dart';
+import 'glyph.dart';
 import 'model_chat.dart';
 import 'work_list.dart';
 
@@ -64,7 +65,7 @@ class _PlatformsState extends State<Platforms> {
                       dimension: 20,
                       child: CircularProgressIndicator(strokeWidth: 2),
                     )
-                  : const Icon(Icons.chevron_right),
+                  : const Glyph(Icons.chevron_right_rounded, size: 19),
               onTap: opening == null ? () => open(campus) : null,
             ),
           ),
@@ -143,7 +144,7 @@ class _TasksPageState extends State<TasksPage> {
         if (!widget.data.preview)
           TextButton.icon(
             onPressed: () => openCx(c),
-            icon: const Icon(Icons.school_outlined),
+            icon: const Glyph(Icons.school_outlined),
             label: const Text('学习通助手'),
           ),
       ],
@@ -273,15 +274,25 @@ class Preferences extends StatelessWidget {
   @override
   Widget build(BuildContext c) => Scaffold(
     appBar: AppBar(title: const Text('设置')),
-    body: ListView(
-      padding: const EdgeInsets.all(pageInset),
+    body: Center(
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 600),
+        child: options(c),
+      ),
+    ),
+  );
+
+  Widget options(BuildContext c) {
+    return ListView(
+      padding: const EdgeInsets.all(20),
       children: [
         const Text('主题风格', style: rowTitle),
         const SizedBox(height: 12),
         SegmentedButton<CampusStyle>(
-          segments: const [
-            ButtonSegment(value: CampusStyle.simple, label: Text('简约')),
-            ButtonSegment(value: CampusStyle.glass, label: Text('轻玻璃')),
+          showSelectedIcon: false,
+          segments: [
+            for (final style in CampusStyle.values)
+              ButtonSegment(value: style, label: _StyleSample(style)),
           ],
           selected: {StyleScope.of(c).value},
           onSelectionChanged: (selection) =>
@@ -304,20 +315,104 @@ class Preferences extends StatelessWidget {
           ),
         ),
         const SizedBox(height: 24),
-        if (ModelScope.of(c) case final session?)
-          ListTile(
-            contentPadding: EdgeInsets.zero,
-            title: const Text('模型服务'),
-            leading: const Icon(Icons.tune),
-            trailing: const Icon(Icons.chevron_right),
-            onTap: () => Navigator.push<void>(
-              c,
-              MaterialPageRoute(builder: (_) => ModelSettings(session)),
+        const Text('服务与应用', style: rowTitle),
+        const SizedBox(height: 12),
+        Card(
+          margin: EdgeInsets.zero,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+            child: Column(
+              children: [
+                if (ModelScope.of(c) case final session?)
+                  ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    title: const Text('模型服务'),
+                    leading: const Glyph(Icons.tune),
+                    trailing: const Glyph(
+                      Icons.chevron_right_rounded,
+                      size: 19,
+                    ),
+                    onTap: () => Navigator.push<void>(
+                      c,
+                      MaterialPageRoute(builder: (_) => ModelSettings(session)),
+                    ),
+                  ),
+                const AboutEntry(),
+              ],
             ),
           ),
-        const AboutEntry(),
-        Text('对话和演示记录仅保留在本次运行中。', style: TextStyle(color: muted(c))),
+        ),
+        const SizedBox(height: 16),
+        Text(
+          '对话和演示记录仅保留在本次运行中。',
+          style: TextStyle(color: muted(c), fontSize: 13),
+        ),
       ],
-    ),
-  );
+    );
+  }
+}
+
+class _StyleSample extends StatelessWidget {
+  const _StyleSample(this.style);
+  final CampusStyle style;
+
+  @override
+  Widget build(BuildContext c) {
+    Widget sample(Alignment align, double width, Color color) => Align(
+      alignment: align,
+      child: Container(
+        width: width,
+        height: 9,
+        decoration: BoxDecoration(
+          color: color,
+          borderRadius: BorderRadius.circular(5),
+        ),
+      ),
+    );
+    final tinted = style == CampusStyle.glass;
+    final tint = tinted ? const Color(0xff6447cf) : const Color(0xff215bd7);
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 12),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Container(
+            constraints: const BoxConstraints(maxWidth: 116),
+            height: 65,
+            padding: const EdgeInsets.all(9),
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(10),
+              color: paper(c),
+              border: Border.all(color: line(c)),
+              gradient: tinted
+                  ? LinearGradient(
+                      begin: Alignment.topLeft,
+                      end: Alignment.bottomRight,
+                      colors: [
+                        Color.alphaBlend(tint.withValues(alpha: .32), paper(c)),
+                        paper(c),
+                      ],
+                    )
+                  : null,
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: Icon(Icons.menu_rounded, size: 14, color: muted(c)),
+                ),
+                const Spacer(),
+                sample(Alignment.centerRight, 46, tint),
+                const SizedBox(height: 5),
+                sample(Alignment.centerLeft, 66, line(c)),
+              ],
+            ),
+          ),
+          const SizedBox(height: 8),
+          Text(tinted ? '轻玻璃' : '简约'),
+        ],
+      ),
+    );
+  }
 }

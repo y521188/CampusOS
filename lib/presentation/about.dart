@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import 'design.dart';
+import 'glyph.dart';
 
 class UpdateHost extends StatefulWidget {
   const UpdateHost({required this.child, super.key});
@@ -130,10 +131,10 @@ class AboutEntry extends StatelessWidget {
       contentPadding: EdgeInsets.zero,
       leading: Badge(
         isLabelVisible: updates.version != null,
-        child: const Icon(Icons.info_outline_rounded),
+        child: const Glyph(Icons.info_outline),
       ),
       title: const Text('关于'),
-      trailing: const Icon(Icons.chevron_right),
+      trailing: const Glyph(Icons.chevron_right_rounded, size: 19),
       onTap: () => Navigator.push<void>(
         context,
         MaterialPageRoute(builder: (_) => const _About()),
@@ -192,7 +193,7 @@ class _About extends StatelessWidget {
                     subtitle: Text(updates.status),
                     trailing: Badge(
                       isLabelVisible: updates.version != null,
-                      child: const Icon(Icons.chevron_right),
+                      child: const Glyph(Icons.chevron_right_rounded, size: 19),
                     ),
                     onTap: () {
                       if (updates.version == null) updates.send('check');

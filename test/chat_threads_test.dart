@@ -81,9 +81,8 @@ void main() {
       await t.enterText(field, '保留未授权草稿');
       await t.tap(find.byTooltip('核对发送'));
       await t.pump();
-      final action = find.widgetWithIcon(
-        IconButton,
-        Icons.add_comment_outlined,
+      final action = find.byWidgetPredicate(
+        (w) => w is IconButton && w.tooltip == '新对话',
       );
       expect(t.widget<IconButton>(action).onPressed, isNull);
       await t.pageBack();

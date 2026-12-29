@@ -5,6 +5,7 @@ import '../contracts/campus.dart' show StudyTask;
 import '../services/workspace.dart';
 import 'about.dart';
 import 'design.dart';
+import 'glyph.dart';
 import 'model_chat.dart';
 import 'work_list.dart';
 import 'pages.dart';
@@ -23,34 +24,113 @@ class _CampusAppState extends State<CampusApp> {
   late final style = widget.style ?? ValueNotifier(CampusStyle.simple);
 
   ThemeData theme(Brightness brightness, bool tinted) {
-    final seed = tinted ? const Color(0xff5846d6) : const Color(0xff0965cf);
-    final nightAccent = tinted
-        ? const Color(0xffbfb0ff)
-        : const Color(0xff76b8ff);
+    final seed = tinted ? const Color(0xff6447cf) : const Color(0xff215bd7);
     final night = brightness == Brightness.dark;
+    final primary = night
+        ? (tinted ? const Color(0xffc5b7ff) : const Color(0xff93bbff))
+        : seed;
     final background = night
-        ? Colors.black
-        : tinted
-        ? const Color(0xfffaf9f7)
-        : const Color(0xfff7f7f8);
+        ? (tinted ? const Color(0xff11101c) : const Color(0xff0e1219))
+        : (tinted ? const Color(0xfff5f3fc) : const Color(0xfff5f7fb));
+    final surface = night ? const Color(0xff1a202b) : Colors.white;
+    final foreground = night
+        ? const Color(0xfff1f4fa)
+        : const Color(0xff182235);
+    final border = foreground.withValues(alpha: night ? .16 : .11);
+    final subtle = Color.alphaBlend(
+      primary.withValues(alpha: night ? .18 : .10),
+      surface,
+    );
     final scheme = ColorScheme.fromSeed(seedColor: seed, brightness: brightness)
         .copyWith(
-          primary: night ? nightAccent : seed,
-          onPrimary: night ? Colors.black : Colors.white,
-          secondaryContainer: (night ? nightAccent : seed).withValues(
-            alpha: .15,
+          primary: primary,
+          onPrimary: night ? const Color(0xff101629) : Colors.white,
+          secondaryContainer: subtle,
+          onSecondaryContainer: primary,
+          surface: surface,
+          onSurface: foreground,
+          outlineVariant: border,
+          surfaceContainer: Color.alphaBlend(
+            foreground.withValues(alpha: .05),
+            surface,
           ),
-          surface: background,
         );
+    final control = RoundedRectangleBorder(
+      borderRadius: BorderRadius.circular(13),
+    );
+    final panel = RoundedRectangleBorder(
+      borderRadius: BorderRadius.circular(panelRadius),
+    );
+    final type = ThemeData(colorScheme: scheme).textTheme;
+    final button = FilledButton.styleFrom(
+      minimumSize: const Size(48, 48),
+      shape: control,
+      textStyle: type.labelLarge?.copyWith(
+        fontSize: 15,
+        fontWeight: FontWeight.w600,
+      ),
+    );
     return ThemeData(
       colorScheme: scheme,
+      dividerTheme: DividerThemeData(color: border, thickness: 1),
       cardTheme: CardThemeData(
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(panelRadius),
+        shape: panel.copyWith(side: BorderSide(color: border)),
+        color: surface,
+        elevation: 0,
+        clipBehavior: Clip.antiAlias,
+      ),
+      dialogTheme: DialogThemeData(shape: panel, backgroundColor: surface),
+      bottomSheetTheme: BottomSheetThemeData(
+        backgroundColor: surface,
+        dragHandleColor: foreground.withValues(alpha: .22),
+        dragHandleSize: const Size(36, 4),
+        shape: const RoundedRectangleBorder(
+          borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+        ),
+      ),
+      popupMenuTheme: PopupMenuThemeData(
+        shape: control,
+        color: surface,
+        elevation: 4,
+      ),
+      menuTheme: MenuThemeData(
+        style: MenuStyle(shape: WidgetStatePropertyAll(control)),
+      ),
+      inputDecorationTheme: InputDecorationThemeData(
+        border: OutlineInputBorder(
+          borderRadius: control.borderRadius.resolve(TextDirection.ltr),
+        ),
+        hintStyle: TextStyle(color: scheme.onSurfaceVariant, fontSize: 15),
+        floatingLabelStyle: TextStyle(
+          color: primary,
+          fontWeight: FontWeight.w600,
+        ),
+      ),
+      chipTheme: ChipThemeData(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+        side: BorderSide(color: border),
+        selectedColor: subtle,
+        labelStyle: type.labelLarge,
+      ),
+      segmentedButtonTheme: SegmentedButtonThemeData(
+        style: SegmentedButton.styleFrom(
+          shape: control,
+          side: BorderSide(color: border),
+          backgroundColor: surface,
+          selectedBackgroundColor: subtle,
+          foregroundColor: foreground,
+          selectedForegroundColor: primary,
+          minimumSize: const Size(0, 48),
         ),
       ),
       listTileTheme: ListTileThemeData(
-        titleTextStyle: rowTitle.copyWith(color: scheme.onSurface),
+        iconColor: foreground,
+        titleTextStyle: type.titleMedium?.merge(rowTitle),
+        subtitleTextStyle: type.bodySmall?.copyWith(
+          color: scheme.onSurfaceVariant,
+          fontSize: 13,
+          height: 1.5,
+        ),
         contentPadding: const EdgeInsets.symmetric(horizontal: pageInset),
       ),
       scaffoldBackgroundColor: background,
@@ -58,14 +138,19 @@ class _CampusAppState extends State<CampusApp> {
         backgroundColor: background,
         centerTitle: true,
         scrolledUnderElevation: 0,
-        titleTextStyle: TextStyle(
-          color: scheme.onSurface,
+        titleTextStyle: type.titleMedium?.copyWith(
+          color: foreground,
           fontWeight: FontWeight.w600,
           fontSize: 18,
         ),
       ),
-      filledButtonTheme: FilledButtonThemeData(
-        style: FilledButton.styleFrom(minimumSize: const Size(48, 50)),
+      filledButtonTheme: FilledButtonThemeData(style: button),
+      outlinedButtonTheme: OutlinedButtonThemeData(style: button),
+      textButtonTheme: TextButtonThemeData(
+        style: TextButton.styleFrom(
+          shape: control,
+          textStyle: type.labelLarge?.copyWith(fontWeight: FontWeight.w600),
+        ),
       ),
     );
   }
@@ -265,7 +350,7 @@ class _HomeState extends State<Home> {
 
   Widget side(BuildContext c) {
     Widget item(IconData icon, String title, VoidCallback action) => ListTile(
-      leading: Icon(icon, color: ink(c)),
+      leading: Glyph(icon, color: ink(c), size: 21),
       title: Text(title, maxLines: 1, overflow: TextOverflow.ellipsis),
       onTap: () {
         Navigator.pop(context);
@@ -409,13 +494,13 @@ class _HomeState extends State<Home> {
               children: [
                 TextButton.icon(
                   onPressed: () => page(Platforms(data)),
-                  icon: const Icon(Icons.add_rounded, size: 18),
+                  icon: const Glyph(Icons.add_rounded, size: 18),
                   label: const Text('连接平台'),
                 ),
                 if (ModelScope.of(c) case final session?)
                   TextButton.icon(
                     onPressed: () => modelChat(c, session),
-                    icon: const Icon(Icons.chat_bubble_outline, size: 18),
+                    icon: const Glyph(Icons.chat_bubble_outline, size: 18),
                     label: const Text('模型对话'),
                   ),
               ],
@@ -653,7 +738,7 @@ class _HomeState extends State<Home> {
                         builder: (ctx) => IconButton(
                           tooltip: '打开侧栏',
                           onPressed: () => Scaffold.of(ctx).openDrawer(),
-                          icon: const Icon(Icons.menu_rounded),
+                          icon: const Glyph(Icons.menu_rounded),
                         ),
                       ),
                     ),
