@@ -1,0 +1,16 @@
+{
+  "feature": "campus-learning",
+  "type": "SEC",
+  "goal": "重排首页、侧栏与学习页面，统一平台、作业与课表信息层次。",
+  "files": [
+    "lib/presentation/campus_skyline.dart",
+    "lib/presentation/home.dart",
+    "lib/presentation/pages.dart",
+    "lib/presentation/work_list.dart",
+    "test/home_shortcuts_test.dart"
+  ],
+  "acceptance": "手机和宽屏上均可进入对话、作业及平台，切换页面保留草稿，课表按日显示原有课程，作业与演示流程正常。",
+  "visible": true,
+  "sensitive": true,
+  "rollback": "回退本次合并的界面或配置改动，保留历史清单。"
+}

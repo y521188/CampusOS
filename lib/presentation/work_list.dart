@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../contracts/campus.dart';
 import 'design.dart';
+import 'glyph.dart';
 
 typedef PageResult = ({String state, List<StudyTask> tasks});
 typedef ReadPage = Future<PageResult> Function(Campus, bool);
@@ -127,7 +128,7 @@ class ReadButton extends StatelessWidget {
     final inbox = WorkScope.of(c);
     if (inbox == null) return const SizedBox.shrink();
     return FilledButton.icon(
-      icon: const Icon(Icons.assignment_outlined),
+      icon: const Glyph(Icons.assignment_outlined),
       label: Text(inbox.busy ? '正在打开平台…' : '读取作业'),
       onPressed: inbox.busy
           ? null
@@ -157,7 +158,10 @@ class ReadButton extends StatelessWidget {
                                   ? (ai ? 'U 校园 AI 版' : 'U 校园普通版')
                                   : campus.label,
                             ),
-                            trailing: const Icon(Icons.chevron_right),
+                            trailing: const Glyph(
+                              Icons.chevron_right_rounded,
+                              size: 19,
+                            ),
                             onTap: () => Navigator.pop(context, (campus, ai)),
                           ),
                     ],

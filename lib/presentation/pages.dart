@@ -9,6 +9,14 @@ import 'glyph.dart';
 import 'model_chat.dart';
 import 'work_list.dart';
 
+EdgeInsets _insets(BuildContext c) => EdgeInsets.symmetric(
+  horizontal: ((MediaQuery.sizeOf(c).width - 660) / 2).clamp(
+    pageInset,
+    double.infinity,
+  ),
+  vertical: pageInset,
+);
+
 class Platforms extends StatefulWidget {
   const Platforms(this.data, {super.key});
   final Workspace data;
@@ -34,8 +42,14 @@ class _PlatformsState extends State<Platforms> {
   Widget build(BuildContext c) => Scaffold(
     appBar: AppBar(title: const Text('平台管理')),
     body: ListView(
-      padding: const EdgeInsets.all(pageInset),
+      padding: _insets(c),
       children: [
+        Text(
+          '连接学习平台',
+          style: Theme.of(c).textTheme.titleLarge
+              ?.copyWith(fontWeight: FontWeight.w700),
+        ),
+        const SizedBox(height: 8),
         Text(
           '在平台官方网页完成登录。返回后可继续连接其他平台。',
           style: TextStyle(color: muted(c), height: 1.6),
@@ -45,7 +59,7 @@ class _PlatformsState extends State<Platforms> {
           Card(
             color: paper(c),
             elevation: 0,
-            margin: const EdgeInsets.only(bottom: 12),
+            margin: const EdgeInsets.only(bottom: 10),
             child: ListTile(
               contentPadding: const EdgeInsets.symmetric(
                 horizontal: 16,
@@ -153,17 +167,42 @@ class _TasksPageState extends State<TasksPage> {
         ? WorkScope.of(c) == null
               ? const Center(child: Text('暂未同步作业'))
               : ListView(
-                  padding: const EdgeInsets.all(pageInset),
-                  children: const [WorkList()],
+                  padding: _insets(c),
+                  children: [
+                    if (WorkScope.of(c)?.source == null) ...[
+                      const SizedBox(height: 32),
+                      Glyph(
+                        Icons.assignment_outlined,
+                        size: 36,
+                        color: accent(c),
+                      ),
+                      const SizedBox(height: 16),
+                      const Text(
+                        '查看平台待办',
+                        style: rowTitle,
+                        textAlign: TextAlign.center,
+                      ),
+                      const SizedBox(height: 6),
+                      Text(
+                        '打开作业列表后返回，仅显示当前页的作业。',
+                        textAlign: TextAlign.center,
+                        style: TextStyle(color: muted(c)),
+                      ),
+                      const SizedBox(height: 24),
+                    ],
+                    const WorkList(),
+                  ],
                 )
         : ListView(
-            padding: const EdgeInsets.all(16),
+            padding: _insets(c),
             children: [
               Wrap(
                 spacing: 6,
                 children: [
                   for (final campus in <Campus?>[null, ...Campus.values])
                     ChoiceChip(
+                      padding: const EdgeInsets.symmetric(horizontal: 2),
+                      labelPadding: const EdgeInsets.symmetric(horizontal: 7),
                       showCheckmark: false,
                       label: Text(campus?.label ?? '全部'),
                       selected: campus == selected,
@@ -178,6 +217,7 @@ class _TasksPageState extends State<TasksPage> {
                 Card(
                   color: paper(c),
                   elevation: 0,
+                  margin: const EdgeInsets.only(bottom: 10),
                   child: TaskRow(task, () => details(task)),
                 ),
             ],
@@ -192,78 +232,99 @@ class WeekPage extends StatelessWidget {
   Widget build(BuildContext c) {
     final now = DateTime.now();
     final monday = DateTime(now.year, now.month, now.day - now.weekday + 1);
+    final sunday = DateTime(monday.year, monday.month, monday.day + 6);
     return Scaffold(
       appBar: AppBar(title: Text(data.preview ? '课程表 · 演示' : '课程表')),
       body: !data.preview
-          ? const Center(child: Text('暂未连接课表'))
+          ? Center(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Glyph(
+                    Icons.calendar_month_outlined,
+                    size: 36,
+                    color: accent(c),
+                  ),
+                  const SizedBox(height: 16),
+                  const Text('暂未连接课表', style: rowTitle),
+                ],
+              ),
+            )
           : ListView(
-              padding: const EdgeInsets.all(pageInset),
+              padding: _insets(c),
               children: [
                 Text(
-                  '本周  ·  ${monday.year} 年 ${monday.month} 月',
-                  style: TextStyle(color: muted(c)),
+                  '本周  ${monday.month}/${monday.day} – ${sunday.month}/${sunday.day}',
+                  style: Theme.of(c).textTheme.titleLarge
+                      ?.copyWith(fontWeight: FontWeight.w700),
                 ),
-                const SizedBox(height: 14),
-                for (int i = 0; i < 7; i++)
-                  Card(
-                    elevation: 0,
-                    color: i + 1 == now.weekday
-                        ? accent(c).withValues(alpha: .12)
-                        : paper(c),
-                    child: ListTile(
-                      trailing: i + 1 == now.weekday
-                          ? DecoratedBox(
-                              decoration: BoxDecoration(
-                                color: accent(c),
-                                borderRadius: BorderRadius.circular(9),
-                              ),
-                              child: Padding(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 10,
-                                  vertical: 5,
-                                ),
-                                child: Text(
-                                  '今天',
-                                  style: TextStyle(
-                                    fontSize: 13,
-                                    fontWeight: FontWeight.w600,
-                                    color: dark(c)
-                                        ? Colors.black
-                                        : Colors.white,
-                                  ),
-                                ),
-                              ),
-                            )
-                          : null,
-                      contentPadding: const EdgeInsets.symmetric(
-                        horizontal: 16,
-                        vertical: 6,
-                      ),
-                      leading: Text(
-                        '周${"一二三四五六日"[i]}\n${DateTime(monday.year, monday.month, monday.day + i).day}',
-                        textAlign: TextAlign.center,
+                const SizedBox(height: 18),
+                Card(
+                  margin: EdgeInsets.zero,
+                  child: Column(
+                    children: [
+                      for (int i = 0; i < 7; i++) ...[
+                        if (i > 0) const Divider(height: 1, indent: 16),
+                        day(
+                          c,
+                          DateTime(monday.year, monday.month, monday.day + i),
+                          i + 1 == now.weekday,
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+              ],
+            ),
+    );
+  }
+
+  Widget day(BuildContext c, DateTime date, bool today) {
+    final lessons = data.week.where((e) => e.day == date.weekday);
+    return ListTile(
+      minTileHeight: 72,
+      tileColor: today ? Theme.of(c).colorScheme.secondaryContainer : null,
+      leading: SizedBox(
+        width: 42,
+        child: Text(
+          '周${"一二三四五六日"[date.weekday - 1]}\n${date.day}',
+          textAlign: TextAlign.center,
+          style: TextStyle(
+            color: today ? accent(c) : muted(c),
+            fontWeight: FontWeight.w600,
+          ),
+        ),
+      ),
+      title: lessons.isEmpty
+          ? Text(
+              '无课',
+              style: TextStyle(color: muted(c), fontWeight: FontWeight.normal),
+            )
+          : Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                for (final lesson in lessons)
+                  Wrap(
+                    spacing: 12,
+                    children: [
+                      Text(
+                        lesson.time,
                         style: TextStyle(
                           color: accent(c),
-                          fontWeight: FontWeight.w600,
+                          fontFeatures: const [FontFeature.tabularFigures()],
                         ),
                       ),
-                      title: Text(
-                        data.week
-                                .where((e) => e.day == i + 1)
-                                .map((e) => '${e.time}     ${e.name}')
-                                .firstOrNull ??
-                            '无课',
-                        style: TextStyle(
-                          fontSize: 16,
-                          color: data.week.any((e) => e.day == i + 1)
-                              ? ink(c)
-                              : muted(c),
-                        ),
-                      ),
-                    ),
+                      Text(lesson.name),
+                    ],
                   ),
               ],
             ),
+      trailing: today
+          ? Text(
+              '今天',
+              style: TextStyle(color: accent(c), fontWeight: FontWeight.w600),
+            )
+          : null,
     );
   }
 }
