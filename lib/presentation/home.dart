@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import '../contracts/campus.dart' show StudyTask;
 import '../services/workspace.dart';
 import 'about.dart';
+import 'campus_skyline.dart';
 import 'design.dart';
 import 'glyph.dart';
 import 'model_chat.dart';
@@ -350,7 +351,15 @@ class _HomeState extends State<Home> {
 
   Widget side(BuildContext c) {
     Widget item(IconData icon, String title, VoidCallback action) => ListTile(
-      leading: Glyph(icon, color: ink(c), size: 21),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+      tileColor: icon == Icons.add_comment_outlined
+          ? Theme.of(c).colorScheme.secondaryContainer
+          : null,
+      leading: Glyph(
+        icon,
+        color: icon == Icons.add_comment_outlined ? accent(c) : ink(c),
+        size: 21,
+      ),
       title: Text(title, maxLines: 1, overflow: TextOverflow.ellipsis),
       onTap: () {
         Navigator.pop(context);
@@ -366,42 +375,50 @@ class _HomeState extends State<Home> {
             padding: const EdgeInsets.symmetric(horizontal: pageInset),
             child: Column(
               children: [
-                const SizedBox(height: 18),
-                const ListTile(
-                  leading: Mark(34),
-                  title: Text(
-                    'CampusOS',
-                    style: TextStyle(fontSize: 21, fontWeight: FontWeight.w700),
-                  ),
-                ),
-                const SizedBox(height: 12),
-                item(
-                  Icons.add_comment_outlined,
-                  '新对话',
-                  () => changeChat(data.newChat),
-                ),
-                item(
-                  Icons.assignment_outlined,
-                  '作业中心',
-                  () => page(TasksPage(data)),
-                ),
-                item(
-                  Icons.calendar_month_outlined,
-                  '课程表',
-                  () => page(WeekPage(data)),
-                ),
-                item(Icons.hub_outlined, '平台管理', () => page(Platforms(data))),
-                Divider(color: line(c)),
                 Expanded(
                   child: ListView(
                     children: [
-                      Padding(
-                        padding: const EdgeInsets.all(16),
-                        child: Text(
-                          '历史对话',
-                          style: TextStyle(color: muted(c), fontSize: 13),
+                      const SizedBox(height: 18),
+                      const ListTile(
+                        leading: Mark(34),
+                        title: Text(
+                          'CampusOS',
+                          style: TextStyle(
+                            fontSize: 21,
+                            fontWeight: FontWeight.w700,
+                          ),
                         ),
                       ),
+                      const SizedBox(height: 12),
+                      item(
+                        Icons.add_comment_outlined,
+                        '新对话',
+                        () => changeChat(data.newChat),
+                      ),
+                      item(
+                        Icons.assignment_outlined,
+                        '作业中心',
+                        () => page(TasksPage(data)),
+                      ),
+                      item(
+                        Icons.calendar_month_outlined,
+                        '课程表',
+                        () => page(WeekPage(data)),
+                      ),
+                      item(
+                        Icons.hub_outlined,
+                        '平台管理',
+                        () => page(Platforms(data)),
+                      ),
+                      Divider(color: line(c)),
+                      if (data.history.isNotEmpty)
+                        Padding(
+                          padding: const EdgeInsets.all(16),
+                          child: Text(
+                            '历史对话',
+                            style: TextStyle(color: muted(c), fontSize: 13),
+                          ),
+                        ),
                       for (final thread in data.history)
                         item(
                           Icons.chat_bubble_outline,
@@ -411,6 +428,7 @@ class _HomeState extends State<Home> {
                     ],
                   ),
                 ),
+                Divider(color: line(c)),
                 item(
                   Icons.settings_outlined,
                   '设置',
@@ -424,102 +442,127 @@ class _HomeState extends State<Home> {
     );
   }
 
-  Widget welcome(BuildContext c) => Center(
-    child: ConstrainedBox(
-      constraints: const BoxConstraints(maxWidth: 390),
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 24),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            if (WorkScope.of(c)?.source != null)
-              WorkList(onAll: () => page(TasksPage(data)))
-            else ...[
-              Container(
-                width: 112,
-                height: 112,
-                alignment: Alignment.center,
-                decoration: BoxDecoration(
-                  shape: BoxShape.circle,
-                  gradient: !glass(c)
-                      ? null
-                      : RadialGradient(
-                          colors: [
-                            accent(c).withValues(alpha: .16),
-                            accent(c).withValues(alpha: 0),
-                          ],
-                        ),
+  Widget welcome(BuildContext c) {
+    final inbox = WorkScope.of(c);
+    final session = ModelScope.of(c);
+    final hasTasks = inbox?.source != null;
+    Widget action(
+      IconData icon,
+      String title,
+      String subtitle,
+      VoidCallback open,
+    ) => ListTile(
+      leading: Glyph(icon, size: 23, color: accent(c)),
+      title: Text(title),
+      subtitle: Text(subtitle),
+      minTileHeight: 74,
+      trailing: Glyph(Icons.chevron_right_rounded, size: 18, color: muted(c)),
+      onTap: open,
+    );
+    return Center(
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 520),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 20),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (hasTasks)
+                WorkList(onAll: () => page(TasksPage(data)))
+              else ...[
+                if (MediaQuery.viewInsetsOf(c).bottom == 0)
+                  CustomPaint(
+                    size: const Size(238, 97),
+                    painter: CampusSkyline(accent(c), paper(c)),
+                  ),
+                const SizedBox(height: 20),
+                Text(
+                  '今天想学点什么？',
+                  textAlign: TextAlign.center,
+                  style: Theme.of(c).textTheme.headlineSmall?.copyWith(
+                    fontWeight: FontWeight.w700,
+                    letterSpacing: -.6,
+                  ),
                 ),
-                child: const Mark(72),
+              ],
+              const SizedBox(height: 24),
+              Card(
+                margin: EdgeInsets.zero,
+                child: Column(
+                  children: [
+                    if (session != null) ...[
+                      action(
+                        Icons.chat_bubble_outline,
+                        '模型对话',
+                        '提问、整理思路或复习知识点',
+                        () => modelChat(c, session),
+                      ),
+                      const Divider(height: 1, indent: 56),
+                    ],
+                    if (inbox != null && !hasTasks) ...[
+                      action(
+                        Icons.assignment_outlined,
+                        '作业中心',
+                        '读取平台当前页的待办',
+                        () => page(TasksPage(data)),
+                      ),
+                      const Divider(height: 1, indent: 56),
+                    ],
+                    action(
+                      Icons.link,
+                      '连接平台',
+                      inbox == null
+                          ? '仅打开登录页，暂不支持同步'
+                          : data.hints.isEmpty
+                          ? '学习通、U 校园、MOOC'
+                          : '查看各平台的登录状态',
+                      () => page(Platforms(data)),
+                    ),
+                  ],
+                ),
               ),
               const SizedBox(height: 12),
-              Text(
-                '欢迎来到 CampusOS',
-                textAlign: TextAlign.center,
-                style: TextStyle(
-                  fontWeight: FontWeight.w700,
-                  fontSize: 23,
-                  color: ink(c),
-                  letterSpacing: -.6,
-                ),
-              ),
-              const SizedBox(height: 12),
-              Text(
-                WorkScope.of(c) == null
-                    ? '用演示作业，试试整理待办和提问。\n目前仅能打开平台登录页，暂不支持同步。'
-                    : '连接平台后，可在作业中心读取当前页待办。\n也可以先体验演示作业。',
-                textAlign: TextAlign.center,
-                style: TextStyle(color: muted(c), fontSize: 14, height: 1.75),
+              Wrap(
+                alignment: WrapAlignment.center,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  Text(
+                    '体验演示作业',
+                    style: TextStyle(color: muted(c), fontSize: 14),
+                  ),
+                  TextButton.icon(
+                    iconAlignment: IconAlignment.end,
+                    icon: const Glyph(Icons.arrow_forward, size: 16),
+                    label: const Text('先看看'),
+                    onPressed: () async {
+                      focus.unfocus();
+                      inbox?.clear();
+                      await data.startDemo();
+                      if (!mounted) return;
+                      setState(() => input.text = data.current.draft);
+                    },
+                  ),
+                ],
               ),
             ],
-            const SizedBox(height: 30),
-            FilledButton(
-              style: FilledButton.styleFrom(minimumSize: const Size(224, 52)),
-              onPressed: () async {
-                focus.unfocus();
-                WorkScope.of(c)?.clear();
-                await data.startDemo();
-                if (mounted) {
-                  setState(() {
-                    input.text = data.current.draft;
-                  });
-                }
-              },
-              child: const Text('先看看', style: rowTitle),
-            ),
-            const SizedBox(height: 8),
-            Wrap(
-              alignment: WrapAlignment.center,
-              spacing: 12,
-              children: [
-                TextButton.icon(
-                  onPressed: () => page(Platforms(data)),
-                  icon: const Glyph(Icons.add_rounded, size: 18),
-                  label: const Text('连接平台'),
-                ),
-                if (ModelScope.of(c) case final session?)
-                  TextButton.icon(
-                    onPressed: () => modelChat(c, session),
-                    icon: const Glyph(Icons.chat_bubble_outline, size: 18),
-                    label: const Text('模型对话'),
-                  ),
-              ],
-            ),
-            if (data.hints.isNotEmpty)
-              Text(
-                '登录状态请在平台管理中查看',
-                style: TextStyle(color: muted(c), fontSize: 12),
-              ),
-          ],
+          ),
         ),
       ),
-    ),
-  );
+    );
+  }
+
+  EdgeInsets gutters(BuildContext c, double top, double bottom) {
+    final inset = ((MediaQuery.sizeOf(c).width - 720) / 2).clamp(
+      pageInset,
+      double.infinity,
+    );
+    return EdgeInsets.fromLTRB(inset, top, inset, bottom);
+  }
 
   Widget feed(BuildContext c) => ListView(
     controller: scroll,
     keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
-    padding: const EdgeInsets.fromLTRB(16, 12, 16, 18),
+    padding: gutters(c, 12, 18),
     children: [
       Material(
         color: paper(c),
@@ -618,7 +661,7 @@ class _HomeState extends State<Home> {
             label: Text(task.title, overflow: TextOverflow.ellipsis),
             onDeleted: () => setState(() => data.current.attachment = null),
           );
-    final radius = glass(c) && task != null ? panelRadius : 30.0;
+    final radius = task != null ? panelRadius : 22.0;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       mainAxisSize: MainAxisSize.min,
@@ -642,7 +685,7 @@ class _HomeState extends State<Home> {
     ModelSession? session,
   ) => Padding(
     key: const ValueKey('composer'),
-    padding: const EdgeInsets.fromLTRB(pageInset, 6, pageInset, pageInset),
+    padding: gutters(c, 6, pageInset),
     child: DecoratedBox(
       decoration: BoxDecoration(
         borderRadius: BorderRadius.circular(radius),
@@ -678,6 +721,7 @@ class _HomeState extends State<Home> {
                           : null,
                       decoration: InputDecoration(
                         border: InputBorder.none,
+                        isDense: true,
                         hintStyle: TextStyle(fontSize: 16, color: muted(c)),
                         hintText: data.preview
                             ? '输入问题，或点选上方作业'
@@ -742,13 +786,22 @@ class _HomeState extends State<Home> {
                         ),
                       ),
                     ),
-                    const Text(
-                      'CampusOS',
-                      style: TextStyle(
-                        fontSize: 19,
-                        fontWeight: FontWeight.w700,
-                        letterSpacing: -.5,
-                      ),
+                    Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        if (!data.preview) ...[
+                          const Mark(24),
+                          const SizedBox(width: 7),
+                        ],
+                        const Text(
+                          'CampusOS',
+                          style: TextStyle(
+                            fontSize: 19,
+                            fontWeight: FontWeight.w700,
+                            letterSpacing: -.5,
+                          ),
+                        ),
+                      ],
                     ),
                     if (data.preview)
                       Align(
@@ -762,7 +815,7 @@ class _HomeState extends State<Home> {
                 ),
               ),
               header: true,
-              radius: 28,
+              radius: 18,
             ),
             Expanded(
               child: data.preview
